@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import api from '../lib/api'
+import { homeFor } from '../components/ProtectedRoute'
 import assets from '../assets/assets'
 import {
   User,
@@ -11,6 +13,7 @@ import {
   Briefcase,
   Home,
   ArrowRight,
+  Search,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -40,6 +43,7 @@ const CLAY = '#B0503A'
 const INKTEXT = '#22302A'
 
 const ROLES = [
+  { id: 'buyer', label: 'Buyer', full: 'Buyer / Tenant', icon: Search, description: 'Find a property to buy or rent' },
   { id: 'owner', label: 'Owner', full: 'Property Owner', icon: Home, description: 'List your own properties' },
   { id: 'builder', label: 'Builder', full: 'Builder / Developer', icon: Building2, description: 'Showcase your projects' },
   { id: 'consultant', label: 'Consultant', full: 'Property Consultant', icon: Briefcase, description: 'Provide expert advice' },
@@ -334,6 +338,10 @@ const LedgerField = ({ label, icon: Icon, rightIcon, onRightIconClick, ...props 
 const Auth = () => {
   const navigate = useNavigate()
   const { login } = useAuth()
+  const location = useLocation()
+  // After sign-in, go back to the page the user was trying to open
+  // Staff go to the admin panel, listers to their dashboard, buyers to the home page
+  const redirectFor = (user) => location.state?.from || homeFor(user.role)
   const [isLogin, setIsLogin] = useState(true)
   const [selectedRole, setSelectedRole] = useState('owner')
   const [showPassword, setShowPassword] = useState(false)
@@ -361,6 +369,16 @@ const Auth = () => {
   const [mobileOtp, setMobileOtp] = useState('')
   const [mobileOtpVerified, setMobileOtpVerified] = useState(false)
   const [otpError, setOtpError] = useState('')
+  // Test-mode code returned by the server (never returned in production)
+  const [devCode, setDevCode] = useState('')
+  // Seconds left before another code can be requested
+  const [resendIn, setResendIn] = useState(0)
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendIn])
   const [otpMode, setOtpMode] = useState('sms')
   const [showOtpModeModal, setShowOtpModeModal] = useState(false)
   const [showOtpVerificationModal, setShowOtpVerificationModal] = useState(false)
@@ -392,32 +410,38 @@ const Auth = () => {
   const handleLoginSubmit = async (e) => {
     e.preventDefault()
     setError('')
-    setLoading(true)
 
-    setTimeout(() => {
-      if (loginData.email && loginData.password) {
-        const userData = {
-          id: 1,
-          name: loginData.email.split('@')[0],
-          email: loginData.email,
-          role: selectedRole,
-          avatar: `https://ui-avatars.com/api/?name=${loginData.email.split('@')[0]}&background=${INK.replace('#', '')}&color=fff`,
-        }
-        login(userData)
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all fields')
-      }
+    if (!loginData.email || !loginData.password) {
+      setError('Please fill in all fields')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/login', {
+        email: loginData.email,
+        password: loginData.password,
+      })
+      login(user)
+      navigate(redirectFor(user))
+    } catch (err) {
+      setError(err.message)
+    } finally {
       setLoading(false)
-    }, 1000)
+    }
   }
 
   const handleSignupSubmit = async (e) => {
     e.preventDefault()
     setError('')
 
-    if (signupData.password.length < 6) {
-      setError('Password must be at least 6 characters')
+    if (!signupData.firstName || !signupData.lastName || !signupData.email || !signupData.phone || !signupData.password) {
+      setError('Please fill in all required fields')
+      return
+    }
+
+    if (signupData.password.length < 8) {
+      setError('Password must be at least 8 characters')
       return
     }
 
@@ -427,25 +451,24 @@ const Auth = () => {
     }
 
     setLoading(true)
-
-    setTimeout(() => {
-      const fullName = `${signupData.firstName} ${signupData.middleName} ${signupData.lastName}`.trim()
-      if (signupData.firstName && signupData.lastName && signupData.email && signupData.phone && signupData.password) {
-        const userData = {
-          id: Date.now(),
-          name: fullName,
-          email: signupData.email,
-          phone: signupData.phone,
-          role: selectedRole,
-          avatar: `https://ui-avatars.com/api/?name=${fullName.replace(/\s/g, '+')}&background=${INK.replace('#', '')}&color=fff`,
-        }
-        login(userData)
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all required fields')
-      }
+    try {
+      const { user } = await api.post('/auth/register', {
+        firstName: signupData.firstName,
+        middleName: signupData.middleName,
+        lastName: signupData.lastName,
+        email: signupData.email,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+        password: signupData.password,
+        role: selectedRole,
+      })
+      login(user)
+      navigate(redirectFor(user))
+    } catch (err) {
+      setError(err.message)
+    } finally {
       setLoading(false)
-    }, 1000)
+    }
   }
 
   const handleLoginChange = (e) => {
@@ -458,7 +481,23 @@ const Auth = () => {
     setError('')
   }
 
-  const handleForgotPassword = (e) => {
+  // In development the server returns the code as "devCode" so the flow can be
+  // tested without SMS or email. It is never returned in production.
+  const showDevCode = (data) => {
+    setDevCode(data?.devCode || '')
+    setResendIn(30)
+    setError('')
+    if (data?.devCode) console.info(`[dev] Verification code: ${data.devCode}`)
+  }
+
+  // Show a failed "send code" clearly: in the OTP box and in the red banner on the form
+  const showSendError = (err) => {
+    setDevCode('')
+    setOtpError(err.message)
+    setError(err.message)
+  }
+
+  const handleForgotPassword = async (e) => {
     e.preventDefault()
     setForgotError('')
 
@@ -468,12 +507,17 @@ const Auth = () => {
       return
     }
 
-    console.log('Forgot password for:', forgotEmail)
-    setForgotSuccess(true)
-    setForgotEmail('')
+    try {
+      const data = await api.post('/auth/forgot-password', { email: forgotEmail })
+      if (data?.devResetLink) console.info(`[dev] Password reset link: ${data.devResetLink}`)
+      setForgotSuccess(true)
+      setForgotEmail('')
+    } catch (err) {
+      setForgotError(err.message)
+    }
   }
 
-  const sendEmailOtp = () => {
+  const sendEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(signupData.email)) {
@@ -481,23 +525,31 @@ const Auth = () => {
       return
     }
     setEmailOtp('')
-    console.log('Sending OTP to email:', signupData.email)
-    setEmailOtpSent(true)
-    setShowEmailOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', { purpose: 'signup', channel: 'email', email: signupData.email }))
+      setEmailOtpSent(true)
+      setShowEmailOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyEmailOtp = () => {
+  const verifyEmailOtp = async () => {
     setOtpError('')
     if (emailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying email OTP:', emailOtp)
-    setEmailOtpVerified(true)
-    setShowEmailOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'signup', channel: 'email', email: signupData.email, code: emailOtp })
+      setEmailOtpVerified(true)
+      setShowEmailOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendLoginEmailOtp = () => {
+  const sendLoginEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(loginData.email)) {
@@ -505,23 +557,31 @@ const Auth = () => {
       return
     }
     setLoginEmailOtp('')
-    console.log('Sending OTP to login email:', loginData.email)
-    setLoginEmailOtpSent(true)
-    setShowLoginEmailOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', { purpose: 'login', channel: 'email', email: loginData.email }))
+      setLoginEmailOtpSent(true)
+      setShowLoginEmailOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyLoginEmailOtp = () => {
+  const verifyLoginEmailOtp = async () => {
     setOtpError('')
     if (loginEmailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying login email OTP:', loginEmailOtp)
-    setLoginEmailOtpVerified(true)
-    setShowLoginEmailOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'login', channel: 'email', email: loginData.email, code: loginEmailOtp })
+      setLoginEmailOtpVerified(true)
+      setShowLoginEmailOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendMobileOtp = (mode) => {
+  const sendMobileOtp = async (mode) => {
     setOtpError('')
     const phoneRegex = /^\+?[0-9]+$/
     if (!phoneRegex.test(signupData.phone)) {
@@ -531,20 +591,39 @@ const Auth = () => {
     setOtpMode(mode)
     setShowOtpModeModal(false)
     setMobileOtp('')
-    console.log('Sending OTP to mobile via', mode, ':', signupData.phone)
-    setMobileOtpSent(true)
-    setShowOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', {
+        purpose: 'signup',
+        channel: mode,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+      }))
+      setMobileOtpSent(true)
+      setShowOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyMobileOtp = () => {
+  const verifyMobileOtp = async () => {
     setOtpError('')
     if (mobileOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying mobile OTP:', mobileOtp)
-    setMobileOtpVerified(true)
-    setShowOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', {
+        purpose: 'signup',
+        channel: otpMode,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+        code: mobileOtp,
+      })
+      setMobileOtpVerified(true)
+      setShowOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
   return (
@@ -714,7 +793,7 @@ const Auth = () => {
               >
                 I am a —
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {ROLES.map((role) => {
                   const Icon = role.icon
                   const isActive = selectedRole === role.id
@@ -784,11 +863,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={sendLoginEmailOtp}
-                        disabled={loginEmailOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK }}
                       >
-                        {loginEmailOtpSent ? 'Sent' : 'Send OTP'}
+                        {loginEmailOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {loginEmailOtpVerified && (
@@ -992,11 +1070,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={() => setShowOtpModeModal(true)}
-                        disabled={mobileOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK, marginTop: '1.6rem' }}
                       >
-                        {mobileOtpSent ? 'Sent' : 'Send OTP'}
+                        {mobileOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {mobileOtpVerified && (
@@ -1034,11 +1111,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={sendEmailOtp}
-                        disabled={emailOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK, marginTop: '1.6rem' }}
                       >
-                        {emailOtpSent ? 'Sent' : 'Send OTP'}
+                        {emailOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {emailOtpVerified && (
@@ -1242,11 +1318,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={sendLoginEmailOtp}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"
@@ -1337,11 +1432,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={sendEmailOtp}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"
@@ -1438,11 +1552,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => sendMobileOtp(otpMode)}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"

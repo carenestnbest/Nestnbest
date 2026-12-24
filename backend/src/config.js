@@ -1,0 +1,57 @@
+import 'dotenv/config'
+
+const env = process.env
+const isProduction = env.NODE_ENV === 'production'
+
+const required = (name, fallback) => {
+  const value = env[name] ?? fallback
+  if (value === undefined || value === '') {
+    throw new Error(`Missing environment variable ${name}. Copy .env.example to .env and set it.`)
+  }
+  return value
+}
+
+const jwtSecret = required('JWT_SECRET', isProduction ? undefined : 'dev-only-secret-change-me')
+if (isProduction && jwtSecret.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters in production.')
+}
+
+const config = {
+  env: env.NODE_ENV || 'development',
+  isProduction,
+  port: Number(env.PORT || 5000),
+
+  databaseUrl: required('DATABASE_URL', 'postgres://postgres:postgres@localhost:5432/nestnbest'),
+  databaseSsl: env.DATABASE_SSL === 'true',
+
+  jwtSecret,
+  jwtExpiresDays: Number(env.JWT_EXPIRES_DAYS || 7),
+  cookieName: 'nnb_session',
+
+  clientUrls: (env.CLIENT_URLS || 'http://localhost:5173').split(',').map((u) => u.trim()).filter(Boolean),
+  appUrl: env.APP_URL || 'http://localhost:5173',
+
+  // OTP dev mode can never be on in production, whatever the .env says.
+  otpDevMode: !isProduction && env.OTP_DEV_MODE !== 'false',
+  otpTtlMinutes: 10,
+  otpMaxAttempts: 5,
+  otpMaxPerHour: 5,
+  otpVerifiedWindowMinutes: 30,
+
+  resetTokenTtlMinutes: 30,
+
+  // Property images. Leave UPLOAD_DIR empty to use backend/uploads.
+  uploadDir: env.UPLOAD_DIR || '',
+  maxImageSizeMb: 5,
+  maxImagesPerProperty: 20,
+
+  smtp: {
+    host: env.SMTP_HOST || '',
+    port: Number(env.SMTP_PORT || 587),
+    user: env.SMTP_USER || '',
+    pass: env.SMTP_PASS || '',
+    from: env.MAIL_FROM || 'Nestnbest <no-reply@nestnbest.com>',
+  },
+}
+
+export default config

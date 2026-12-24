@@ -1,0 +1,283 @@
+// Integration tests for posting and managing properties.
+// Uses the same test database as auth.test.js (TEST_DATABASE_URL).
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+process.env.NODE_ENV = 'test'
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/nestnbest_test'
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123'
+process.env.UPLOAD_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'nnb-uploads-'))
+
+const { default: app } = await import('../src/app.js')
+const { default: pool } = await import('../src/db/pool.js')
+const { migrate } = await import('../src/db/migrate.js')
+
+let server
+let base
+
+before(async () => {
+  await migrate({ log: () => {} })
+  server = app.listen(0)
+  base = `http://localhost:${server.address().port}`
+})
+
+after(async () => {
+  server.close()
+  await pool.end()
+  await fs.rm(process.env.UPLOAD_DIR, { recursive: true, force: true })
+})
+
+beforeEach(async () => {
+  await pool.query('TRUNCATE users, otp_codes, password_resets, properties, property_images CASCADE')
+})
+
+const makeClient = () => {
+  let cookie = ''
+  const call = async (method, urlPath, body, isForm = false) => {
+    const res = await fetch(base + urlPath, {
+      method,
+      headers: { ...(body && !isForm ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: isForm ? body : body ? JSON.stringify(body) : undefined,
+    })
+    const setCookie = res.headers.get('set-cookie')
+    if (setCookie) cookie = setCookie.split(';')[0]
+    const type = res.headers.get('content-type') || ''
+    return { status: res.status, body: type.includes('json') ? await res.json() : await res.arrayBuffer(), headers: res.headers }
+  }
+  return call
+}
+
+let counter = 0
+const signUp = async (role) => {
+  counter += 1
+  const api = makeClient()
+  const res = await api('POST', '/api/auth/register', {
+    firstName: 'Test', lastName: role, email: `${role}${counter}@example.com`,
+    countryCode: '+91', phone: `98${String(10000000 + counter)}`, password: 'correct-horse-9', role,
+  })
+  assert.equal(res.status, 201)
+  return { api, user: res.body.user }
+}
+
+const listing = {
+  listingFor: 'sale', category: 'residential', subType: 'Flats / Apartments',
+  pincode: '122001', city: 'Gurgaon', locality: 'Sector 65', state: 'Haryana',
+  bedrooms: '3', bathrooms: '3', furnishing: 'Semi-Furnished', facing: 'East',
+  floorNumber: '5th Floor', totalFloors: '20',
+  price: '85', priceUnit: 'Lakh', superArea: '1450', builtUpArea: '1200', areaUnit: 'sq.ft',
+  amenities: ['power_backup', 'gym'],
+  details: { numberOfParking: '2', studyRoom: true },
+  contactName: 'Test Owner', contactPhone: '9812345678',
+}
+
+// Smallest buffers that start like real image files
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 1)])
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)])
+
+const imageForm = (files, category = 'bedroom') => {
+  const form = new FormData()
+  form.append('category', category)
+  for (const [name, buffer] of files) form.append('images', new Blob([buffer]), name)
+  return form
+}
+
+test('an owner posts a listing; it is saved "in review" with a generated title and rupee price', async () => {
+  const { api, user } = await signUp('owner')
+  const res = await api('POST', '/api/properties', listing)
+  assert.equal(res.status, 201)
+  const p = res.body.property
+  assert.equal(p.status, 'in_review')
+  assert.equal(p.ownerId, user.id)
+  assert.equal(p.title, '3 BHK Flats / Apartments for Sale in Sector 65, Gurgaon')
+  assert.equal(p.priceAmount, 8_500_000)
+  assert.equal(p.priceDisplay, '₹85 Lakh')
+  assert.equal(p.superArea, 1450)
+  assert.deepEqual(p.amenities, ['power_backup', 'gym'])
+  assert.equal(p.details.studyRoom, true)
+  assert.equal(p.location, 'Sector 65, Gurgaon')
+})
+
+test('buyers and signed-out visitors cannot post', async () => {
+  const visitor = await makeClient()('POST', '/api/properties', listing)
+  assert.equal(visitor.status, 401)
+  const { api } = await signUp('buyer')
+  const buyer = await api('POST', '/api/properties', listing)
+  assert.equal(buyer.status, 403)
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM properties')).rows[0].n, 0)
+})
+
+test('posting validates required fields, price and areas', async () => {
+  const { api } = await signUp('builder')
+  const post = (changes) => api('POST', '/api/properties', { ...listing, ...changes })
+  assert.equal((await post({ listingFor: 'lease' })).status, 400)
+  assert.equal((await post({ subType: '' })).status, 400)
+  assert.equal((await post({ pincode: '' })).status, 400)
+  assert.equal((await post({ price: '' })).status, 400)
+  assert.equal((await post({ price: '-5' })).status, 400)
+  assert.equal((await post({ price: 'abc' })).status, 400)
+  assert.equal((await post({ superArea: '', builtUpArea: '' })).status, 400)
+  const tooBig = await post({ superArea: '1000', builtUpArea: '1200' })
+  assert.equal(tooBig.status, 400)
+  assert.match(tooBig.body.error.message, /cannot be more than super area/)
+  assert.equal((await post({ superArea: '', builtUpArea: '900' })).status, 201)
+})
+
+test('rent listing in thousands, and save as draft then submit', async () => {
+  const { api } = await signUp('consultant')
+  const res = await api('POST', '/api/properties', { ...listing, listingFor: 'rent', price: 45, priceUnit: 'Thousand', saveAsDraft: true })
+  assert.equal(res.body.property.status, 'draft')
+  assert.equal(res.body.property.priceAmount, 45_000)
+  assert.equal(res.body.property.priceDisplay, '₹45 Thousand /month')
+  const id = res.body.property.id
+  assert.equal((await api('POST', `/api/properties/${id}/status`, { action: 'mark_sold' })).status, 409)
+  const submitted = await api('POST', `/api/properties/${id}/status`, { action: 'submit' })
+  assert.equal(submitted.body.property.status, 'in_review')
+})
+
+test('"mine" returns only my listings with stats', async () => {
+  const a = await signUp('owner')
+  const b = await signUp('owner')
+  await a.api('POST', '/api/properties', listing)
+  await a.api('POST', '/api/properties', { ...listing, saveAsDraft: true })
+  await b.api('POST', '/api/properties', listing)
+  const mine = await a.api('GET', '/api/properties/mine')
+  assert.equal(mine.body.properties.length, 2)
+  assert.ok(mine.body.properties.every((p) => p.ownerId === a.user.id))
+  assert.deepEqual(
+    { total: mine.body.stats.total, inReview: mine.body.stats.inReview, draft: mine.body.stats.draft, live: mine.body.stats.live },
+    { total: 2, inReview: 1, draft: 1, live: 0 },
+  )
+  assert.equal((await makeClient()('GET', '/api/properties/mine')).status, 401)
+})
+
+test('a listing that is not live is hidden from everyone except its owner', async () => {
+  const owner = await signUp('owner')
+  const other = await signUp('owner')
+  const id = (await owner.api('POST', '/api/properties', listing)).body.property.id
+
+  assert.equal((await owner.api('GET', `/api/properties/${id}`)).status, 200)
+  assert.equal((await other.api('GET', `/api/properties/${id}`)).status, 404)
+  assert.equal((await makeClient()('GET', `/api/properties/${id}`)).status, 404)
+
+  await pool.query(`UPDATE properties SET status = 'live' WHERE id = $1`, [id])
+  assert.equal((await makeClient()('GET', `/api/properties/${id}`)).status, 200)
+  assert.equal((await makeClient()('GET', '/api/properties/not-a-real-id')).status, 404)
+})
+
+test('only the owner can edit, change status or delete', async () => {
+  const owner = await signUp('owner')
+  const other = await signUp('builder')
+  const id = (await owner.api('POST', '/api/properties', listing)).body.property.id
+
+  assert.equal((await other.api('PUT', `/api/properties/${id}`, { ...listing, price: '1' })).status, 404)
+  assert.equal((await other.api('POST', `/api/properties/${id}/status`, { action: 'submit' })).status, 404)
+  assert.equal((await other.api('DELETE', `/api/properties/${id}`)).status, 404)
+  assert.equal((await other.api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)).status, 404)
+  assert.equal(Number((await pool.query('SELECT price_value FROM properties')).rows[0].price_value), 85)
+})
+
+test('editing a live listing sends it back to review; sold listings are locked', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+  await pool.query(`UPDATE properties SET status = 'live' WHERE id = $1`, [id])
+
+  const edited = await api('PUT', `/api/properties/${id}`, { ...listing, price: '90', title: 'Sunny corner flat' })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.body.property.status, 'in_review')
+  assert.equal(edited.body.property.priceAmount, 9_000_000)
+  assert.equal(edited.body.property.title, 'Sunny corner flat')
+
+  await pool.query(`UPDATE properties SET status = 'live' WHERE id = $1`, [id])
+  assert.equal((await api('POST', `/api/properties/${id}/status`, { action: 'mark_sold' })).body.property.status, 'sold')
+  assert.equal((await api('PUT', `/api/properties/${id}`, listing)).status, 409)
+})
+
+test('photos: upload, serve, limit types, delete', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+
+  const up = await api('POST', `/api/properties/${id}/images`, imageForm([['bed.jpg', JPEG], ['bed2.png', PNG]]), true)
+  assert.equal(up.status, 201)
+  assert.equal(up.body.images.length, 2)
+  assert.match(up.body.images[0].url, new RegExp(`^/uploads/properties/${id}/[0-9a-f]{32}\\.jpg$`))
+  assert.match(up.body.images[1].url, /\.png$/)
+  assert.equal(up.body.images[0].category, 'bedroom')
+
+  const served = await makeClient()('GET', up.body.images[0].url)
+  assert.equal(served.status, 200)
+  assert.equal(served.headers.get('content-type'), 'image/jpeg')
+  assert.equal(Buffer.from(served.body).length, JPEG.length)
+
+  // A script renamed to .jpg is refused, and nothing from that request is kept
+  const bad = await api('POST', `/api/properties/${id}/images`, imageForm([['ok.jpg', JPEG], ['evil.jpg', Buffer.from('<script>alert(1)</script> padding')]]), true)
+  assert.equal(bad.status, 400)
+  assert.equal(bad.body.error.code, 'invalid_image')
+  const files = await fs.readdir(path.join(process.env.UPLOAD_DIR, 'properties', id))
+  assert.equal(files.length, 2)
+
+  const detail = await api('GET', `/api/properties/${id}`)
+  assert.equal(detail.body.property.images.length, 2)
+  assert.equal(detail.body.property.coverImage, up.body.images[0].url)
+
+  const del = await api('DELETE', `/api/properties/${id}/images/${up.body.images[0].id}`)
+  assert.equal(del.status, 200)
+  assert.equal((await makeClient()('GET', up.body.images[0].url)).status, 404)
+})
+
+test('photos: size limit and per-listing limit', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+
+  const huge = Buffer.concat([JPEG, Buffer.alloc(5 * 1024 * 1024 + 10)])
+  const tooLarge = await api('POST', `/api/properties/${id}/images`, imageForm([['big.jpg', huge]]), true)
+  assert.equal(tooLarge.status, 400)
+  assert.equal(tooLarge.body.error.code, 'file_too_large')
+
+  const ten = () => imageForm(Array.from({ length: 10 }, (_, i) => [`p${i}.jpg`, JPEG]), 'other')
+  assert.equal((await api('POST', `/api/properties/${id}/images`, ten(), true)).status, 201)
+  assert.equal((await api('POST', `/api/properties/${id}/images`, ten(), true)).status, 201)
+  const over = await api('POST', `/api/properties/${id}/images`, imageForm([['one.jpg', JPEG]]), true)
+  assert.equal(over.status, 400)
+  assert.equal(over.body.error.code, 'too_many_images')
+})
+
+test('deleting a listing removes its rows and its photo files', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+  await api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)
+
+  assert.equal((await api('DELETE', `/api/properties/${id}`)).status, 200)
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM property_images')).rows[0].n, 0)
+  await assert.rejects(fs.access(path.join(process.env.UPLOAD_DIR, 'properties', id)))
+  assert.equal((await api('GET', `/api/properties/${id}`)).status, 404)
+})
+
+test('a sold listing can be put back on the market, but only through review', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+  assert.equal((await api('POST', `/api/properties/${id}/status`, { action: 'relist' })).status, 409)
+  await pool.query(`UPDATE properties SET status = 'rented' WHERE id = $1`, [id])
+  assert.equal((await api('POST', `/api/properties/${id}/status`, { action: 'relist' })).body.property.status, 'in_review')
+})
+
+test('changing photos on a live listing sends it back to review; sold listings are locked', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+  const status = async () => (await api('GET', `/api/properties/${id}`)).body.property.status
+  const setStatus = (value) => pool.query('UPDATE properties SET status = $1 WHERE id = $2', [value, id])
+
+  await setStatus('live')
+  const up = await api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)
+  assert.equal(up.status, 201)
+  assert.equal(await status(), 'in_review')
+
+  await setStatus('live')
+  assert.equal((await api('DELETE', `/api/properties/${id}/images/${up.body.images[0].id}`)).status, 200)
+  assert.equal(await status(), 'in_review')
+
+  await setStatus('sold')
+  assert.equal((await api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)).status, 409)
+})

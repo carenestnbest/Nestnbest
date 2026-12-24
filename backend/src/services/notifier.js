@@ -1,0 +1,60 @@
+// Sends emails and text messages.
+// - Email: uses SMTP when SMTP_HOST is set, otherwise prints to the console.
+// - SMS / WhatsApp: prints to the console until a provider (for example MSG91
+//   or Twilio) is connected in sendSms below.
+import nodemailer from 'nodemailer'
+import config from '../config.js'
+
+let transporter = null
+if (config.smtp.host) {
+  transporter = nodemailer.createTransport({
+    host: config.smtp.host,
+    port: config.smtp.port,
+    secure: config.smtp.port === 465,
+    auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
+  })
+}
+
+const logMessage = (kind, to, text) => {
+  if (config.env !== 'test') console.log(`\n[${kind} -> ${to}]\n${text}\n`)
+}
+
+export const sendEmail = async ({ to, subject, text }) => {
+  if (!transporter) {
+    logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
+    return
+  }
+  await transporter.sendMail({ from: config.smtp.from, to, subject, text })
+}
+
+export const sendSms = async ({ to, text, channel = 'sms' }) => {
+  // TODO: connect an SMS / WhatsApp provider here before launch.
+  logMessage(`${channel.toUpperCase()} (not sent, provider not configured)`, to, text)
+}
+
+export const sendOtp = async ({ channel, target, code }) => {
+  const text = `${code} is your Nestnbest verification code. It is valid for ${config.otpTtlMinutes} minutes. Do not share it with anyone.`
+  if (channel === 'email') {
+    await sendEmail({ to: target, subject: 'Your Nestnbest verification code', text })
+  } else {
+    await sendSms({ to: target, text, channel })
+  }
+}
+
+export const sendPasswordReset = async ({ to, name, link }) => {
+  await sendEmail({
+    to,
+    subject: 'Reset your Nestnbest password',
+    text: `Hi ${name},\n\nUse this link to set a new password. It is valid for ${config.resetTokenTtlMinutes} minutes.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`,
+  })
+}
+
+export const sendListingDecision = async ({ to, name, title, approved, reason }) => {
+  await sendEmail({
+    to,
+    subject: approved ? 'Your Nestnbest listing is live' : 'Your Nestnbest listing needs changes',
+    text: approved
+      ? `Hi ${name},\n\nYour listing "${title}" has been approved and is now live on Nestnbest.\n\nYou can manage it from your dashboard: ${config.appUrl}/dashboard`
+      : `Hi ${name},\n\nYour listing "${title}" was not approved.\n\nReason: ${reason}\n\nPlease update the listing from your dashboard and submit it again: ${config.appUrl}/dashboard`,
+  })
+}

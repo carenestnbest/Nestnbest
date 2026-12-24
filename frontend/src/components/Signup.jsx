@@ -1,8 +1,31 @@
 import React, { useEffect, useState, useContext } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppContext } from '../context/AppContext'
+import { useAuth } from '../context/AuthContext'
+import api from '../lib/api'
+import { homeFor } from './ProtectedRoute'
+
+// Roles a visitor can choose when creating an account
+const ROLES = [
+  { id: 'buyer', label: 'Buyer / Tenant' },
+  { id: 'owner', label: 'Owner' },
+  { id: 'builder', label: 'Builder' },
+  { id: 'consultant', label: 'Consultant' },
+]
+
+// This popup has no country picker, so phone numbers are treated as Indian (+91)
+const COUNTRY_CODE = '+91'
+const cleanPhone = (value) => value.replace(/[\s-]/g, '').replace(/^(\+91|0)/, '')
 
 const Signup = () => {
   const { showSignup, signupMode, closeSignup, setSignupMode } = useContext(AppContext)
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [role, setRole] = useState('buyer')
+  const [loading, setLoading] = useState(false)
+  // Test-mode codes returned by the server (never returned in production)
+  const [emailDevCode, setEmailDevCode] = useState('')
+  const [mobileDevCode, setMobileDevCode] = useState('')
   const [loginData, setLoginData] = useState({ email: '', password: '' })
   const [signupData, setSignupData] = useState({ firstName: '', middleName: '', lastName: '', email: '', phone: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
@@ -49,7 +72,14 @@ const Signup = () => {
   const handleLoginChange = (e) => setLoginData({ ...loginData, [e.target.name]: e.target.value })
   const handleSignupChange = (e) => setSignupData({ ...signupData, [e.target.name]: e.target.value })
 
-  const submitLogin = (e) => {
+  // After signing in: listers go to their dashboard, buyers stay on the page they were on
+  const finishSignIn = (user) => {
+    login(user)
+    close()
+    if (user.role !== 'buyer') navigate(homeFor(user.role))
+  }
+
+  const submitLogin = async (e) => {
     e.preventDefault()
     setError('')
 
@@ -60,14 +90,21 @@ const Signup = () => {
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^\+?[0-9]+$/
-
-    if (!emailRegex.test(loginData.email) && !phoneRegex.test(loginData.email)) {
-      setError('Please enter a valid email address or phone number')
+    if (!emailRegex.test(loginData.email)) {
+      setError('Please sign in with your email address')
       return
     }
 
-    console.log('login', loginData)
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/login', { email: loginData.email, password: loginData.password })
+      finishSignIn(user)
+    } catch (err) {
+      setError(err.message)
+      generateCaptcha()
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleSocialLogin = (provider) => {
@@ -75,7 +112,7 @@ const Signup = () => {
     close()
   }
 
-  const submitSignup = (e) => {
+  const submitSignup = async (e) => {
     e.preventDefault()
     setError('')
 
@@ -85,16 +122,37 @@ const Signup = () => {
       return
     }
 
-    const phoneRegex = /^\+?[0-9]+$/
-    if (!phoneRegex.test(signupData.phone)) {
-      setError('Please enter a valid phone number (numeric and + sign only)')
+    if (!/^[0-9]{10}$/.test(cleanPhone(signupData.phone))) {
+      setError('Please enter a valid 10-digit phone number')
       return
     }
 
-    console.log('signup', signupData)
+    if (signupData.password.length < 8) {
+      setError('Password must be at least 8 characters')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/register', {
+        firstName: signupData.firstName,
+        middleName: signupData.middleName,
+        lastName: signupData.lastName,
+        email: signupData.email,
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+        password: signupData.password,
+        role,
+      })
+      finishSignIn(user)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleForgotPassword = (e) => {
+  const handleForgotPassword = async (e) => {
     e.preventDefault()
     setForgotError('')
 
@@ -104,51 +162,86 @@ const Signup = () => {
       return
     }
 
-    console.log('Forgot password for:', forgotEmail)
-    setForgotSuccess(true)
-    setForgotEmail('')
+    try {
+      const data = await api.post('/auth/forgot-password', { email: forgotEmail })
+      if (data?.devResetLink) console.info(`[dev] Password reset link: ${data.devResetLink}`)
+      setForgotSuccess(true)
+      setForgotEmail('')
+    } catch (err) {
+      setForgotError(err.message)
+    }
   }
 
-  const sendEmailOtp = () => {
+  const sendEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(signupData.email)) {
       setOtpError('Please enter a valid email address first')
       return
     }
-    console.log('Sending OTP to email:', signupData.email)
-    setEmailOtpSent(true)
+    try {
+      const data = await api.post('/auth/otp/send', { purpose: 'signup', channel: 'email', email: signupData.email })
+      setEmailDevCode(data?.devCode || '')
+      setEmailOtp('')
+      setEmailOtpSent(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const verifyEmailOtp = () => {
+  const verifyEmailOtp = async () => {
     setOtpError('')
     if (emailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying email OTP:', emailOtp)
-    setEmailOtpVerified(true)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'signup', channel: 'email', email: signupData.email, code: emailOtp })
+      setEmailOtpVerified(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendMobileOtp = () => {
+  const sendMobileOtp = async () => {
     setOtpError('')
-    const phoneRegex = /^\+?[0-9]+$/
-    if (!phoneRegex.test(signupData.phone)) {
-      setOtpError('Please enter a valid phone number first')
+    if (!/^[0-9]{10}$/.test(cleanPhone(signupData.phone))) {
+      setOtpError('Please enter a valid 10-digit phone number first')
       return
     }
-    console.log('Sending OTP to mobile:', signupData.phone)
-    setMobileOtpSent(true)
+    try {
+      const data = await api.post('/auth/otp/send', {
+        purpose: 'signup',
+        channel: 'sms',
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+      })
+      setMobileDevCode(data?.devCode || '')
+      setMobileOtp('')
+      setMobileOtpSent(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const verifyMobileOtp = () => {
+  const verifyMobileOtp = async () => {
     setOtpError('')
     if (mobileOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying mobile OTP:', mobileOtp)
-    setMobileOtpVerified(true)
+    try {
+      await api.post('/auth/otp/verify', {
+        purpose: 'signup',
+        channel: 'sms',
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+        code: mobileOtp,
+      })
+      setMobileOtpVerified(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
   return (
@@ -196,7 +289,7 @@ const Signup = () => {
             {signupMode === 'login' ? (
               <form onSubmit={submitLogin} className="space-y-4">
                 <div>
-                  <input name="email" value={loginData.email} onChange={handleLoginChange} placeholder="Email address or phone number" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
+                  <input name="email" value={loginData.email} onChange={handleLoginChange} placeholder="Email address" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                 </div>
                 <div>
                   <div className="relative">
@@ -231,7 +324,7 @@ const Signup = () => {
                   </div>
                 </div>
                 {error && <div className="text-sm text-red-600">{error}</div>}
-                <button type="submit" className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors">Login</button>
+                <button type="submit" disabled={loading} className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors disabled:opacity-60">{loading ? 'Signing in...' : 'Login'}</button>
                 <div className="flex justify-between items-center text-sm text-gray-600">
                   <span>Don't have an account? <button type="button" onClick={() => setSignupMode('signup')} className="text-[#193C06] font-semibold">Sign up</button></span>
                   <button type="button" onClick={() => setShowForgotPassword(true)} className="text-[#1E88E5] hover:underline">Forgot password?</button>
@@ -279,8 +372,8 @@ const Signup = () => {
                   <div className="flex gap-2">
                     <input name="email" type="email" value={signupData.email} onChange={handleSignupChange} placeholder="Email address *" required className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                     {!emailOtpVerified && (
-                      <button type="button" onClick={sendEmailOtp} disabled={emailOtpSent} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] disabled:bg-gray-400 disabled:cursor-not-allowed whitespace-nowrap">
-                        {emailOtpSent ? 'OTP Sent' : 'Send OTP'}
+                      <button type="button" onClick={sendEmailOtp} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] whitespace-nowrap">
+                        {emailOtpSent ? 'Resend OTP' : 'Send OTP'}
                       </button>
                     )}
                     {emailOtpVerified && (
@@ -292,6 +385,11 @@ const Signup = () => {
                       </div>
                     )}
                   </div>
+                  {emailDevCode && !emailOtpVerified && (
+                    <div className="mt-2 px-3 py-2 text-xs rounded-md border border-dashed border-[#1E88E5] bg-blue-50 text-slate-700">
+                      Test mode — no message is sent yet. Your code is <span className="font-semibold">{emailDevCode}</span>
+                    </div>
+                  )}
                   {emailOtpSent && !emailOtpVerified && (
                     <div className="mt-2 flex gap-2">
                       <input type="text" value={emailOtp} onChange={(e) => setEmailOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder="Enter 6-digit OTP" maxLength={6} className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400 text-sm" />
@@ -300,14 +398,13 @@ const Signup = () => {
                       </button>
                     </div>
                   )}
-                  {otpError && <div className="text-sm text-red-600">{otpError}</div>}
                 </div>
                 <div>
                   <div className="flex gap-2">
                     <input name="phone" value={signupData.phone} onChange={handleSignupChange} placeholder="Phone number *" required className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                     {!mobileOtpVerified && (
-                      <button type="button" onClick={sendMobileOtp} disabled={mobileOtpSent} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] disabled:bg-gray-400 disabled:cursor-not-allowed whitespace-nowrap">
-                        {mobileOtpSent ? 'OTP Sent' : 'Send OTP'}
+                      <button type="button" onClick={sendMobileOtp} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] whitespace-nowrap">
+                        {mobileOtpSent ? 'Resend OTP' : 'Send OTP'}
                       </button>
                     )}
                     {mobileOtpVerified && (
@@ -319,6 +416,11 @@ const Signup = () => {
                       </div>
                     )}
                   </div>
+                  {mobileDevCode && !mobileOtpVerified && (
+                    <div className="mt-2 px-3 py-2 text-xs rounded-md border border-dashed border-[#1E88E5] bg-blue-50 text-slate-700">
+                      Test mode — no message is sent yet. Your code is <span className="font-semibold">{mobileDevCode}</span>
+                    </div>
+                  )}
                   {mobileOtpSent && !mobileOtpVerified && (
                     <div className="mt-2 flex gap-2">
                       <input type="text" value={mobileOtp} onChange={(e) => setMobileOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder="Enter 6-digit OTP" maxLength={6} className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400 text-sm" />
@@ -327,13 +429,28 @@ const Signup = () => {
                       </button>
                     </div>
                   )}
-                  {otpError && <div className="text-sm text-red-600">{otpError}</div>}
+                  {otpError && <div className="text-sm text-red-600 mt-1">{otpError}</div>}
                 </div>
                 <div>
-                  <input name="password" type={showPassword ? 'text' : 'password'} value={signupData.password} onChange={handleSignupChange} placeholder="Create a password" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
+                  <p className="text-xs font-semibold text-gray-500 mb-1.5">I am a</p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {ROLES.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setRole(r.id)}
+                        className={`px-2 py-2 text-xs font-semibold rounded-md border transition-colors ${role === r.id ? 'bg-[#193C06] text-white border-[#193C06]' : 'bg-white text-gray-600 border-gray-200 hover:border-[#193C06]'}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <input name="password" type={showPassword ? 'text' : 'password'} value={signupData.password} onChange={handleSignupChange} placeholder="Create a password (at least 8 characters)" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                 </div>
                 {error && <div className="text-sm text-red-600">{error}</div>}
-                <button type="submit" className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors">Create account</button>
+                <button type="submit" disabled={loading} className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors disabled:opacity-60">{loading ? 'Creating account...' : 'Create account'}</button>
                 <div className="text-center text-sm text-gray-600">Already have an account? <button type="button" onClick={() => setSignupMode('login')} className="text-[#193C06] font-semibold">Sign in</button></div>
 
                 <div className="mt-3">

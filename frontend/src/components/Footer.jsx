@@ -1,4 +1,5 @@
 import React from 'react'
+import { Link } from 'react-router-dom'
 import { Mail, Phone, MapPin, ArrowRight, ArrowUpRight, Building2, Users, ShieldCheck, Award, Send } from 'lucide-react'
 import assets from '../assets/assets'
 
@@ -210,15 +211,20 @@ const Footer = () => {
               © {new Date().getFullYear()} Nest N Best  Pvt. Ltd. All rights reserved. &nbsp;|&nbsp; RERA Reg. No. HRERA-GGM-2024-XXXX
             </p>
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-              {['Privacy Policy', 'Terms of Service', 'Cookie Policy', 'Sitemap'].map((label) => (
-                <a
+              {[
+                { label: 'Privacy Policy', to: '/privacy' },
+                { label: 'Terms of Service', to: '/terms' },
+                { label: 'Cookie Policy', to: '/cookies' },
+                { label: 'Sitemap', to: '#' },
+              ].map(({ label, to }) => (
+                <Link
                   key={label}
-                  href="#"
+                  to={to}
                   className="text-slate-500 hover:text-[#1E88E5] transition-colors duration-200 text-sm flex items-center gap-1 group"
                 >
                   {label}
                   <ArrowUpRight size={11} className="opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-                </a>
+                </Link>
               ))}
             </div>
           </div>

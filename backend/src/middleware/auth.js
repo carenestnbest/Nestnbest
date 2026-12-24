@@ -1,0 +1,62 @@
+import config from '../config.js'
+import { query } from '../db/pool.js'
+import { verifySession } from '../services/tokens.js'
+import { ApiError } from './errors.js'
+
+export const USER_COLUMNS = `id, first_name, middle_name, last_name, email, country_code, phone,
+  role, status, email_verified, phone_verified, avatar_url, created_at`
+
+// Shape of the user object sent to the frontend
+export const toPublicUser = (row) => ({
+  id: row.id,
+  name: [row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '),
+  firstName: row.first_name,
+  middleName: row.middle_name,
+  lastName: row.last_name,
+  email: row.email,
+  countryCode: row.country_code,
+  phone: row.phone,
+  role: row.role,
+  emailVerified: row.email_verified,
+  phoneVerified: row.phone_verified,
+  avatar: row.avatar_url,
+  createdAt: row.created_at,
+})
+
+const loadUser = async (req) => {
+  const token = req.cookies?.[config.cookieName]
+  if (!token) return null
+  let payload
+  try {
+    payload = verifySession(token)
+  } catch {
+    return null
+  }
+  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [payload.sub])
+  const user = rows[0]
+  if (!user || user.status !== 'active') return null
+  return user
+}
+
+// Use on routes that work with or without a signed-in user: sets req.user when there is one
+export const optionalAuth = async (req, res, next) => {
+  req.user = await loadUser(req)
+  next()
+}
+
+// Use on routes that need a signed-in user: router.get('/x', requireAuth, handler)
+export const requireAuth = async (req, res, next) => {
+  const user = await loadUser(req)
+  if (!user) throw new ApiError(401, 'Please sign in to continue.', 'not_authenticated')
+  req.user = user
+  next()
+}
+
+// Use after requireAuth to limit a route to some roles:
+//   router.post('/x', requireAuth, requireRole('admin', 'moderator'), handler)
+export const requireRole = (...roles) => (req, res, next) => {
+  if (!roles.includes(req.user.role)) {
+    throw new ApiError(403, 'You do not have permission to do this.', 'forbidden')
+  }
+  next()
+}

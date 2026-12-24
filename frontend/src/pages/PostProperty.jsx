@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import api, { fileUrl } from '../lib/api'
 import {
   Home,
   Building2,
@@ -164,7 +165,7 @@ const ROOM_OPTIONS = ['0', '1', '2', '3', '4', '5+']
 const MAINTENANCE_CHARGES_OPTIONS = ['Below ₹2000', '₹2000 - ₹5000', '₹5000 - ₹10000', 'Above ₹10000']
 const BUILDER_OPTIONS = ['DLF', 'Godrej Properties', 'Tata Housing', 'Oberoi Realty', 'Prestige Group', 'Brigade Group', 'Sobha Limited', 'Mahindra Lifespaces', 'L&T Realty', 'Godrej & Boyce', 'Other']
 const PROJECT_OPTIONS = ['DLF The Camellias', 'DLF The Arbour', 'Godrej Properties', 'Tata Housing', 'Oberoi Realty', 'Prestige Group', 'Brigade Group', 'Sobha Limited', 'Mahindra Lifespaces', 'L&T Realty', 'Other']
-const PINCODE_OPTIONS = ['110001', '110002', '110003', '110004', '110005', '110006', '110007', '110008', '110009', '110010', '110011', '110012', '110013', '110014', '110015', '110016', '110017', '110018', '110019', '110020', '110021', '110022', '110023', '110024', '110025', '110026', '110027', '110028', '110029', '110030', '110031', '110032', '110033', '110034', '110035', '110036', '110037', '110038', '110039', '110040', '110041', '110042', '110043', '110044', '110045', '110046', '110047', '110048', '110049', '110050', '110051', '110052', '110053', '110054', '110055', '110056', '110057', '110058', '110059', '110060', '110061', '110062', '110063', '110064', '110065', '110066', '110067', '110068', '110069', '110070', '110071', '110072', '110073', '110074', '110075', '110076', '110077', '110078', '110079', '110080', '110081', '110082', '110083', '110084', '110085', '110086', '110087', '110088', '110089', '110090', '110091', '110092', '110093', '110094', '110095', '110096', '110097', '110098', '110099', '110100', '122001', '122002', '122003', '122004', '122005', '122006', '122007', '122008', '122009', '122010', '122011', '122012', '122013', '122014', '122015', '122016', '122017', '122018', '122019', '122020', '122021', '122022', '122023', '122024', '122025', '122026', '122027', '122028', '122029', '122030', '122031', '122032', '122033', '122034', '122035', '122036', '122037', '122038', '122039', '122040', '122041', '122042', '122043', '122044', '122045', '122046', '122047', '122048', '122049', '122050', '122051', '122052', '122053', '122054', '122055', '122056', '122057', '122058', '122059', '122060', '122061', '122062', '122063', '122064', '122065', '122066', '122067', '122068', '122069', '122070', '122071', '122072', '122073', '122074', '122075', '122076', '122077', '122078', '122079', '122080', '122081', '122082', '122083', '122084', '122085', '122086', '122087', '122088', '122089', '122090', '122091', '122092', '122093', '122094', '122095', '122096', '122097', '122098', '122099', '122100', 'Other']
+const LOCALITY_OPTIONS = ['Sector 42', 'Sector 43', 'Sector 44', 'DLF Phase 1', 'DLF Phase 2', 'Sohna Road', 'Golf Course Road']
 const POSTED_BY_OPTIONS = ['Owner', 'Agent', 'Builder']
 const SALE_TYPE_OPTIONS = ['Primary Sale / New Booking (No Brokerage)', 'Secondary Sale (Resale)']
 
@@ -348,7 +349,17 @@ const ToggleField = ({ label, icon: Icon, value, onChange }) => (
   </div>
 )
 
-const PostProperty = () => {
+// Fields the API stores in their own columns. Every other answer is sent inside "details".
+const CORE_FIELDS = [
+  'title', 'description', 'subType', 'country', 'pincode', 'state', 'district', 'city', 'locality',
+  'neighbourhood', 'projectName', 'builderName', 'societyName', 'towerBlock', 'floorNumber', 'totalFloors',
+  'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
+  'constructionStatus', 'postedBy', 'saleType', 'price', 'priceUnit', 'priceNegotiable', 'securityDeposit',
+  'superArea', 'builtUpArea', 'areaUnit', 'contactName', 'contactPhone', 'contactEmail', 'contactTime',
+]
+const NOT_SENT = ['amenities', 'additionalAmenities', 'status', 'propertyType', 'pricePerUnit']
+
+const PostPropertyForm = ({ editId }) => {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [step, setStep] = useState(1)
@@ -433,7 +444,7 @@ const PostProperty = () => {
     securityDeposit: '',
     
     // Posted by
-    postedBy: user?.role === 'agent' ? 'Agent' : user?.role === 'builder' ? 'Builder' : 'Owner',
+    postedBy: user?.role === 'consultant' ? 'Agent' : user?.role === 'builder' ? 'Builder' : 'Owner',
     saleType: '',
     
     // Property Details — land
@@ -463,6 +474,49 @@ const PostProperty = () => {
     status: 'pending',
   })
 
+  // Editing: load the saved listing into the form
+  const [loadingListing, setLoadingListing] = useState(Boolean(editId))
+  const [loadError, setLoadError] = useState('')
+  const [wasLive, setWasLive] = useState(false)
+  // Photos already on the server: { shown address: photo id }
+  const savedPhotosRef = useRef(new Map())
+
+  useEffect(() => {
+    if (!editId) return undefined
+    let cancelled = false
+    api
+      .get(`/properties/${editId}`)
+      .then(({ property: p }) => {
+        if (cancelled) return
+        if (['sold', 'rented'].includes(p.status)) {
+          setLoadError('A sold or rented listing cannot be edited. Put it back on the market from your dashboard first.')
+          return
+        }
+        setListingFor(p.listingFor)
+        setSelectedType(p.category)
+        setWasLive(p.status === 'live')
+        const extra = ADDITIONAL_AMENITIES_OPTIONS.map((o) => o.label)
+        setFormData((prev) => {
+          const next = { ...prev, ...p.details }
+          CORE_FIELDS.forEach((key) => { next[key] = p[key] ?? '' })
+          next.priceNegotiable = Boolean(p.priceNegotiable)
+          next.amenities = p.amenities.filter((a) => !extra.includes(a))
+          next.additionalAmenities = p.amenities.filter((a) => extra.includes(a))
+          return next
+        })
+        const byRoom = {}
+        p.images.forEach((img) => {
+          const url = fileUrl(img.url)
+          savedPhotosRef.current.set(url, img.id)
+          byRoom[img.category] = [...(byRoom[img.category] || []), url]
+        })
+        setImages((prev) => ({ ...prev, ...byRoom }))
+      })
+      .catch((err) => { if (!cancelled) setLoadError(err.message) })
+      .finally(() => { if (!cancelled) setLoadingListing(false) })
+    return () => { cancelled = true }
+  }, [editId])
+
   const isRent = listingFor === 'rent'
   const isResidential = selectedType === 'residential'
   const isLand = selectedType === 'land'
@@ -474,23 +528,18 @@ const PostProperty = () => {
 
   const handleImageUpload = (e, category) => {
     const files = Array.from(e.target.files)
-    const totalImages = Object.values(images).flat().length
-    
-    files.forEach(file => {
-      if (file.size > 5 * 1024 * 1024) {
-        setError('File size exceeds 5MB limit')
-        return
-      }
-      if (totalImages + images[category].length >= 10) {
-        setError('Maximum 10 images allowed across all categories')
-        return
-      }
+    e.target.value = '' // lets the same file be chosen again after removing it
+    setError('')
+
+    const usable = files.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size <= 5 * 1024 * 1024)
+    if (usable.length < files.length) setError('Some photos were skipped. Use JPG, PNG or WebP photos up to 5 MB each.')
+    const room = 10 - Object.values(images).flat().length
+    if (usable.length > room) setError('Maximum 10 images allowed across all categories')
+
+    usable.slice(0, Math.max(room, 0)).forEach((file) => {
       const reader = new FileReader()
-      reader.onload = (e) => {
-        setImages(prev => ({
-          ...prev,
-          [category]: [...prev[category], e.target.result]
-        }))
+      reader.onload = (event) => {
+        setImages((prev) => ({ ...prev, [category]: [...prev[category], event.target.result] }))
       }
       reader.readAsDataURL(file)
     })
@@ -524,52 +573,6 @@ const PostProperty = () => {
         ? prev.filter(id => id !== amenityId)
         : [...prev, amenityId]
     )
-  }
-
-  const handleReraLookup = async () => {
-    if (!formData.reraId) {
-      setError('Please enter a RERA ID first')
-      return
-    }
-    
-    setLoading(true)
-    setError('')
-    
-    try {
-      // RERA website lookup - this would typically call your backend API which queries RERA
-      // For now, this is a placeholder for the integration
-      // In production, you would make an API call to your backend which then queries RERA
-      
-      // Example API call structure:
-      // const response = await fetch(`/api/rera/lookup?reraId=${formData.reraId}`)
-      // const data = await response.json()
-      // 
-      // if (data.success) {
-      //   setFormData(prev => ({
-      //     ...prev,
-      //     projectName: data.projectName || prev.projectName,
-      //     builderName: data.builderName || prev.builderName,
-      //     societyName: data.societyName || prev.societyName,
-      //     state: data.state || prev.state,
-      //     district: data.district || prev.district,
-      //     city: data.city || prev.city,
-      //   }))
-      // }
-      
-      // Placeholder implementation - simulates a successful lookup
-      setTimeout(() => {
-        setFormData(prev => ({
-          ...prev,
-          projectName: prev.projectName || 'Auto-filled from RERA',
-          builderName: prev.builderName || 'Builder Name from RERA',
-        }))
-        setLoading(false)
-      }, 1000)
-      
-    } catch (error) {
-      setError('Failed to fetch RERA details. Please check the RERA ID and try again.')
-      setLoading(false)
-    }
   }
 
   const handleChange = (e) => {
@@ -638,8 +641,10 @@ const PostProperty = () => {
     }
     if (step === 2) {
       if (!formData.pincode) errors.pincode = 'PIN Code is required'
-      if (!formData.floorNumber) errors.floorNumber = 'Floor number is required'
-      if (!formData.totalFloors) errors.totalFloors = 'Total floors is required'
+      else if (formData.country === 'India' && !/^[1-9][0-9]{5}$/.test(formData.pincode.trim())) errors.pincode = 'Enter a 6-digit PIN code'
+      if (!formData.city.trim()) errors.city = 'City is required'
+      if (!isLand && !formData.floorNumber) errors.floorNumber = 'Floor number is required'
+      if (!isLand && !formData.totalFloors) errors.totalFloors = 'Total floors is required'
     }
     if (step === 4) {
       if (!formData.price) errors.price = 'Price is required'
@@ -672,18 +677,72 @@ const PostProperty = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const buildPayload = () => {
+    const payload = { listingFor, category: selectedType, details: {} }
+    Object.entries(formData).forEach(([key, value]) => {
+      if (NOT_SENT.includes(key)) return
+      if (CORE_FIELDS.includes(key)) payload[key] = value
+      else if (value !== '' && value !== null && !(Array.isArray(value) && value.length === 0)) payload.details[key] = value
+    })
+    payload.areaUnit = formData.areaUnit || (isLand ? 'acre' : 'sq.ft')
+    payload.amenities = [...new Set([...formData.amenities, ...formData.additionalAmenities, ...selectedAmenities])]
+    return payload
+  }
+
+  // The saved listing's id. Set from the start when editing, and after the first save when posting,
+  // so trying again after a failed photo upload updates the listing instead of creating a second one.
+  const savedIdRef = useRef(editId || null)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!validateStep()) return
 
     setLoading(true)
     setError('')
+    let detailsSaved = false
 
-    setTimeout(() => {
-      console.log('Property submitted:', { ...formData, listingFor, type: selectedType, images, amenities: selectedAmenities })
-      navigate('/dashboard', { state: { success: true } })
+    try {
+      if (savedIdRef.current) {
+        await api.put(`/properties/${savedIdRef.current}`, buildPayload())
+      } else {
+        const { property } = await api.post('/properties', buildPayload())
+        savedIdRef.current = property.id
+      }
+      detailsSaved = true
+
+      // Remove photos the owner took out of the form
+      const shown = new Set(Object.values(images).flat())
+      for (const [url, photoId] of [...savedPhotosRef.current]) {
+        if (shown.has(url)) continue
+        await api.delete(`/properties/${savedIdRef.current}/images/${photoId}`)
+        savedPhotosRef.current.delete(url)
+      }
+
+      // Upload new photos by room. New photos are data URLs; saved ones are normal addresses.
+      for (const [category, list] of Object.entries(images)) {
+        const fresh = list.filter((image) => !savedPhotosRef.current.has(image))
+        if (fresh.length === 0) continue
+        const form = new FormData()
+        form.append('category', category)
+        for (let i = 0; i < fresh.length; i++) {
+          const blob = await (await fetch(fresh[i])).blob()
+          form.append('images', blob, `${category}-${i + 1}`)
+        }
+        const { images: saved } = await api.post(`/properties/${savedIdRef.current}/images`, form)
+        fresh.forEach((image, i) => savedPhotosRef.current.set(image, saved[i].id))
+      }
+
+      navigate('/dashboard', { state: { success: true, edited: Boolean(editId) } })
+    } catch (err) {
+      setError(
+        detailsSaved
+          ? `Your listing was saved, but some photos could not be updated: ${err.message} Click the button again to retry.`
+          : err.message,
+      )
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } finally {
       setLoading(false)
-    }, 2000)
+    }
   }
 
   const getSubtypes = () => {
@@ -704,12 +763,12 @@ const PostProperty = () => {
       !!selectedType,
       !!formData.title,
       !!formData.subType,
-      !!formData.location,
+      !!(formData.city || formData.locality),
       !!formData.price,
       !!formData.description,
-      !!formData.area,
-      images.length > 0,
-      selectedAmenities.length > 0,
+      !!(formData.superArea || formData.builtUpArea),
+      Object.values(images).flat().length > 0,
+      formData.amenities.length + formData.additionalAmenities.length > 0,
       !!formData.contactPhone,
     ]
     const filled = checks.filter(Boolean).length
@@ -789,6 +848,10 @@ const PostProperty = () => {
 
   const renderStep2 = () => (
     <div>
+      {/* Suggestions while typing; any other value can be typed too */}
+      <datalist id="locality-options">{LOCALITY_OPTIONS.map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id="builder-options">{BUILDER_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id="project-options">{PROJECT_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <StepHeader icon={ClipboardList} title="Property Address and Location" description="Provide complete location details of your property" />
 
       <div className="space-y-6">
@@ -804,15 +867,17 @@ const PostProperty = () => {
             options={COUNTRY_OPTIONS}
             placeholder="Select country"
           />
-          <SelectField
+          <TextField
             label="PIN Code"
             required
             icon={MapPin}
             name="pincode"
             value={formData.pincode}
             onChange={handleChange}
-            options={PINCODE_OPTIONS}
-            placeholder="Select PIN Code"
+            type="text"
+            inputMode="numeric"
+            maxLength={10}
+            placeholder="E.g., 122001"
             error={fieldErrors.pincode}
           />
               <TextField
@@ -823,8 +888,6 @@ const PostProperty = () => {
             value={formData.state}
             onChange={handleChange}
             placeholder="E.g., Haryana"
-            readOnly
-            title="Auto-selected from PIN"
           />
         </div>
 
@@ -838,29 +901,28 @@ const PostProperty = () => {
             value={formData.district}
             onChange={handleChange}
             placeholder="E.g., Gurugram"
-            readOnly
-            title="Auto-selected from PIN"
           />
             
             <TextField
             label="City"
+            required
             icon={MapPin}
             type="text"
             name="city"
             value={formData.city}
             onChange={handleChange}
             placeholder="E.g., Gurgaon"
-            readOnly
-            title="Auto-selected from PIN"
+            error={fieldErrors.city}
           />
-          <SelectField
+          <TextField
             label="Locality "
             icon={Landmark}
             name="locality"
             value={formData.locality}
             onChange={handleChange}
-            options={['Sector 42', 'Sector 43', 'Sector 44', 'DLF Phase 1', 'DLF Phase 2', 'Sohna Road', 'Golf Course Road', 'Other']}
-            placeholder="Select locality"
+            type="text"
+            list="locality-options"
+            placeholder="E.g., Sector 65"
           />
         </div>
 
@@ -881,23 +943,25 @@ const PostProperty = () => {
           onChange={handleChange}
           placeholder="E.g., Near Metro Station, Shopping Mall"
         />
-       <SelectField
+       <TextField
             label="Builder Name"
             icon={Building2}
             name="builderName"
             value={formData.builderName}
             onChange={handleChange}
-            options={BUILDER_OPTIONS}
-            placeholder="Select builder"
+            type="text"
+            list="builder-options"
+            placeholder="E.g., DLF"
           />
-          <SelectField
+          <TextField
             label="Project Name"
             icon={Building2}
             name="projectName"
             value={formData.projectName}
             onChange={handleChange}
-            options={PROJECT_OPTIONS}
-            placeholder="Select project"
+            type="text"
+            list="project-options"
+            placeholder="E.g., DLF The Arbour"
           />
             
          
@@ -920,19 +984,10 @@ const PostProperty = () => {
                   className="w-full pl-11 pr-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => handleReraLookup()}
-                className="px-4 py-3.5 rounded-xl text-white font-semibold transition-all duration-200 hover:shadow-lg flex items-center gap-2"
-                style={{ backgroundColor: NAVY }}
-              >
-                <Search size={18} />
-                Lookup
-              </button>
             </div>
             <div className="absolute top-full left-0 mt-2 bg-white text-xs px-4 py-2 rounded-lg opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none whitespace-nowrap z-50 shadow-lg border border-slate-200" style={{ color: NAVY }}>
               <div className="absolute -top-1 left-4 w-2 h-2 bg-white rotate-45 border-l border-t border-slate-200"></div>
-              Enter RERA ID to auto-fill project details from RERA website
+              Buyers can check this number on the state RERA website
             </div>
           </div>
             <TextField
@@ -944,6 +999,8 @@ const PostProperty = () => {
           onChange={handleChange}
           placeholder="E.g., Tower A, Block 3"
         />
+          {!isLand && (
+            <>
           <TextField
             label="Total Floors"
             required
@@ -967,6 +1024,8 @@ const PostProperty = () => {
             placeholder="Select floor"
             error={fieldErrors.floorNumber}
           />
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -1733,6 +1792,17 @@ const PostProperty = () => {
                         >
                           <Trash size={18} />
                         </button>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-white text-sm font-semibold cursor-pointer" style={{ backgroundColor: NAVY }}>
+                          <Plus size={16} />
+                          Add
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => handleImageUpload(e, category.id)}
+                            className="hidden"
+                          />
+                        </label>
                       </div>
                     ) : (
                       <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-white font-semibold cursor-pointer transition-all duration-200 hover:shadow-lg" style={{ backgroundColor: NAVY }}>
@@ -1741,7 +1811,7 @@ const PostProperty = () => {
                         <input
                           type="file"
                           multiple
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           onChange={(e) => handleImageUpload(e, category.id)}
                           className="hidden"
                         />
@@ -1759,7 +1829,7 @@ const PostProperty = () => {
                             <button
                               type="button"
                               onClick={() => removeImage(category.id, index)}
-                              className="absolute top-1 right-1 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="absolute top-1 right-1 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center lg:opacity-0 group-hover:opacity-100 transition-opacity"
                             >
                               <X size={14} />
                             </button>
@@ -2001,7 +2071,7 @@ const PostProperty = () => {
             </h3>
             <p className="text-slate-500 text-xs flex items-center gap-1 mb-3">
               <MapPin size={11} className="flex-shrink-0" />
-              <span className="truncate">{formData.location || 'Location not added yet'}</span>
+              <span className="truncate">{[formData.locality, formData.city].filter(Boolean).join(', ') || 'Location not added yet'}</span>
             </p>
 
             <p className="text-lg font-bold mb-3" style={{ color: NAVY }}>
@@ -2040,6 +2110,28 @@ const PostProperty = () => {
     )
   }
 
+  if (loadingListing || loadError) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
+        {loadError ? (
+          <div className="text-center max-w-md">
+            <h2 className="text-2xl font-bold mb-3" style={{ color: NAVY }}>This listing cannot be edited</h2>
+            <p className="text-slate-500 mb-6">{loadError}</p>
+            <button
+              onClick={() => navigate('/dashboard')}
+              className="px-6 py-3 rounded-xl text-white font-semibold"
+              style={{ backgroundColor: NAVY }}
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        ) : (
+          <div className="w-10 h-10 rounded-full border-4 border-slate-200 border-t-[#1E88E5] animate-spin" />
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 py-8 px-4 sm:px-6 lg:px-8">
       <style>{`
@@ -2060,8 +2152,8 @@ const PostProperty = () => {
           </button>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-4xl font-bold mb-2" style={{ color: NAVY }}>Post Your Property</h1>
-              <p className="text-slate-500">Fill in the details to list your property on our platform</p>
+              <h1 className="text-4xl font-bold mb-2" style={{ color: NAVY }}>{editId ? 'Edit Your Property' : 'Post Your Property'}</h1>
+              <p className="text-slate-500">{editId ? 'Change what you need, then save on the last step' : 'Fill in the details to list your property on our platform'}</p>
             </div>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold" style={{ backgroundColor: `${NAVY}0F`, color: NAVY }}>
               <ShieldCheck size={14} />
@@ -2069,6 +2161,13 @@ const PostProperty = () => {
             </span>
           </div>
         </div>
+
+        {wasLive && (
+          <div className="flex items-start gap-3 px-5 py-4 mb-6 rounded-2xl border border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium">
+            <AlertCircle size={18} className="flex-shrink-0 mt-0.5" />
+            This listing is live. After you save changes it is hidden until our team approves it again.
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Main column */}
@@ -2154,8 +2253,11 @@ const PostProperty = () => {
                     <div />
                   )}
 
+                  {/* Different keys make React create a new button for the last step. Without them the
+                      same button turns into a submit button mid-click and the form is sent before the review. */}
                   {step < 8 ? (
                     <button
+                      key="next"
                       type="button"
                       onClick={handleNext}
                       className="flex items-center gap-2 px-6 py-3 rounded-xl text-white font-semibold transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5"
@@ -2166,12 +2268,13 @@ const PostProperty = () => {
                     </button>
                   ) : (
                     <button
+                      key="submit"
                       type="submit"
                       disabled={loading}
                       className="flex items-center gap-2 px-8 py-3 rounded-xl text-white font-semibold transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0"
                       style={{ backgroundColor: NAVY }}
                     >
-                      {loading ? 'Submitting...' : 'Submit Property'}
+                      {loading ? 'Saving...' : editId ? 'Save Changes' : 'Submit Property'}
                       {!loading && <CheckCircle2 size={20} />}
                     </button>
                   )}
@@ -2210,6 +2313,14 @@ style.textContent = `
 `
 if (typeof document !== 'undefined') {
   document.head.appendChild(style)
+}
+
+// /post-property creates a listing; /post-property?edit=<id> edits one.
+// The key gives each its own fresh form.
+const PostProperty = () => {
+  const [searchParams] = useSearchParams()
+  const editId = searchParams.get('edit')
+  return <PostPropertyForm key={editId || 'new'} editId={editId} />
 }
 
 export default PostProperty

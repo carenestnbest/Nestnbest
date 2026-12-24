@@ -96,6 +96,25 @@ const CommercialDetail = () => {
   const [activeImage, setActiveImage] = useState(0)
   const [isSaved, setIsSaved] = useState(false)
 
+  // ---- Price trend data (per sq.ft) ----
+  const priceTrendData = useMemo(() => {
+    return commercial?.priceTrend || [
+      { year: '2021', price: 15000 },
+      { year: '2022', price: 16000 },
+      { year: '2023', price: 17200 },
+      { year: '2024', price: 18500 },
+      { year: '2025', price: 19800 },
+      { year: '2026', price: 21000 },
+    ]
+  }, [commercial])
+
+  const priceAppreciation = useMemo(() => {
+    const first = priceTrendData[0].price
+    const last = priceTrendData[priceTrendData.length - 1].price
+    return (((last - first) / first) * 100).toFixed(1)
+  }, [priceTrendData])
+
+  // Not-found guard — kept below all hooks so hook order never changes
   if (!commercial) {
     return (
       <div className="w-full min-h-screen bg-slate-50 flex items-center justify-center pt-20">
@@ -113,24 +132,6 @@ const CommercialDetail = () => {
   }
 
   const images = commercial.images || [commercial.image, commercial.image, commercial.image, commercial.image, commercial.image]
-
-  // ---- Price trend data (per sq.ft) ----
-  const priceTrendData = useMemo(() => {
-    return commercial.priceTrend || [
-      { year: '2021', price: 15000 },
-      { year: '2022', price: 16000 },
-      { year: '2023', price: 17200 },
-      { year: '2024', price: 18500 },
-      { year: '2025', price: 19800 },
-      { year: '2026', price: 21000 },
-    ]
-  }, [commercial])
-
-  const priceAppreciation = useMemo(() => {
-    const first = priceTrendData[0].price
-    const last = priceTrendData[priceTrendData.length - 1].price
-    return (((last - first) / first) * 100).toFixed(1)
-  }, [priceTrendData])
 
   const nearby = commercial.nearby || [
     { label: 'Cyber City Metro', distance: '0.2 km', icon: 'metro' },

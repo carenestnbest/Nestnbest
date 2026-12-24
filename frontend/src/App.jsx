@@ -5,7 +5,7 @@ import Navbar from './components/Navbar'
 import Header from './components/Header'
 import Footer from './components/Footer'
 import Signup from './components/Signup'
-import AppContextProvider, { AppContext } from './context/AppContext'
+import AppContextProvider from './context/AppContext'
 import { AuthProvider } from './context/AuthContext'
 import About from './pages/About'
 import Contact from './pages/Contact'
@@ -20,6 +20,13 @@ import Auth from './pages/Auth'
 import Insight from './pages/Insight'
 import Dashboard from './pages/Dashboard'
 import PostProperty from './pages/PostProperty'
+import BlogDetail from './pages/BlogDetail'
+import PGDetail from './pages/PGDetail'
+import Legal from './pages/Legal'
+import NotFound from './pages/NotFound'
+import ResetPassword from './pages/ResetPassword'
+import ProtectedRoute, { LISTER_ROLES, STAFF_ROLES } from './components/ProtectedRoute'
+import Admin from './pages/Admin'
 
 const App = () => {
   const location = useLocation()
@@ -27,8 +34,8 @@ const App = () => {
   const isHomePage = location.pathname === '/'
 
   // Routes that should not show Navbar and Footer
-  const noNavFooterRoutes = ['/auth', '/dashboard', '/post-property']
-  const noFooterRoutes = ['/auth', '/dashboard', '/post-property', '/insight']
+  const noNavFooterRoutes = ['/auth', '/reset-password', '/dashboard', '/post-property', '/admin']
+  const noFooterRoutes = ['/auth', '/reset-password', '/dashboard', '/post-property', '/admin', '/insight']
   const shouldShowNavFooter = !noNavFooterRoutes.includes(location.pathname)
   const shouldShowFooter = !noFooterRoutes.includes(location.pathname)
 
@@ -62,15 +69,23 @@ const App = () => {
               <Route path="/contact" element={<Contact />} />
               <Route path="/career" element={<Career />} />
               <Route path="/blog" element={<Blog />} />
+              <Route path="/blog/:slug" element={<BlogDetail />} />
               <Route path="/filter" element={<Filter />} />
               <Route path="/property/:id" element={<PropertyDetail />} />
               <Route path="/land/:id" element={<LandDetail />} />
               <Route path="/commercial/:id" element={<CommercialDetail />} />
               <Route path="/industrial/:id" element={<IndustrialDetail />} />
+              <Route path="/pg/:id" element={<PGDetail />} />
               <Route path="/auth" element={<Auth />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/post-property" element={<PostProperty />} />
+              <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
+              <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
+              <Route path="/admin" element={<ProtectedRoute roles={STAFF_ROLES}><Admin /></ProtectedRoute>} />
+              <Route path="/privacy" element={<Legal type="privacy" />} />
+              <Route path="/terms" element={<Legal type="terms" />} />
+              <Route path="/cookies" element={<Legal type="cookies" />} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
           {shouldShowFooter && <Footer />}

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import api from '../lib/api'
 
 const AuthContext = createContext(null)
 
@@ -10,28 +11,50 @@ export const useAuth = () => {
   return context
 }
 
+// Adds a generated avatar when the user has not uploaded a photo
+const withAvatar = (user) => ({
+  ...user,
+  avatar: user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=152420&color=fff`,
+})
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
 
+  // Ask the server who is signed in. The login cookie is httpOnly, so the
+  // browser sends it automatically and JavaScript never sees it.
   useEffect(() => {
-    // Check for stored user in localStorage
-    const storedUser = localStorage.getItem('user')
-    if (storedUser) {
-      setUser(JSON.parse(storedUser))
+    let cancelled = false
+    localStorage.removeItem('user') // left over from the old mock login
+    api
+      .get('/auth/me')
+      .then((data) => {
+        if (!cancelled) setUser(withAvatar(data.user))
+      })
+      .catch(() => {
+        if (!cancelled) setUser(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-    setLoading(false)
   }, [])
 
-  const login = (userData) => {
-    setUser(userData)
-    localStorage.setItem('user', JSON.stringify(userData))
-  }
+  // Call after a successful /auth/login or /auth/register with the user from the API
+  const login = useCallback((userData) => {
+    setUser(withAvatar(userData))
+  }, [])
 
-  const logout = () => {
+  const logout = useCallback(async () => {
     setUser(null)
-    localStorage.removeItem('user')
-  }
+    try {
+      await api.post('/auth/logout')
+    } catch {
+      // Already signed out locally; nothing else to do
+    }
+  }, [])
 
   const value = {
     user,

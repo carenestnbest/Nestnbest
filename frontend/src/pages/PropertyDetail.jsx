@@ -116,23 +116,6 @@ const PropertyDetail = () => {
   const [activeImage, setActiveImage] = useState(0)
   const [isSaved, setIsSaved] = useState(false)
 
-  // Redirect if property not found
-  if (!project) {
-    return (
-      <div className="w-full min-h-screen bg-slate-50 flex items-center justify-center pt-20">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-slate-800 mb-4">Property Not Found</h2>
-          <button
-            onClick={() => navigate('/')}
-            className="px-6 py-3 rounded-lg text-white font-semibold bg-[#193C06] hover:bg-[#0f2604] transition-colors"
-          >
-            Go to Home
-          </button>
-        </div>
-      </div>
-    )
-  }
-
   // ---- EMI calculator state ----
   const [loanAmount, setLoanAmount] = useState(700)
   const [interestRate, setInterestRate] = useState(8.5)
@@ -151,7 +134,7 @@ const PropertyDetail = () => {
 
   // ---- Price trend data ----
   const priceTrendData = useMemo(() => {
-    return project.priceTrend || [
+    return project?.priceTrend || [
       { year: '2021', price: 8200 },
       { year: '2022', price: 8900 },
       { year: '2023', price: 9800 },
@@ -166,6 +149,23 @@ const PropertyDetail = () => {
     const last = priceTrendData[priceTrendData.length - 1].price
     return (((last - first) / first) * 100).toFixed(1)
   }, [priceTrendData])
+
+  // Not-found guard — kept below all hooks so hook order never changes
+  if (!project) {
+    return (
+      <div className="w-full min-h-screen bg-slate-50 flex items-center justify-center pt-20">
+        <div className="text-center">
+          <h2 className="text-2xl font-bold text-slate-800 mb-4">Property Not Found</h2>
+          <button
+            onClick={() => navigate('/')}
+            className="px-6 py-3 rounded-lg text-white font-semibold bg-[#193C06] hover:bg-[#0f2604] transition-colors"
+          >
+            Go to Home
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const goToImage = (dir) => {
     setActiveImage((prev) => {

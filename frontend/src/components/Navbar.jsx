@@ -252,7 +252,7 @@ const Navbar = ({ showNavbar = true }) => {
   const [scrolled, setScrolled] = useState(false)
   const [scrollPct, setScrollPct] = useState(0)
   const [mounted, setMounted] = useState(false)
-  const location = useLocation ? useLocation() : { pathname: '' }
+  const location = useLocation()
   const navigate = useNavigate()
   const { openSignup } = useContext(AppContext)
   const { user, logout } = useAuth()
@@ -657,14 +657,24 @@ const Navbar = ({ showNavbar = true }) => {
                               </div>
                             </div>
                           </div>
-                          <Link to="/dashboard" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
-                            <User size={16} className="text-slate-400" />
-                            Dashboard
-                          </Link>
-                          <Link to="/post-property" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
-                            <Sparkles size={16} className="text-slate-400" />
-                            Post Property
-                          </Link>
+                          {['admin', 'moderator'].includes(user.role) && (
+                            <Link to="/admin" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                              <User size={16} className="text-slate-400" />
+                              Admin Panel
+                            </Link>
+                          )}
+                          {['owner', 'builder', 'consultant', 'admin'].includes(user.role) && (
+                            <>
+                              <Link to="/dashboard" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                                <User size={16} className="text-slate-400" />
+                                Dashboard
+                              </Link>
+                              <Link to="/post-property" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                                <Sparkles size={16} className="text-slate-400" />
+                                Post Property
+                              </Link>
+                            </>
+                          )}
                           <div className="my-2 border-t border-slate-100" />
                           <button onClick={() => { setIsUserDropdownOpen(false); logout() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors duration-200">
                             <X size={16} className="text-red-400" />
@@ -677,7 +687,7 @@ const Navbar = ({ showNavbar = true }) => {
                             <User size={16} className="text-slate-400" />
                             Sign In as User
                           </button>
-                          <button onClick={() => { setIsUserDropdownOpen(false); openSignup() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                          <button onClick={() => { setIsUserDropdownOpen(false); openSignup('signup') }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
                             <User size={16} className="text-slate-400" />
                             Register as User
                           </button>
@@ -826,10 +836,18 @@ const Navbar = ({ showNavbar = true }) => {
                 </button>
                 {user ? (
                   <>
-                    <Link to="/dashboard" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
-                      <User size={18} />
-                      <span>Dashboard</span>
-                    </Link>
+                    {['admin', 'moderator'].includes(user.role) && (
+                      <Link to="/admin" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
+                        <User size={18} />
+                        <span>Admin Panel</span>
+                      </Link>
+                    )}
+                    {['owner', 'builder', 'consultant', 'admin'].includes(user.role) && (
+                      <Link to="/dashboard" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
+                        <User size={18} />
+                        <span>Dashboard</span>
+                      </Link>
+                    )}
                     <button onClick={() => { setIsMenuOpen(false); logout() }} className="flex items-center space-x-2 text-red-600 hover:text-red-700 font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
                       <X size={18} />
                       <span>Logout</span>

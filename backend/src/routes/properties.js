@@ -1,0 +1,392 @@
+// Post and manage property listings — SRS module M4
+import { Router } from 'express'
+import multer from 'multer'
+import { z } from 'zod'
+import config from '../config.js'
+import { query, withTransaction } from '../db/pool.js'
+import { ApiError } from '../middleware/errors.js'
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
+import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
+
+const router = Router()
+
+const LISTER_ROLES = ['owner', 'builder', 'consultant', 'admin']
+const STAFF_ROLES = ['admin', 'moderator', 'support']
+const IMAGE_CATEGORIES = ['bedroom', 'bathroom', 'livingRoom', 'kitchen', 'balcony', 'parking', 'other']
+const PRICE_MULTIPLIERS = { Thousand: 1_000, Lakh: 100_000, Crore: 10_000_000 }
+
+/* ---------- Input rules ---------- */
+
+// Optional short text: trims, and turns '' into null
+const text = (max = 200) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .pipe(z.string().max(max))
+    .transform((v) => (v === '' ? null : v))
+    .nullish()
+
+// Optional positive number: accepts '' / null (-> null) or a number / numeric text
+const positiveNumber = (label) =>
+  z
+    .union([z.string(), z.number()])
+    .nullish()
+    .transform((v, ctx) => {
+      if (v === null || v === undefined || String(v).trim() === '') return null
+      const n = Number(v)
+      if (!Number.isFinite(n) || n <= 0) {
+        ctx.addIssue({ code: 'custom', message: `${label} must be a number greater than 0` })
+        return z.NEVER
+      }
+      return n
+    })
+
+const propertyFields = {
+  listingFor: z.enum(['sale', 'rent'], { message: 'Please choose sale or rent' }),
+  category: z.enum(['residential', 'commercial', 'land', 'industrial', 'pg'], { message: 'Please choose a property type' }),
+  subType: z.string().trim().min(1, 'Property subtype is required').max(100),
+  title: text(150),
+  description: text(5000),
+
+  country: text(60),
+  pincode: z.string().trim().regex(/^[0-9A-Za-z -]{3,10}$/, 'Please enter a valid PIN code'),
+  state: text(), district: text(), city: text(), locality: text(), neighbourhood: text(),
+  projectName: text(), builderName: text(), societyName: text(), towerBlock: text(),
+  floorNumber: text(40), totalFloors: text(40), reraId: text(60),
+
+  bedrooms: text(10), bathrooms: text(10), balconies: text(10),
+  furnishing: text(60), facing: text(40), possession: text(100),
+  ownershipType: text(60), constructionStatus: text(60), postedBy: text(40), saleType: text(100),
+  amenities: z.array(z.string().trim().max(60)).max(60).default([]),
+
+  price: positiveNumber('Price').refine((v) => v !== null, 'Price is required'),
+  priceUnit: z.enum(['Thousand', 'Lakh', 'Crore'], { message: 'Please choose a price unit' }),
+  priceNegotiable: z.boolean().default(false),
+  securityDeposit: text(40),
+  superArea: positiveNumber('Super area'),
+  builtUpArea: positiveNumber('Built-up area'),
+  areaUnit: z.string().trim().max(20).default('sq.ft'),
+
+  // Any other answers from the form, kept as they are
+  details: z
+    .record(z.string(), z.unknown())
+    .default({})
+    .refine((d) => JSON.stringify(d).length <= 20_000, 'Too much extra detail was sent'),
+
+  contactName: text(120), contactPhone: text(20), contactEmail: text(160), contactTime: text(60),
+}
+
+const checkAreas = (data, ctx) => {
+  if (data.superArea === null && data.builtUpArea === null) {
+    ctx.addIssue({ code: 'custom', path: ['superArea'], message: 'Please enter the super area or the built-up area' })
+  }
+  if (data.superArea && data.builtUpArea && data.builtUpArea > data.superArea) {
+    ctx.addIssue({ code: 'custom', path: ['builtUpArea'], message: 'Built-up area cannot be more than super area' })
+  }
+}
+
+const createSchema = z
+  .object({ ...propertyFields, saveAsDraft: z.boolean().default(false) })
+  .superRefine(checkAreas)
+
+const uuidSchema = z.uuid()
+
+/* ---------- Helpers ---------- */
+
+const buildTitle = (d) => {
+  if (d.title) return d.title
+  const bhk = d.category === 'residential' && d.bedrooms ? `${d.bedrooms} BHK ` : ''
+  const place = [d.locality, d.city].filter(Boolean).join(', ') || d.pincode
+  return `${bhk}${d.subType} for ${d.listingFor === 'rent' ? 'Rent' : 'Sale'} in ${place}`.slice(0, 150)
+}
+
+const formatPrice = (row) => {
+  const value = Number(row.price_value)
+  return `₹${Number.isInteger(value) ? value : value.toFixed(2)} ${row.price_unit}${row.listing_for === 'rent' ? ' /month' : ''}`
+}
+
+// Shape of a listing sent to the frontend
+export const toPublicProperty = (row, images = []) => ({
+  id: row.id,
+  ownerId: row.owner_id,
+  listingFor: row.listing_for,
+  category: row.category,
+  subType: row.sub_type,
+  title: row.title,
+  description: row.description,
+  country: row.country, pincode: row.pincode, state: row.state, district: row.district, city: row.city,
+  locality: row.locality, neighbourhood: row.neighbourhood, projectName: row.project_name,
+  builderName: row.builder_name, societyName: row.society_name, towerBlock: row.tower_block,
+  floorNumber: row.floor_number, totalFloors: row.total_floors, reraId: row.rera_id,
+  location: [row.locality, row.city].filter(Boolean).join(', ') || row.pincode,
+  bedrooms: row.bedrooms, bathrooms: row.bathrooms, balconies: row.balconies,
+  furnishing: row.furnishing, facing: row.facing, possession: row.possession,
+  ownershipType: row.ownership_type, constructionStatus: row.construction_status,
+  postedBy: row.posted_by, saleType: row.sale_type,
+  amenities: row.amenities,
+  price: Number(row.price_value),
+  priceUnit: row.price_unit,
+  priceAmount: Number(row.price_amount),
+  priceDisplay: formatPrice(row),
+  priceNegotiable: row.price_negotiable,
+  securityDeposit: row.security_deposit,
+  superArea: row.super_area === null ? null : Number(row.super_area),
+  builtUpArea: row.built_up_area === null ? null : Number(row.built_up_area),
+  areaUnit: row.area_unit,
+  details: row.details,
+  contactName: row.contact_name, contactPhone: row.contact_phone,
+  contactEmail: row.contact_email, contactTime: row.contact_time,
+  status: row.status,
+  rejectionReason: row.rejection_reason,
+  views: row.views,
+  publishedAt: row.published_at,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  images: images.map((img) => ({ id: img.id, category: img.category, url: img.url })),
+  coverImage: images[0]?.url || null,
+})
+
+// Database column for each input field
+const COLUMNS = {
+  listingFor: 'listing_for', category: 'category', subType: 'sub_type', title: 'title', description: 'description',
+  country: 'country', pincode: 'pincode', state: 'state', district: 'district', city: 'city', locality: 'locality',
+  neighbourhood: 'neighbourhood', projectName: 'project_name', builderName: 'builder_name',
+  societyName: 'society_name', towerBlock: 'tower_block', floorNumber: 'floor_number', totalFloors: 'total_floors',
+  reraId: 'rera_id', bedrooms: 'bedrooms', bathrooms: 'bathrooms', balconies: 'balconies', furnishing: 'furnishing',
+  facing: 'facing', possession: 'possession', ownershipType: 'ownership_type',
+  constructionStatus: 'construction_status', postedBy: 'posted_by', saleType: 'sale_type', amenities: 'amenities',
+  priceNegotiable: 'price_negotiable', securityDeposit: 'security_deposit', superArea: 'super_area',
+  builtUpArea: 'built_up_area', areaUnit: 'area_unit', details: 'details', contactName: 'contact_name',
+  contactPhone: 'contact_phone', contactEmail: 'contact_email', contactTime: 'contact_time',
+}
+
+// Turns validated input into { column: value } ready for SQL
+const toRow = (data) => {
+  const row = {}
+  for (const [field, column] of Object.entries(COLUMNS)) {
+    if (data[field] !== undefined) row[column] = field === 'details' ? JSON.stringify(data[field]) : data[field]
+  }
+  row.country = row.country || 'India'
+  row.title = buildTitle(data)
+  row.price_value = data.price
+  row.price_unit = data.priceUnit
+  row.price_amount = data.price * PRICE_MULTIPLIERS[data.priceUnit]
+  return row
+}
+
+export const loadImages = async (propertyIds) => {
+  if (propertyIds.length === 0) return new Map()
+  const { rows } = await query(
+    `SELECT id, property_id, category, url FROM property_images
+     WHERE property_id = ANY($1) ORDER BY sort_order, created_at`,
+    [propertyIds],
+  )
+  const byProperty = new Map()
+  for (const img of rows) {
+    if (!byProperty.has(img.property_id)) byProperty.set(img.property_id, [])
+    byProperty.get(img.property_id).push(img)
+  }
+  return byProperty
+}
+
+const findProperty = async (id) => {
+  if (!uuidSchema.safeParse(id).success) throw new ApiError(404, 'Property not found.', 'not_found')
+  const { rows } = await query('SELECT * FROM properties WHERE id = $1', [id])
+  if (!rows[0]) throw new ApiError(404, 'Property not found.', 'not_found')
+  return rows[0]
+}
+
+// Loads a listing and checks the signed-in user owns it (admins may manage any listing)
+const findOwnProperty = async (req) => {
+  const property = await findProperty(req.params.id)
+  if (property.owner_id !== req.user.id && req.user.role !== 'admin') {
+    throw new ApiError(404, 'Property not found.', 'not_found')
+  }
+  return property
+}
+
+/* ---------- Routes ---------- */
+
+// POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
+router.post('/', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+  const data = createSchema.parse(req.body)
+  const row = toRow(data)
+  row.owner_id = req.user.id
+  row.status = data.saveAsDraft ? 'draft' : 'in_review'
+
+  const columns = Object.keys(row)
+  const { rows } = await query(
+    `INSERT INTO properties (${columns.join(', ')})
+     VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})
+     RETURNING *`,
+    columns.map((c) => row[c]),
+  )
+  res.status(201).json({ property: toPublicProperty(rows[0]) })
+})
+
+// GET /api/properties/mine — the signed-in lister's own listings, newest first
+router.get('/mine', requireAuth, async (req, res) => {
+  const { rows } = await query('SELECT * FROM properties WHERE owner_id = $1 ORDER BY created_at DESC', [req.user.id])
+  const images = await loadImages(rows.map((r) => r.id))
+  const properties = rows.map((r) => toPublicProperty(r, images.get(r.id)))
+
+  const count = (...statuses) => rows.filter((r) => statuses.includes(r.status)).length
+  res.json({
+    properties,
+    stats: {
+      total: rows.length,
+      live: count('live'),
+      inReview: count('in_review'),
+      draft: count('draft'),
+      rejected: count('rejected'),
+      closed: count('sold', 'rented'),
+      views: rows.reduce((sum, r) => sum + r.views, 0),
+    },
+  })
+})
+
+// GET /api/properties/:id — owner and staff see any status; everyone else only live listings
+router.get('/:id', optionalAuth, async (req, res) => {
+  const property = await findProperty(req.params.id)
+  if (property.status !== 'live') {
+    const isOwner = req.user?.id === property.owner_id
+    const isStaff = STAFF_ROLES.includes(req.user?.role)
+    if (!isOwner && !isStaff) throw new ApiError(404, 'Property not found.', 'not_found')
+  }
+  const images = await loadImages([property.id])
+  res.json({ property: toPublicProperty(property, images.get(property.id)) })
+})
+
+// PUT /api/properties/:id — replace the listing's details.
+// A live or rejected listing goes back to "in review" because its content changed.
+router.put('/:id', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  if (['sold', 'rented'].includes(property.status)) {
+    throw new ApiError(409, 'A sold or rented listing cannot be edited.', 'listing_closed')
+  }
+  const data = createSchema.parse(req.body)
+  const row = toRow(data)
+  row.status = data.saveAsDraft ? 'draft' : 'in_review'
+  row.rejection_reason = null
+
+  const columns = Object.keys(row)
+  const { rows } = await query(
+    `UPDATE properties SET ${columns.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = now()
+     WHERE id = $${columns.length + 1} RETURNING *`,
+    [...columns.map((c) => row[c]), property.id],
+  )
+  const images = await loadImages([property.id])
+  res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
+})
+
+// POST /api/properties/:id/status — the owner's own status changes
+//   submit: draft -> in_review      mark_sold / mark_rented: live -> sold / rented
+//   relist: sold / rented / expired -> in_review
+router.post('/:id/status', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  const { action } = z.object({ action: z.enum(['submit', 'mark_sold', 'mark_rented', 'relist']) }).parse(req.body)
+
+  const allowed = {
+    submit: { from: ['draft'], to: 'in_review' },
+    mark_sold: { from: ['live'], to: 'sold' },
+    mark_rented: { from: ['live'], to: 'rented' },
+    relist: { from: ['sold', 'rented', 'expired'], to: 'in_review' },
+  }[action]
+  if (!allowed.from.includes(property.status)) {
+    throw new ApiError(409, `This listing is "${property.status.replace('_', ' ')}", so that change is not possible.`, 'invalid_status_change')
+  }
+
+  const { rows } = await query('UPDATE properties SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [allowed.to, property.id])
+  const images = await loadImages([property.id])
+  res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
+})
+
+// DELETE /api/properties/:id — removes the listing and its photos
+router.delete('/:id', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  await query('DELETE FROM properties WHERE id = $1', [property.id])
+  await deletePropertyFolder(property.id)
+  res.json({ message: 'Listing deleted.' })
+})
+
+/* ---------- Photos ---------- */
+
+// Photos are part of what a moderator approves: changing them on a live listing sends it back to review
+const checkPhotosEditable = (property) => {
+  if (['sold', 'rented'].includes(property.status)) {
+    throw new ApiError(409, 'A sold or rented listing cannot be edited.', 'listing_closed')
+  }
+}
+const reviewAgainIfLive = (db, id) =>
+  db.query(`UPDATE properties SET status = 'in_review', updated_at = now() WHERE id = $1 AND status = 'live'`, [id])
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.maxImageSizeMb * 1024 * 1024, files: 10 },
+})
+
+// Turns multer's errors into clear messages
+const uploadImages = (req, res, next) => {
+  upload.array('images', 10)(req, res, (err) => {
+    if (!err) return next()
+    if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `Each photo must be ${config.maxImageSizeMb} MB or smaller.`, 'file_too_large'))
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return next(new ApiError(400, 'You can upload up to 10 photos at a time.', 'too_many_files'))
+    next(new ApiError(400, 'The upload could not be read. Please try again.', 'upload_failed'))
+  })
+}
+
+// POST /api/properties/:id/images — multipart form: images (files), category (text)
+router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
+  const property = await findOwnProperty(req)
+  checkPhotosEditable(property)
+  const category = IMAGE_CATEGORIES.includes(req.body.category) ? req.body.category : 'other'
+  const files = req.files || []
+  if (files.length === 0) throw new ApiError(400, 'Please choose at least one photo.', 'no_files')
+
+  const existing = await query('SELECT count(*)::int AS count, coalesce(max(sort_order), 0) AS last FROM property_images WHERE property_id = $1', [property.id])
+  if (existing.rows[0].count + files.length > config.maxImagesPerProperty) {
+    throw new ApiError(400, `A listing can have up to ${config.maxImagesPerProperty} photos.`, 'too_many_images')
+  }
+
+  const saved = []
+  try {
+    for (const file of files) {
+      const url = await savePropertyImage(property.id, file.buffer)
+      if (!url) throw new ApiError(400, 'Only JPG, PNG or WebP photos can be uploaded.', 'invalid_image')
+      saved.push(url)
+    }
+    const images = await withTransaction(async (client) => {
+      const rows = []
+      let order = existing.rows[0].last
+      for (const url of saved) {
+        order += 1
+        const result = await client.query(
+          'INSERT INTO property_images (property_id, category, url, sort_order) VALUES ($1, $2, $3, $4) RETURNING id, category, url',
+          [property.id, category, url, order],
+        )
+        rows.push(result.rows[0])
+      }
+      await reviewAgainIfLive(client, property.id)
+      return rows
+    })
+    res.status(201).json({ images })
+  } catch (err) {
+    // Do not leave half-uploaded files behind
+    await Promise.all(saved.map((url) => deleteFile(url)))
+    throw err
+  }
+})
+
+// DELETE /api/properties/:id/images/:imageId
+router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  checkPhotosEditable(property)
+  if (!uuidSchema.safeParse(req.params.imageId).success) throw new ApiError(404, 'Photo not found.', 'not_found')
+  const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url', [req.params.imageId, property.id])
+  if (!rows[0]) throw new ApiError(404, 'Photo not found.', 'not_found')
+  await reviewAgainIfLive({ query }, property.id)
+  await deleteFile(rows[0].url)
+  res.json({ message: 'Photo deleted.' })
+})
+
+export default router

@@ -1,0 +1,157 @@
+# Nestnbest backend
+
+Node.js + Express + PostgreSQL API for the Nestnbest website.
+
+## What you need
+
+- Node.js 20 or newer
+- PostgreSQL 14 or newer (installed locally, or a free hosted database such as Neon or Supabase)
+
+## First-time setup (PowerShell)
+
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+```
+
+Open `.env` and set:
+
+- `DATABASE_URL` — your PostgreSQL connection string
+- `JWT_SECRET` — a long random string. Generate one with:
+  `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+
+Create the database (skip this if you use a hosted database):
+
+```powershell
+psql -U postgres -c "CREATE DATABASE nestnbest"
+```
+
+Create the tables:
+
+```powershell
+npm run migrate
+```
+
+## Run
+
+```powershell
+npm run dev
+```
+
+The API runs on http://localhost:5000. Check it at http://localhost:5000/api/health.
+
+Run the website in a second PowerShell window:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The website (http://localhost:5173) forwards every `/api` call to the backend.
+
+## Testing OTP without SMS or email
+
+With `OTP_DEV_MODE=true` (the default in development) every verification code and
+password reset link is printed in the backend window, and also in the browser
+console (F12). No message is really sent until an email (SMTP) and SMS provider are
+configured. Dev mode is always off when `NODE_ENV=production`.
+
+## API (feature 1: accounts and login)
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/health` | Server and database check |
+| POST | `/api/auth/otp/send` | Send a 6-digit code by email, SMS or WhatsApp |
+| POST | `/api/auth/otp/verify` | Check a code |
+| POST | `/api/auth/register` | Create an account (buyer, owner, builder, consultant) and sign in |
+| POST | `/api/auth/login` | Sign in with email and password |
+| POST | `/api/auth/logout` | Sign out |
+| GET | `/api/auth/me` | The signed-in user |
+| POST | `/api/auth/forgot-password` | Email a password reset link |
+| POST | `/api/auth/reset-password` | Set a new password using the link |
+
+The login session is kept in an httpOnly cookie, so browser JavaScript cannot read it.
+
+## API (feature 2: post property)
+
+Only owners, builders and consultants can post. A new listing is saved as "in review"
+and is hidden from the public until it is approved.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `/api/properties` | Create a listing (send `saveAsDraft: true` to keep it as a draft) |
+| GET | `/api/properties/mine` | My listings with counts by status |
+| GET | `/api/properties/:id` | One listing. Not-live listings are visible only to the owner and staff |
+| PUT | `/api/properties/:id` | Edit a listing. It goes back to "in review" |
+| POST | `/api/properties/:id/status` | `submit` a draft, `mark_sold` / `mark_rented` a live listing, or `relist` a closed one |
+| DELETE | `/api/properties/:id` | Delete a listing and its photos |
+| POST | `/api/properties/:id/images` | Upload photos (form fields: `images`, `category`) |
+| DELETE | `/api/properties/:id/images/:imageId` | Delete one photo |
+
+Photos must be JPG, PNG or WebP, up to 5 MB each, 10 per upload and 20 per listing.
+They are saved in `backend/uploads` and served from `/uploads/...`. Back this folder up;
+it is not part of git. To move to cloud storage later, only `src/services/storage.js` changes.
+
+Listing statuses: `draft`, `in_review`, `live`, `rejected`, `sold`, `rented`, `expired`.
+
+## Admin panel (feature 3)
+
+Staff roles cannot be chosen at sign-up. To create the first admin, sign up on the website
+with the account you want, then run:
+
+```powershell
+npm run make-admin -- someone@example.com
+```
+
+Add `moderator` at the end to create a moderator instead. Sign out and in again, and the
+admin panel opens at `/admin`. Moderators review listings; only admins manage users.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/admin/stats` | Counts of listings by status and users by role |
+| GET | `/api/admin/properties` | Listings by `status` (default `in_review`), with `search` and `page` |
+| GET | `/api/admin/properties/:id` | One listing with its owner and review history |
+| POST | `/api/admin/properties/:id/approve` | Make a listing live |
+| POST | `/api/admin/properties/:id/reject` | Reject with a `reason` the owner sees |
+| GET | `/api/admin/users` | Users by `role`, with `search` and `page` (admin only) |
+| POST | `/api/admin/users/:id/status` | Suspend or reactivate a user (admin only) |
+
+Every approval, rejection and suspension is recorded in the `admin_actions` table. The owner
+is emailed when a listing is approved or rejected (printed in the console until SMTP is set).
+
+## Tests
+
+The tests need their own empty database, because they delete all rows in it.
+
+```powershell
+psql -U postgres -c "CREATE DATABASE nestnbest_test"
+$env:TEST_DATABASE_URL="postgres://postgres:YOUR_PASSWORD@localhost:5432/nestnbest_test"
+npm test
+```
+
+## Folder layout
+
+```
+backend/
+  src/
+    server.js            starts the server
+    app.js               Express app and routes
+    config.js            reads .env
+    db/pool.js           database connection
+    db/migrate.js        runs the SQL files in db/migrations
+    db/migrations/       one .sql file per database change
+    routes/              API routes, one file per feature
+    scripts/             command-line helpers (make-admin)
+    middleware/          login check, error handling
+    services/            OTP, email/SMS, tokens, photo storage
+  uploads/               property photos (created automatically, not in git)
+  test/                  automated tests
+```
+
+## Going live
+
+- Set `NODE_ENV=production`, a strong `JWT_SECRET`, and `CLIENT_URLS` to the website address.
+- Set the SMTP values so emails are really sent, and connect an SMS provider in `src/services/notifier.js`.
+- In the frontend, set `VITE_API_URL` to the backend address.
