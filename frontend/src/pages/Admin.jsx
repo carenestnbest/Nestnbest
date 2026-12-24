@@ -748,6 +748,15 @@ const Admin = () => {
                 <Home size={20} />
                 <span className="font-medium">Go to website</span>
               </button>
+              {isAdmin && (
+                <button
+                  onClick={() => navigate('/dashboard')}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-100 text-slate-700 transition-all duration-200"
+                >
+                  <Building size={20} />
+                  <span className="font-medium">My own listings</span>
+                </button>
+              )}
             </nav>
 
             <div className="p-4 border-t border-slate-100">

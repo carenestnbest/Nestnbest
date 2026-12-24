@@ -7,6 +7,7 @@ import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
+import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 
 const router = Router()
 
@@ -41,6 +42,9 @@ const positiveNumber = (label) =>
       return n
     })
 
+// "greater  noida" and "NOIDA" are saved as "Greater Noida" and "Noida", so search groups them together
+const city = text(100).transform((v) => (v ? v.replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s(-])\S/g, (c) => c.toUpperCase()) : v))
+
 const propertyFields = {
   listingFor: z.enum(['sale', 'rent'], { message: 'Please choose sale or rent' }),
   category: z.enum(['residential', 'commercial', 'land', 'industrial', 'pg'], { message: 'Please choose a property type' }),
@@ -50,7 +54,7 @@ const propertyFields = {
 
   country: text(60),
   pincode: z.string().trim().regex(/^[0-9A-Za-z -]{3,10}$/, 'Please enter a valid PIN code'),
-  state: text(), district: text(), city: text(), locality: text(), neighbourhood: text(),
+  state: text(), district: text(), city, locality: text(), neighbourhood: text(),
   projectName: text(), builderName: text(), societyName: text(), towerBlock: text(),
   floorNumber: text(40), totalFloors: text(40), reraId: text(60),
 
@@ -245,16 +249,63 @@ router.get('/mine', requireAuth, async (req, res) => {
   })
 })
 
-// GET /api/properties/:id — owner and staff see any status; everyone else only live listings
+// What a search result card shows
+const toCard = (row, images = []) => {
+  const p = toPublicProperty(row, images)
+  return {
+    id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
+    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount,
+    priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
+    superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
+    constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),
+    publishedAt: p.publishedAt || p.createdAt, photoCount: images.length, coverImage: p.coverImage,
+  }
+}
+
+// GET /api/properties?type=buy&city=Noida&... — public search over live listings
+router.get('/', async (req, res) => {
+  const search = buildSearch(req.query)
+  const [total, found] = await Promise.all([
+    query(`SELECT count(*)::int AS count ${search.from}`, search.params),
+    query(`SELECT p.* ${search.from} ORDER BY ${search.orderBy} ${search.limit}`, search.params),
+  ])
+  const images = await loadImages(found.rows.map((r) => r.id))
+  res.json({
+    properties: found.rows.map((r) => toCard(r, images.get(r.id))),
+    total: total.rows[0].count,
+    page: search.page,
+    pageSize: PAGE_SIZE,
+  })
+})
+
+// GET /api/properties/cities — cities that have live listings, with how many
+router.get('/cities', async (req, res) => {
+  const { rows } = await query(
+    `SELECT min(trim(p.city)) AS name, count(*)::int AS count
+     FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.status = 'live' AND u.status = 'active' AND trim(p.city) <> ''
+     GROUP BY lower(trim(p.city)) ORDER BY count DESC, name LIMIT 100`,
+  )
+  res.json({ cities: rows })
+})
+
+// GET /api/properties/:id — owner and staff see any status and everything; the public sees
+// live listings only, without the owner's phone number and email
 router.get('/:id', optionalAuth, async (req, res) => {
   const property = await findProperty(req.params.id)
-  if (property.status !== 'live') {
-    const isOwner = req.user?.id === property.owner_id
-    const isStaff = STAFF_ROLES.includes(req.user?.role)
-    if (!isOwner && !isStaff) throw new ApiError(404, 'Property not found.', 'not_found')
+  const canSeeAll = req.user?.id === property.owner_id || STAFF_ROLES.includes(req.user?.role)
+  if (!canSeeAll) {
+    const owner = await query('SELECT status FROM users WHERE id = $1', [property.owner_id])
+    if (property.status !== 'live' || owner.rows[0]?.status !== 'active') {
+      throw new ApiError(404, 'Property not found.', 'not_found')
+    }
   }
   const images = await loadImages([property.id])
-  res.json({ property: toPublicProperty(property, images.get(property.id)) })
+  const result = toPublicProperty(property, images.get(property.id))
+  if (!canSeeAll) {
+    for (const key of ['contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason']) delete result[key]
+  }
+  res.json({ property: result })
 })
 
 // PUT /api/properties/:id — replace the listing's details.

@@ -236,6 +236,16 @@ const Dashboard = () => {
 
             {/* Sidebar Footer */}
             <div className="p-4 border-t border-slate-100">
+              {['admin', 'moderator'].includes(user?.role) && (
+                <button
+                  onClick={() => navigate('/admin')}
+                  className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-white transition-all duration-200 hover:shadow-lg"
+                  style={{ backgroundColor: NAVY }}
+                >
+                  <Users size={20} />
+                  <span className="font-medium">Open Admin Panel</span>
+                </button>
+              )}
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all duration-200"

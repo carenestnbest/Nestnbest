@@ -27,6 +27,7 @@ import NotFound from './pages/NotFound'
 import ResetPassword from './pages/ResetPassword'
 import ProtectedRoute, { LISTER_ROLES, STAFF_ROLES } from './components/ProtectedRoute'
 import Admin from './pages/Admin'
+import Listing from './pages/Listing'
 
 const App = () => {
   const location = useLocation()
@@ -71,6 +72,7 @@ const App = () => {
               <Route path="/blog" element={<Blog />} />
               <Route path="/blog/:slug" element={<BlogDetail />} />
               <Route path="/filter" element={<Filter />} />
+              <Route path="/listing/:id" element={<Listing />} />
               <Route path="/property/:id" element={<PropertyDetail />} />
               <Route path="/land/:id" element={<LandDetail />} />
               <Route path="/commercial/:id" element={<CommercialDetail />} />

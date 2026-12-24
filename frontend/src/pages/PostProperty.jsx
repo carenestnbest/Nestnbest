@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
+import { LOCALITIES, POPULAR_CITIES } from '../lib/locations'
 import {
   Home,
   Building2,
@@ -165,7 +166,6 @@ const ROOM_OPTIONS = ['0', '1', '2', '3', '4', '5+']
 const MAINTENANCE_CHARGES_OPTIONS = ['Below ₹2000', '₹2000 - ₹5000', '₹5000 - ₹10000', 'Above ₹10000']
 const BUILDER_OPTIONS = ['DLF', 'Godrej Properties', 'Tata Housing', 'Oberoi Realty', 'Prestige Group', 'Brigade Group', 'Sobha Limited', 'Mahindra Lifespaces', 'L&T Realty', 'Godrej & Boyce', 'Other']
 const PROJECT_OPTIONS = ['DLF The Camellias', 'DLF The Arbour', 'Godrej Properties', 'Tata Housing', 'Oberoi Realty', 'Prestige Group', 'Brigade Group', 'Sobha Limited', 'Mahindra Lifespaces', 'L&T Realty', 'Other']
-const LOCALITY_OPTIONS = ['Sector 42', 'Sector 43', 'Sector 44', 'DLF Phase 1', 'DLF Phase 2', 'Sohna Road', 'Golf Course Road']
 const POSTED_BY_OPTIONS = ['Owner', 'Agent', 'Builder']
 const SALE_TYPE_OPTIONS = ['Primary Sale / New Booking (No Brokerage)', 'Secondary Sale (Resale)']
 
@@ -659,7 +659,14 @@ const PostPropertyForm = ({ editId }) => {
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors)
-      setError('Please fill in all required fields')
+      setError(`To continue: ${[...new Set(Object.values(errors))].join('. ')}.`)
+      // Take the person to the first box that needs attention
+      const names = Object.keys(errors)
+      setTimeout(() => {
+        const field = [...document.querySelectorAll('form [name]')].find((el) => names.includes(el.name))
+        field?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        field?.focus({ preventScroll: true })
+      }, 50)
       return false
     }
     return true
@@ -849,7 +856,8 @@ const PostPropertyForm = ({ editId }) => {
   const renderStep2 = () => (
     <div>
       {/* Suggestions while typing; any other value can be typed too */}
-      <datalist id="locality-options">{LOCALITY_OPTIONS.map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id="city-options">{POPULAR_CITIES.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+      <datalist id="locality-options">{LOCALITIES.map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="builder-options">{BUILDER_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="project-options">{PROJECT_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <StepHeader icon={ClipboardList} title="Property Address and Location" description="Provide complete location details of your property" />
@@ -877,7 +885,7 @@ const PostPropertyForm = ({ editId }) => {
             type="text"
             inputMode="numeric"
             maxLength={10}
-            placeholder="E.g., 122001"
+            placeholder="E.g., 201301"
             error={fieldErrors.pincode}
           />
               <TextField
@@ -887,7 +895,7 @@ const PostPropertyForm = ({ editId }) => {
             name="state"
             value={formData.state}
             onChange={handleChange}
-            placeholder="E.g., Haryana"
+            placeholder="E.g., Uttar Pradesh"
           />
         </div>
 
@@ -900,7 +908,7 @@ const PostPropertyForm = ({ editId }) => {
             name="district"
             value={formData.district}
             onChange={handleChange}
-            placeholder="E.g., Gurugram"
+            placeholder="E.g., Gautam Buddh Nagar"
           />
             
             <TextField
@@ -909,9 +917,10 @@ const PostPropertyForm = ({ editId }) => {
             icon={MapPin}
             type="text"
             name="city"
+            list="city-options"
             value={formData.city}
             onChange={handleChange}
-            placeholder="E.g., Gurgaon"
+            placeholder="E.g., Noida"
             error={fieldErrors.city}
           />
           <TextField
@@ -922,7 +931,7 @@ const PostPropertyForm = ({ editId }) => {
             onChange={handleChange}
             type="text"
             list="locality-options"
-            placeholder="E.g., Sector 65"
+            placeholder="E.g., Sector 150"
           />
         </div>
 
@@ -2239,6 +2248,12 @@ const PostPropertyForm = ({ editId }) => {
                 </div>
 
                 {/* Navigation Buttons */}
+                {error && (
+                  <p role="alert" className="flex items-start gap-2 mt-8 text-sm font-medium text-red-600">
+                    <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
+                    {error}
+                  </p>
+                )}
                 <div className="flex items-center justify-between mt-8 pt-6 border-t border-slate-100">
                   {step > 1 ? (
                     <button

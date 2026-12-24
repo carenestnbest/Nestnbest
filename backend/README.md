@@ -82,6 +82,8 @@ and is hidden from the public until it is approved.
 | Method | Route | What it does |
 | --- | --- | --- |
 | POST | `/api/properties` | Create a listing (send `saveAsDraft: true` to keep it as a draft) |
+| GET | `/api/properties` | Public search over live listings (filters in the address, 12 per page) |
+| GET | `/api/properties/cities` | Cities with live listings |
 | GET | `/api/properties/mine` | My listings with counts by status |
 | GET | `/api/properties/:id` | One listing. Not-live listings are visible only to the owner and staff |
 | PUT | `/api/properties/:id` | Edit a listing. It goes back to "in review" |

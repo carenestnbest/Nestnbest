@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useContext } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
+import { homeSearchLink, menuLink } from '../lib/search'
+import { LOCALITIES, POPULAR_CITIES } from '../lib/locations'
 import { AppContext } from '../context/AppContext'
 import assets from '../assets/assets'
 import {
@@ -38,19 +40,6 @@ const TABS = [
 const LOCATION_TABS = ['Buy', 'Rent / Lease', 'Plots/Land', 'PG / Co-living']
 const RECENT_SEARCHES = ['PG in Central Delhi', 'Buy in Central Delhi']
 const QUICK_REGIONS = ['All India', 'Dubai', 'For NRI']
-const POPULAR_CITIES = [
-  { name: 'Delhi', state: 'Delhi NCR' },
-  { name: 'Central Delhi', state: 'Delhi' },
-  { name: 'East Delhi', state: 'Delhi' },
-  { name: 'North Delhi', state: 'Delhi' },
-  { name: 'South Delhi', state: 'Delhi' },
-  { name: 'West Delhi', state: 'Delhi' },
-  { name: 'Greater Noida', state: 'Delhi NCR' },
-  { name: 'Noida', state: 'Delhi NCR' },
-  { name: 'Faridabad', state: 'Delhi NCR' },
-  { name: 'Gurgaon', state: 'Delhi NCR' },
-]
-
 const HERO_IMAGES = [assets.header, assets.header2, assets.header3, assets.header4].filter(Boolean)
 
 // ---- Filter options for professional dropdowns ----------------------------
@@ -283,8 +272,8 @@ const MEGA_MENUS = {
     categories: [
       {
         label: 'Buy a Home',
-        col2: { heading: 'Properties in Delhi', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Penthouses', 'Farmhouses'] },
-        col3: { heading: 'Popular Searches', items: ['Property in Delhi', 'Verified Property in Delhi', 'New Projects'] },
+        col2: { heading: 'Properties in Noida', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Penthouses', 'Farmhouses'] },
+        col3: { heading: 'Popular Searches', items: ['Property in Noida', 'Property in Greater Noida', 'New Projects'] },
       },
       {
         label: 'Land/Plot',
@@ -298,8 +287,8 @@ const MEGA_MENUS = {
       },
       {
         label: 'Popular Areas',
-        col2: { heading: 'Properties in Delhi', items: ['Property in Karol Bagh', 'Property in New Rajendra Nagar', 'Property in Malcha Marg', 'Property in Connaught Place', 'Property in DaryaGanj', 'Property in Old Rajinder Nagar', 'Property in Paharganj'] },
-        col3: { heading: 'Popular Searches', items: ['Property in Delhi', 'Verified Property in Delhi', 'New Projects'] },
+        col2: { heading: 'Properties in Noida', items: ['Property in Sector 62', 'Property in Sector 150', 'Property in Noida Extension', 'Property in Pari Chowk', 'Property in Knowledge Park', 'Property in Old Rajinder Nagar', 'Property in Paharganj'] },
+        col3: { heading: 'Popular Searches', items: ['Property in Noida', 'Property in Greater Noida', 'New Projects'] },
       },
       { label: 'Insights', badge: 'NEW', col2: null, col3: null },
     ],
@@ -308,7 +297,7 @@ const MEGA_MENUS = {
     categories: [
       {
         label: 'Rent a Home',
-        col2: { heading: 'Rentals in Delhi', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Studio Apartments', 'Penthouses', 'Farmhouses'] },
+        col2: { heading: 'Rentals in Noida', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Studio Apartments', 'Penthouses', 'Farmhouses'] },
         col3: { heading: 'Popular Searches', items: ['1 BHK for Rent', '2 BHK for Rent', 'Pet-Friendly Rentals'] },
       },
       {
@@ -591,32 +580,6 @@ const AdCard = ({ menuLabel, spanFull }) => {
 const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
   if (!heading || !items?.length) return null
 
-  const getFilterParams = (item) => {
-    const params = new URLSearchParams()
-
-    if (menuLabel === 'For Buyers') {
-      params.set('type', 'buy')
-    } else if (menuLabel === 'For Tenants') {
-      params.set('type', 'rent')
-    } else if (menuLabel === 'For Dealers / Builders') {
-      params.set('type', 'commercial')
-    }
-
-    if (categoryLabel === 'Buy a Home' || categoryLabel === 'Rent a Home') {
-      params.set('category', item)
-    } else if (categoryLabel === 'Land/Plot') {
-      params.set('type', 'land')
-      params.set('category', item)
-    } else if (categoryLabel === 'Commercial' || categoryLabel === 'Commercial Rent') {
-      params.set('type', 'commercial')
-      params.set('category', item)
-    } else if (categoryLabel === 'PG / Co-living') {
-      params.set('category', item)
-    }
-
-    return params.toString()
-  }
-
   return (
     <div>
       <h5 className="text-xs font-bold tracking-wider uppercase text-slate-400 mb-4">{heading}</h5>
@@ -624,7 +587,7 @@ const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
         {items.map((item) => (
           <li key={item}>
             <Link
-              to={`/filter?${getFilterParams(item)}`}
+              to={menuLink(menuLabel, categoryLabel, item)}
               className="text-sm font-semibold text-slate-700 hover:text-[#1E88E5] transition-colors duration-200 text-left"
             >
               {item}
@@ -832,12 +795,7 @@ const Header = () => {
   const neighbourhoodDropdownRef = useRef(null)
   const neighbourhoodTriggerRef = useRef(null)
 
-  const NEIGHBOURHOODS = [
-    'Connaught Place', 'Karol Bagh', 'Rajouri Garden', 'Dwarka', 'Vasant Kunj',
-    'Saket', 'Greater Kailash', 'Defence Colony', 'Lajpat Nagar', 'South Extension',
-    'Hauz Khas', 'Green Park', 'Mayur Vihar', 'Patparganj', 'Laxmi Nagar',
-    'Preet Vihar', 'Nehru Place', 'Kalkaji', 'Okhla', 'Nehru Vihar'
-  ]
+  const NEIGHBOURHOODS = LOCALITIES
 
   // Smart search state
   const [isSmartSearchEnabled, setIsSmartSearchEnabled] = useState(false)
@@ -1544,63 +1502,17 @@ const Header = () => {
   const goToPreviousImage = () => setCurrentImageIndex((prev) => (prev - 1 + HERO_IMAGES.length) % HERO_IMAGES.length)
   const goToNextImage = () => setCurrentImageIndex((prev) => (prev + 1) % HERO_IMAGES.length)
 
-  const { updateSearchFilters } = useContext(AppContext)
-
   const handleSearch = () => {
     closeAllDropdowns()
-
-    // Map activeTab to propertyType
-    let propertyType = 'buy'
-    if (activeTab === 'Buy') propertyType = 'buy'
-    else if (activeTab === 'Rent') propertyType = 'rent'
-    else if (activeTab === 'Commercial') propertyType = 'commercial'
-    else if (activeTab === 'New Launch') propertyType = 'buy'
-
-    // Combine BHK and Bedroom selections
-    const combinedBedrooms = [...new Set([...selectedFilters.BHK, ...selectedFilters.Bedroom])]
-
-    // Update search filters in context with all advanced filters
-    // Only pass category if it's not the default 'Residential'
-    updateSearchFilters({
-      propertyType,
-      category: selectedCategory !== 'Residential' ? selectedCategory : null,
-      subCategory: selectedSubCategory,
+    navigate(homeSearchLink({
+      tab: activeTab,
+      category: selectedCategory,
       city: selectedCity,
-      neighbourhood: selectedNeighbourhood,
-      budget: pendingFilterValue,
-      bedrooms: combinedBedrooms,
-      bathrooms: selectedFilters.Toilet,
-      builtUpArea: selectedFilters['Built Up Area'],
-      superArea: selectedFilters['Super Area'],
-      constructionStatus: selectedFilters['Construction Status'],
-      parking: selectedFilters.Parking,
-      furnishing: selectedFilters.Furnishing,
-      facing: selectedFilters.Facing,
-      postedBy: selectedFilters['Posted By'],
-      postedSince: selectedFilters['Posted Since']?.[0] || null,
-    })
-
-    const params = new URLSearchParams()
-
-    if (activeTab === 'Buy') {
-      params.set('type', 'buy')
-    } else if (activeTab === 'Rent') {
-      params.set('type', 'rent')
-    } else if (activeTab === 'Commercial') {
-      params.set('type', 'commercial')
-    } else if (activeTab === 'New Launch') {
-      params.set('type', 'buy')
-    }
-
-    if (query.trim()) {
-      params.set('q', query.trim())
-    }
-
-    if (selectedCity) {
-      params.set('city', selectedCity)
-    }
-
-    navigate(`/filter?${params.toString()}`)
+      text: query,
+      filters: selectedFilters,
+      checked: checkedByTab[activeTab],
+      sentence: isSmartSearchEnabled ? smartSearchQuery : '',
+    }))
   }
 
   const activeMenuData = openMegaMenu ? MEGA_MENUS[openMegaMenu] : null
@@ -2322,7 +2234,7 @@ const Header = () => {
                               key={city.name}
                               onClick={() => {
                                 setSelectedCity(city.name)
-                                setCityQuery(city.name)
+                                setCityQuery('')
                                 setIsSearchCityDropdownOpen(false)
                               }}
                               className="p-2 rounded-lg border border-slate-200 hover:border-[#1E88E5] hover:bg-[rgba(30,136,229,0.04)] transition-all duration-200 text-left"
@@ -2348,6 +2260,7 @@ const Header = () => {
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleSearch() }}
                   placeholder="Enter locality"
                   className="w-full bg-transparent text-sm sm:text-base text-slate-700 placeholder-slate-400 focus:outline-none"
                 />
@@ -3334,6 +3247,7 @@ const Header = () => {
                     type="text"
                     value={smartSearchQuery}
                     onChange={(e) => setSmartSearchQuery(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch() }}
                     placeholder="Describe your ideal property (e.g., '3 BHK near metro with parking')"
                     className="flex-1 bg-white border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:border-[#1E88E5] focus:ring-2 focus:ring-[rgba(30,136,229,0.1)] transition-all"
                   />
