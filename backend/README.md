@@ -199,3 +199,23 @@ All need a signed-in user. Every role has an account page at `/account`.
 | `POST /api/me/password` | `{ currentPassword, newPassword }` |
 | `POST /api/me/delete` | `{ password }` deletes the account with its listings, photos, shortlist and enquiries; not for team accounts |
 
+## Admin tools (feature 8)
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/admin/properties/:id/take-down` | admin, moderator | `{ reason }` takes a live listing off the site (it becomes rejected with the reason), emails the owner, closes its open reports |
+| `POST /api/admin/properties/:id/delete` | admin | `{ reason }` deletes a listing and its photos for good, emails the owner |
+| `PUT /api/properties/:id` | admin | Editing someone else's listing keeps its status and is recorded as `property.edit` |
+| `GET /api/admin/reports?status=open` | admin, moderator | Reports from users, oldest first while open |
+| `POST /api/admin/reports/:id/resolve` | admin, moderator | `{ action: 'dismiss' }` or `{ action: 'take_down', reason }` |
+| `GET /api/meta/locations` | everyone | Active cities, launch cities first, with their localities |
+| `GET /api/admin/locations` | admin | Every city, hidden ones too, with locality ids and live listing counts |
+| `POST /api/admin/cities`, `PATCH /api/admin/cities/:id`, `DELETE /api/admin/cities/:id` | admin | Add, rename, mark as launch city, hide, remove |
+| `POST /api/admin/cities/:id/localities`, `DELETE /api/admin/localities/:id` | admin | `{ names: [...] }` adds localities; names already there are skipped |
+
+### Listing expiry
+
+A live listing expires `LISTING_DAYS` (default 60) days after it was published. The server checks at start-up and
+every hour, sets the status to `expired` and emails the owner. The owner renews it from the dashboard
+(`POST /api/properties/:id/status` with `{ action: 'renew' }`), which makes it live again at once for another period.
+

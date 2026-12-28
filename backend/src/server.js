@@ -1,6 +1,7 @@
 import app from './app.js'
 import config from './config.js'
 import pool from './db/pool.js'
+import { startExpiryTimer } from './services/expiry.js'
 
 const start = async () => {
   try {
@@ -13,6 +14,7 @@ const start = async () => {
 
   app.listen(config.port, () => {
     console.log(`Nestnbest API running on http://localhost:${config.port}`)
+    startExpiryTimer()
     if (config.otpDevMode) console.log('OTP dev mode is ON: codes are printed here and returned as "devCode".')
   })
 }

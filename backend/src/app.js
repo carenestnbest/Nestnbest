@@ -10,6 +10,7 @@ import adminRoutes from './routes/admin.js'
 import leadRoutes from './routes/leads.js'
 import inboxRoutes from './routes/inbox.js'
 import accountRoutes from './routes/account.js'
+import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
 import { UPLOAD_ROOT } from './services/storage.js'
 import { errorHandler, notFound } from './middleware/errors.js'
@@ -38,6 +39,7 @@ app.use('/api/properties', propertyRoutes)
 app.use('/api/properties', leadRoutes)
 app.use('/api/leads', inboxRoutes)
 app.use('/api/me', accountRoutes)
+app.use('/api/meta', metaRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api', messageRoutes)
 

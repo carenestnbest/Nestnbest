@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
-import { LOCALITIES, POPULAR_CITIES } from '../lib/locations'
+import { useLocations } from '../lib/locations'
 import {
   Home,
   Building2,
@@ -362,6 +362,9 @@ const NOT_SENT = ['amenities', 'additionalAmenities', 'status', 'propertyType', 
 const PostPropertyForm = ({ editId }) => {
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { popularCities: POPULAR_CITIES, localitiesOf } = useLocations()
+  // Set when a team member edits someone else's listing: it is saved without a new review
+  const [byTeam, setByTeam] = useState(false)
   const [step, setStep] = useState(1)
   const [listingFor, setListingFor] = useState('')
   const [selectedType, setSelectedType] = useState('')
@@ -492,6 +495,7 @@ const PostPropertyForm = ({ editId }) => {
           setLoadError('A sold or rented listing cannot be edited. Put it back on the market from your dashboard first.')
           return
         }
+        setByTeam(Boolean(p.ownerId) && p.ownerId !== user.id)
         setListingFor(p.listingFor)
         setSelectedType(p.category)
         setWasLive(p.status === 'live')
@@ -739,7 +743,8 @@ const PostPropertyForm = ({ editId }) => {
         fresh.forEach((image, i) => savedPhotosRef.current.set(image, saved[i].id))
       }
 
-      navigate('/dashboard', { state: { success: true, edited: Boolean(editId) } })
+      if (byTeam) navigate('/admin?tab=listings')
+      else navigate('/dashboard', { state: { success: true, edited: Boolean(editId) } })
     } catch (err) {
       setError(
         detailsSaved
@@ -857,7 +862,7 @@ const PostPropertyForm = ({ editId }) => {
     <div>
       {/* Suggestions while typing; any other value can be typed too */}
       <datalist id="city-options">{POPULAR_CITIES.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-      <datalist id="locality-options">{LOCALITIES.map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id="locality-options">{localitiesOf(formData.city).map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="builder-options">{BUILDER_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="project-options">{PROJECT_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <StepHeader icon={ClipboardList} title="Property Address and Location" description="Provide complete location details of your property" />
@@ -2127,7 +2132,7 @@ const PostPropertyForm = ({ editId }) => {
             <h2 className="text-2xl font-bold mb-3" style={{ color: NAVY }}>This listing cannot be edited</h2>
             <p className="text-slate-500 mb-6">{loadError}</p>
             <button
-              onClick={() => navigate('/dashboard')}
+              onClick={() => navigate(byTeam ? '/admin?tab=listings' : '/dashboard')}
               className="px-6 py-3 rounded-xl text-white font-semibold"
               style={{ backgroundColor: NAVY }}
             >
@@ -2153,7 +2158,7 @@ const PostPropertyForm = ({ editId }) => {
         {/* Header */}
         <div className="mb-8">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate(byTeam ? '/admin?tab=listings' : '/dashboard')}
             className="flex items-center gap-2 text-slate-600 hover:text-slate-800 mb-4 transition-colors"
           >
             <ChevronLeft size={20} />
@@ -2171,7 +2176,13 @@ const PostPropertyForm = ({ editId }) => {
           </div>
         </div>
 
-        {wasLive && (
+        {byTeam && (
+          <div className="flex items-start gap-3 px-5 py-4 mb-6 rounded-2xl border border-blue-200 bg-blue-50 text-[#1565C0] text-sm font-medium">
+            <AlertCircle size={18} className="flex-shrink-0 mt-0.5" />
+            You are editing another person&apos;s listing as admin. Your changes are saved at once, without a new review, and are recorded in the listing&apos;s history.
+          </div>
+        )}
+        {wasLive && !byTeam && (
           <div className="flex items-start gap-3 px-5 py-4 mb-6 rounded-2xl border border-amber-200 bg-amber-50 text-amber-800 text-sm font-medium">
             <AlertCircle size={18} className="flex-shrink-0 mt-0.5" />
             This listing is live. After you save changes it is hidden until our team approves it again.

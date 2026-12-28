@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import ListingDetails from '../components/ListingDetails'
+import { loadLocations } from '../lib/locations'
+import { propertyLink } from '../lib/search'
 import {
   LayoutDashboard,
   Building,
@@ -26,6 +28,12 @@ import {
   UserCheck,
   AlertCircle,
   ImageOff,
+  Flag,
+  Pencil,
+  Trash2,
+  EyeOff,
+  Plus,
+  ExternalLink,
 } from 'lucide-react'
 
 const NAVY = '#193C06'
@@ -45,6 +53,7 @@ const LISTING_FILTERS = [
   { id: 'in_review', label: 'In review' },
   { id: 'live', label: 'Live' },
   { id: 'rejected', label: 'Rejected' },
+  { id: 'expired', label: 'Expired' },
   { id: 'all', label: 'All' },
 ]
 
@@ -61,6 +70,8 @@ const QUICK_REASONS = [
 const ACTION_LABELS = {
   'property.approve': 'Approved',
   'property.reject': 'Rejected',
+  'property.take_down': 'Taken down',
+  'property.edit': 'Edited',
 }
 
 const formatDate = (value) =>
@@ -135,6 +146,27 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
   const [rejecting, setRejecting] = useState(false)
   const [reason, setReason] = useState('')
   const [saving, setSaving] = useState(false)
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
+  // 'take-down' or 'delete' while the team member is writing the reason for it
+  const [tool, setTool] = useState(null)
+  const [toolReason, setToolReason] = useState('')
+
+  const runTool = async () => {
+    setError('')
+    if (toolReason.trim().length < 5) {
+      setError('Please write a reason. It is emailed to the owner.')
+      return
+    }
+    setSaving(true)
+    try {
+      await api.post(`/admin/properties/${propertyId}/${tool}`, { reason: toolReason.trim() })
+      onDecided(tool === 'delete' ? 'The listing was deleted and the owner was told why.' : 'The listing was taken off the site and the owner was told why.')
+    } catch (err) {
+      setError(err.message)
+      setSaving(false)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -244,8 +276,67 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
           )}
         </div>
 
+        {/* Team tools: take down a live listing, correct it, or delete it */}
+        {p && (p.status === 'live' || isAdmin) && (
+          <div className="px-6 py-5 border-t border-slate-100">
+            {tool ? (
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-slate-700">
+                  {tool === 'delete'
+                    ? 'Why is this listing deleted? It is removed for good, with its photos, and the reason is emailed to the owner.'
+                    : 'Why is this listing taken down? The owner sees this, and can correct the listing and submit it again.'}
+                </p>
+                <textarea
+                  value={toolReason}
+                  onChange={(e) => setToolReason(e.target.value)}
+                  rows={3}
+                  maxLength={500}
+                  placeholder="Write the reason"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 outline-none focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 transition-all duration-200"
+                />
+                <div className="flex flex-wrap justify-end gap-3">
+                  <button onClick={() => { setTool(null); setError('') }} disabled={saving} className="px-5 py-2.5 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+                    Back
+                  </button>
+                  <button onClick={runTool} disabled={saving} className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-sm font-semibold bg-red-600 hover:bg-red-700 transition-colors disabled:opacity-60">
+                    {tool === 'delete' ? <Trash2 size={16} /> : <EyeOff size={16} />}
+                    {saving ? 'Saving...' : tool === 'delete' ? 'Delete for good' : 'Take down'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                {p.status === 'live' && (
+                  <>
+                    <a href={propertyLink(p)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+                      <ExternalLink size={15} />
+                      Open on site
+                    </a>
+                    <button onClick={() => { setTool('take-down'); setToolReason('') }} className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-amber-200 bg-white text-amber-700 text-sm font-semibold hover:bg-amber-50 transition-colors">
+                      <EyeOff size={15} />
+                      Take down
+                    </button>
+                  </>
+                )}
+                {isAdmin && !['sold', 'rented'].includes(p.status) && (
+                  <Link to={`/post-property?edit=${p.id}`} className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors">
+                    <Pencil size={15} />
+                    Edit listing
+                  </Link>
+                )}
+                {isAdmin && (
+                  <button onClick={() => { setTool('delete'); setToolReason('') }} className="sm:ml-auto flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-200 bg-white text-red-600 text-sm font-semibold hover:bg-red-50 transition-colors">
+                    <Trash2 size={15} />
+                    Delete
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Decision bar: only for listings waiting for review */}
-        {p?.status === 'in_review' && (
+        {p?.status === 'in_review' && !tool && (
           <div className="p-6 border-t border-slate-100 bg-slate-50 rounded-b-2xl">
             {rejecting ? (
               <div className="space-y-3">
@@ -320,7 +411,7 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
 
 /* ---------- Tabs ---------- */
 
-const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages }) => {
+const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToReports }) => {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
 
@@ -360,6 +451,19 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages }) => 
         </button>
       )}
 
+      {stats.reports.open > 0 && (
+        <button
+          onClick={goToReports}
+          className="w-full flex items-center justify-between gap-4 px-5 py-4 mb-6 rounded-2xl border border-red-200 bg-red-50 text-red-700 text-left hover:shadow-md transition-all duration-200"
+        >
+          <span className="flex items-center gap-3 text-sm font-medium">
+            <Flag size={18} className="flex-shrink-0" />
+            {stats.reports.open} {stats.reports.open === 1 ? 'listing report is' : 'listing reports are'} waiting.
+          </span>
+          <span className="text-sm font-semibold flex items-center gap-1 flex-shrink-0">Check now <ChevronRight size={16} /></span>
+        </button>
+      )}
+
       {stats.messages.new > 0 && (
         <button
           onClick={goToMessages}
@@ -393,6 +497,7 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages }) => 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={Phone} label="Buyer leads" value={stats.leads.total} iconBg="bg-purple-100" iconColor="text-purple-600" valueClass="text-purple-600" />
         <StatCard icon={Mail} label="New messages" value={stats.messages.new} iconBg="bg-blue-50" iconColor="text-[#1E88E5]" valueClass="text-[#1E88E5]" onClick={goToMessages} />
+        <StatCard icon={Flag} label="Open reports" value={stats.reports.open} iconBg="bg-red-50" iconColor="text-red-600" valueClass="text-red-600" onClick={goToReports} />
         <StatCard icon={Users} label="Newsletter sign-ups" value={stats.messages.subscribers} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
       </div>
     </>
@@ -503,7 +608,7 @@ const ListingsTab = ({ status, setStatus }) => {
                   style={{ backgroundColor: p.status === 'in_review' ? BLUE : NAVY }}
                 >
                   <Eye size={16} />
-                  {p.status === 'in_review' ? 'Review' : 'View'}
+                  {p.status === 'in_review' ? 'Review' : 'Manage'}
                 </button>
               </div>
             </div>
@@ -778,25 +883,324 @@ const MessagesTab = () => {
   )
 }
 
+const REPORT_REASONS = {
+  sold_or_rented: 'Already sold or rented',
+  wrong_info: 'Wrong information',
+  fake: 'Fake listing',
+  duplicate: 'Duplicate listing',
+  broker_as_owner: 'Broker posing as owner',
+  other: 'Other',
+}
+
+const ReportsTab = () => {
+  const [status, setStatus] = useState('open')
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [reviewId, setReviewId] = useState(null)
+  const [takingDown, setTakingDown] = useState(null)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get(`/admin/reports?status=${status}&page=${page}`)
+      .then((res) => { if (!cancelled) { setResult(res); setError('') } })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [status, page, reloadKey])
+
+  const resolve = async (report, body, done) => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post(`/admin/reports/${report.id}/resolve`, body)
+      setNotice(done)
+      setTakingDown(null)
+      setReason('')
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Reports</h1>
+        <p className="text-slate-500 mt-1">Listings that users flagged as wrong, sold or fake</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[['open', 'Open'], ['resolved', 'Handled']].map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => { setStatus(id); setPage(1); setNotice('') }}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200"
+            style={{ backgroundColor: status === id ? NAVY : '#fff', color: status === id ? '#fff' : '#334155', border: `1px solid ${status === id ? NAVY : '#E2E8F0'}` }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {notice && (
+        <div role="status" className="flex items-center gap-2 px-5 py-4 mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm font-medium">
+          <CheckCircle2 size={16} className="flex-shrink-0" />
+          {notice}
+        </div>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <div className="space-y-4">
+        {result?.reports.map((r) => (
+          <div key={r.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className="px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-700">{REPORT_REASONS[r.reason] || r.reason}</span>
+                  {r.reportsOnListing > 1 && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">{r.reportsOnListing} reports on this listing</span>}
+                  {r.resolution && <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">{r.resolution === 'taken_down' ? 'Listing taken down' : 'Dismissed'}</span>}
+                </div>
+                <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{r.property.title}</h3>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-slate-500">
+                  {r.property.location && <span className="flex items-center gap-1.5"><MapPin size={14} />{r.property.location}</span>}
+                  <StatusBadge status={r.property.status} />
+                </div>
+              </div>
+              <span className="text-xs text-slate-400 whitespace-nowrap">{formatDate(r.createdAt)}</span>
+            </div>
+            {r.details && <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">“{r.details}”</p>}
+            <p className="text-xs text-slate-400 mt-3">Reported by {r.reporter.name} ({r.reporter.email})</p>
+
+            {takingDown === r.id ? (
+              <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
+                <p className="text-sm font-semibold text-slate-700">Why is this listing taken down? The owner sees this.</p>
+                <textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="Write the reason"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 outline-none focus:border-[#1E88E5]"
+                />
+                <div className="flex flex-wrap justify-end gap-3">
+                  <button onClick={() => setTakingDown(null)} disabled={busy} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">Back</button>
+                  <button
+                    onClick={() => (reason.trim().length < 5
+                      ? setError('Please write a reason. It is emailed to the owner.')
+                      : resolve(r, { action: 'take_down', reason: reason.trim() }, 'The listing was taken off the site and the owner was told why.'))}
+                    disabled={busy}
+                    className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60"
+                  >
+                    <EyeOff size={15} />
+                    Take down
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
+                <button onClick={() => setReviewId(r.property.id)} className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  <Eye size={15} />
+                  View listing
+                </button>
+                {r.status === 'open' && (
+                  <>
+                    <button onClick={() => resolve(r, { action: 'dismiss' }, 'The report was dismissed. The listing stays as it is.')} disabled={busy} className="sm:ml-auto flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+                      <CheckCircle2 size={15} />
+                      Nothing wrong, dismiss
+                    </button>
+                    {r.property.status === 'live' && (
+                      <button onClick={() => { setTakingDown(r.id); setReason(''); setError('') }} className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-50">
+                        <EyeOff size={15} />
+                        Take listing down
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {result && result.reports.length === 0 && !error && (
+        <div className="text-center py-16">
+          <Flag size={64} className="mx-auto text-slate-300 mb-4" />
+          <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'open' ? 'No open reports' : 'No handled reports yet'}</h3>
+          <p className="text-slate-400">When a user reports a listing, it appears here.</p>
+        </div>
+      )}
+
+      {result && <Pager page={result.page} pageSize={result.pageSize} total={result.total} onChange={setPage} />}
+
+      {reviewId && (
+        <ReviewModal
+          propertyId={reviewId}
+          onClose={() => setReviewId(null)}
+          onDecided={(message) => { setReviewId(null); setNotice(message); setReloadKey((k) => k + 1) }}
+        />
+      )}
+    </>
+  )
+}
+
+const CitiesTab = () => {
+  const [cities, setCities] = useState(null)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [newCity, setNewCity] = useState({ name: '', state: '' })
+  const [drafts, setDrafts] = useState({})
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get('/admin/locations')
+      .then((res) => { if (!cancelled) setCities(res.cities) })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [reloadKey])
+
+  // Every change reloads this list and the lists used by the rest of the site
+  const run = async (send) => {
+    setBusy(true)
+    setError('')
+    try {
+      await send()
+      setReloadKey((k) => k + 1)
+      loadLocations(true)
+      return true
+    } catch (err) {
+      setError(err.message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addCity = async (e) => {
+    e.preventDefault()
+    if (await run(() => api.post('/admin/cities', newCity))) setNewCity({ name: '', state: '' })
+  }
+  const addLocalities = async (e, city) => {
+    e.preventDefault()
+    const names = (drafts[city.id] || '').split(/[,\n]/).map((n) => n.trim()).filter(Boolean)
+    if (names.length === 0) return
+    if (await run(() => api.post(`/admin/cities/${city.id}/localities`, { names }))) setDrafts((d) => ({ ...d, [city.id]: '' }))
+  }
+  const removeCity = (city) => {
+    if (window.confirm(`Remove ${city.name} and its ${city.localities.length} localities from the lists? Listings in ${city.name} are not changed.`)) {
+      run(() => api.delete(`/admin/cities/${city.id}`))
+    }
+  }
+
+  const inputClass = 'px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 outline-none focus:border-[#1E88E5]'
+
+  return (
+    <>
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Cities and localities</h1>
+        <p className="text-slate-500 mt-1">The places offered in the menus, the search page and the post-property form. People can still type a place that is not listed.</p>
+      </div>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <form onSubmit={addCity} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 mb-6 flex flex-col sm:flex-row gap-3">
+        <input className={`${inputClass} flex-1`} placeholder="New city, e.g. Lucknow" aria-label="New city name" value={newCity.name} onChange={(e) => setNewCity({ ...newCity, name: e.target.value })} required minLength={2} maxLength={60} />
+        <input className={`${inputClass} flex-1`} placeholder="State or region, e.g. Uttar Pradesh" aria-label="State or region" value={newCity.state} onChange={(e) => setNewCity({ ...newCity, state: e.target.value })} maxLength={60} />
+        <button type="submit" disabled={busy} className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-60" style={{ backgroundColor: NAVY }}>
+          <Plus size={16} />
+          Add city
+        </button>
+      </form>
+
+      {!cities && !error && <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />}
+
+      <div className="space-y-4">
+        {cities?.map((city) => (
+          <div key={city.id} className={`bg-white rounded-2xl border shadow-sm p-5 sm:p-6 ${city.active ? 'border-slate-100' : 'border-slate-200 opacity-70'}`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-bold text-lg" style={{ color: NAVY }}>{city.name}</h3>
+                  {city.launch && <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Launch city</span>}
+                  {!city.active && <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-200 text-slate-600">Hidden</span>}
+                </div>
+                <p className="text-sm text-slate-500 mt-0.5">{[city.state, `${city.liveListings} live ${city.liveListings === 1 ? 'listing' : 'listings'}`, `${city.localities.length} localities`].filter(Boolean).join(' · ')}</p>
+              </div>
+              <div className="flex flex-wrap gap-2 flex-shrink-0">
+                <button onClick={() => run(() => api.patch(`/admin/cities/${city.id}`, { launch: !city.launch }))} disabled={busy} className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                  {city.launch ? 'Remove from launch cities' : 'Make launch city'}
+                </button>
+                <button onClick={() => run(() => api.patch(`/admin/cities/${city.id}`, { active: !city.active }))} disabled={busy} className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                  {city.active ? 'Hide' : 'Show'}
+                </button>
+                <button onClick={() => removeCity(city)} disabled={busy} aria-label={`Remove ${city.name}`} className="px-3 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50">
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 mt-4">
+              {city.localities.map((l) => (
+                <span key={l.id} className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1 rounded-full bg-slate-100 text-xs font-medium text-slate-700">
+                  {l.name}
+                  <button onClick={() => run(() => api.delete(`/admin/localities/${l.id}`))} disabled={busy} aria-label={`Remove ${l.name}`} className="p-0.5 rounded-full hover:bg-slate-300 text-slate-500">
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+              {city.localities.length === 0 && <span className="text-sm text-slate-400">No localities yet</span>}
+            </div>
+
+            <form onSubmit={(e) => addLocalities(e, city)} className="flex flex-col sm:flex-row gap-2 mt-4">
+              <input
+                className={`${inputClass} flex-1`}
+                placeholder="Add localities, separated by commas: Sector 151, Sector 152"
+                aria-label={`Add localities to ${city.name}`}
+                value={drafts[city.id] || ''}
+                onChange={(e) => setDrafts((d) => ({ ...d, [city.id]: e.target.value }))}
+              />
+              <button type="submit" disabled={busy} className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <Plus size={15} />
+                Add
+              </button>
+            </form>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 /* ---------- Page ---------- */
 
 const Admin = () => {
   const navigate = useNavigate()
   const { user, logout } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [tab, setTab] = useState('overview')
+  const [params, setParams] = useSearchParams()
   const [listingStatus, setListingStatus] = useState('in_review')
 
   const isAdmin = user?.role === 'admin'
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'listings', label: 'Listings', icon: Building },
+    { id: 'reports', label: 'Reports', icon: Flag },
     { id: 'messages', label: 'Messages', icon: Mail },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }] : []),
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }] : []),
   ]
+  // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
+  const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
 
   const openTab = (id) => {
-    setTab(id)
+    setParams(id === 'overview' ? {} : { tab: id })
     setSidebarOpen(false)
     window.scrollTo(0, 0)
   }
@@ -898,11 +1302,14 @@ const Admin = () => {
               canSeeUsers={isAdmin}
               goToUsers={() => openTab('users')}
               goToMessages={() => openTab('messages')}
+              goToReports={() => openTab('reports')}
               goToListings={(status) => { setListingStatus(status); openTab('listings') }}
             />
           )}
           {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} />}
+          {tab === 'reports' && <ReportsTab />}
           {tab === 'messages' && <MessagesTab />}
+          {tab === 'cities' && isAdmin && <CitiesTab />}
           {tab === 'users' && isAdmin && <UsersTab currentUserId={user.id} />}
         </main>
       </div>

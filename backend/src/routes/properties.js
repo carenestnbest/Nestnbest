@@ -129,6 +129,10 @@ export const toPublicProperty = (row, images = []) => ({
   ownershipType: row.ownership_type, constructionStatus: row.construction_status,
   postedBy: row.posted_by, saleType: row.sale_type,
   amenities: row.amenities,
+  // When a live listing will expire unless it is renewed
+  expiresAt: row.status === 'live' && row.published_at
+    ? new Date(new Date(row.published_at).getTime() + config.listingDays * 86_400_000)
+    : null,
   price: Number(row.price_value),
   priceUnit: row.price_unit,
   priceAmount: Number(row.price_amount),
@@ -376,8 +380,14 @@ router.put('/:id', requireAuth, async (req, res) => {
   }
   const data = createSchema.parse(req.body)
   const row = toRow(data)
-  row.status = data.saveAsDraft ? 'draft' : 'in_review'
-  row.rejection_reason = null
+  // A team member correcting someone else's listing does not send it back to review
+  const byTeam = property.owner_id !== req.user.id
+  if (byTeam) {
+    row.status = property.status
+  } else {
+    row.status = data.saveAsDraft ? 'draft' : 'in_review'
+    row.rejection_reason = null
+  }
 
   const columns = Object.keys(row)
   const { rows } = await query(
@@ -385,28 +395,41 @@ router.put('/:id', requireAuth, async (req, res) => {
      WHERE id = $${columns.length + 1} RETURNING *`,
     [...columns.map((c) => row[c]), property.id],
   )
+  if (byTeam) {
+    await query(
+      `INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'property.edit', 'property', $2, NULL)`,
+      [req.user.id, property.id],
+    )
+  }
   const images = await loadImages([property.id])
   res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
 })
 
 // POST /api/properties/:id/status — the owner's own status changes
 //   submit: draft -> in_review      mark_sold / mark_rented: live -> sold / rented
-//   relist: sold / rented / expired -> in_review
+//   relist: sold / rented -> in_review
+//   renew: expired -> live for another LISTING_DAYS days, without a new review
 router.post('/:id/status', requireAuth, async (req, res) => {
   const property = await findOwnProperty(req)
-  const { action } = z.object({ action: z.enum(['submit', 'mark_sold', 'mark_rented', 'relist']) }).parse(req.body)
+  const { action } = z.object({ action: z.enum(['submit', 'mark_sold', 'mark_rented', 'relist', 'renew']) }).parse(req.body)
 
   const allowed = {
     submit: { from: ['draft'], to: 'in_review' },
     mark_sold: { from: ['live'], to: 'sold' },
     mark_rented: { from: ['live'], to: 'rented' },
     relist: { from: ['sold', 'rented', 'expired'], to: 'in_review' },
+    renew: { from: ['expired'], to: 'live' },
   }[action]
   if (!allowed.from.includes(property.status)) {
     throw new ApiError(409, `This listing is "${property.status.replace('_', ' ')}", so that change is not possible.`, 'invalid_status_change')
   }
 
-  const { rows } = await query('UPDATE properties SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [allowed.to, property.id])
+  const { rows } = await query(
+    `UPDATE properties SET status = $1, updated_at = now(),
+            published_at = CASE WHEN $3 THEN now() ELSE published_at END
+     WHERE id = $2 RETURNING *`,
+    [allowed.to, property.id, action === 'renew'],
+  )
   const images = await loadImages([property.id])
   res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
 })
@@ -427,8 +450,11 @@ const checkPhotosEditable = (property) => {
     throw new ApiError(409, 'A sold or rented listing cannot be edited.', 'listing_closed')
   }
 }
-const reviewAgainIfLive = (db, id) =>
-  db.query(`UPDATE properties SET status = 'in_review', updated_at = now() WHERE id = $1 AND status = 'live'`, [id])
+// (not when a team member changes the photos of someone else's listing)
+const reviewAgainIfLive = (db, property, user) =>
+  property.owner_id !== user.id
+    ? null
+    : db.query(`UPDATE properties SET status = 'in_review', updated_at = now() WHERE id = $1 AND status = 'live'`, [property.id])
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -476,7 +502,7 @@ router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
         )
         rows.push(result.rows[0])
       }
-      await reviewAgainIfLive(client, property.id)
+      await reviewAgainIfLive(client, property, req.user)
       return rows
     })
     res.status(201).json({ images })
@@ -494,7 +520,7 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   if (!uuidSchema.safeParse(req.params.imageId).success) throw new ApiError(404, 'Photo not found.', 'not_found')
   const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url', [req.params.imageId, property.id])
   if (!rows[0]) throw new ApiError(404, 'Photo not found.', 'not_found')
-  await reviewAgainIfLive({ query }, property.id)
+  await reviewAgainIfLive({ query }, property, req.user)
   await deleteFile(rows[0].url)
   res.json({ message: 'Photo deleted.' })
 })

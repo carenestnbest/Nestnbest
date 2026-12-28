@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useContext } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { menuLink } from '../lib/search'
-import { POPULAR_CITIES } from '../lib/locations'
+import { useLocations } from '../lib/locations'
 import { AppContext } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import assets from '../assets/assets'
@@ -212,6 +212,7 @@ const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
 }
 
 const Navbar = ({ showNavbar = true }) => {
+  const { popularCities: POPULAR_CITIES } = useLocations()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [scrollPct, setScrollPct] = useState(0)

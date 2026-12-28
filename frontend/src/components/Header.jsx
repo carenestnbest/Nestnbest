@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useContext } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { homeSearchLink, menuLink } from '../lib/search'
-import { LOCALITIES, POPULAR_CITIES } from '../lib/locations'
+import { useLocations } from '../lib/locations'
 import { AppContext } from '../context/AppContext'
 import assets from '../assets/assets'
 import {
@@ -729,6 +729,7 @@ function useKeyedDropdownPosition(openKey, refsMap, getPosition) {
 }
 
 const Header = () => {
+  const { popularCities: POPULAR_CITIES, localities: LOCALITIES } = useLocations()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('Buy')
   const [query, setQuery] = useState('')

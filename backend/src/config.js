@@ -42,6 +42,8 @@ const config = {
 
   // Where a copy of each contact-page message is emailed. Empty = admin panel only.
   contactEmail: env.CONTACT_EMAIL || '',
+  // Days a listing stays live before it expires and the owner must renew it
+  listingDays: Number(env.LISTING_DAYS || 60),
 
   // How many new listings one account may contact in 24 hours
   contactsPerDay: Number(env.CONTACTS_PER_DAY || 15),

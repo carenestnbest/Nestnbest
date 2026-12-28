@@ -66,6 +66,24 @@ export const sendListingDecision = async ({ to, name, title, approved, reason })
   })
 }
 
+export const sendListingTakenDown = async ({ to, name, title, reason, deleted }) => {
+  await sendEmail({
+    to,
+    subject: deleted ? 'Your Nestnbest listing was removed' : 'Your Nestnbest listing was taken down',
+    text: deleted
+      ? `Hi ${name},\n\nOur team has removed your listing "${title}" from Nestnbest.\n\nReason: ${reason}\n\nIf you think this is a mistake, reply to this email or write to us: ${config.appUrl}/contact`
+      : `Hi ${name},\n\nOur team has taken your listing "${title}" off the site.\n\nReason: ${reason}\n\nYou can correct the listing from your dashboard and submit it again: ${config.appUrl}/dashboard`,
+  })
+}
+
+export const sendListingExpired = async ({ to, name, title }) => {
+  await sendEmail({
+    to,
+    subject: `Your listing "${title}" has expired`,
+    text: `Hi ${name},\n\nYour listing "${title}" has been on Nestnbest for ${config.listingDays} days, so it is no longer shown to buyers.\n\nIf the property is still available, renew it with one click from your dashboard: ${config.appUrl}/dashboard`,
+  })
+}
+
 export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPhone, buyerEmail, message }) => {
   await sendEmail({
     to,

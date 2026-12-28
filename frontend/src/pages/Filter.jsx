@@ -24,7 +24,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
-import { LAUNCH_CITIES } from '../lib/locations'
+import { useLocations } from '../lib/locations'
 import HeartButton from '../components/HeartButton'
 import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
 
@@ -171,6 +171,7 @@ const PropertyCard = ({ property: p }) => {
 }
 
 const Filter = () => {
+  const { launchCities: LAUNCH_CITIES } = useLocations()
   // The page address holds the whole search, so Back, refresh and shared links all work
   const [params, setParams] = useSearchParams()
   const address = params.toString()

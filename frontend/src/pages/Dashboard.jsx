@@ -70,6 +70,7 @@ const toCard = (p) => ({
   statusLabel: (STATUS_VIEW[p.status] || STATUS_VIEW.in_review).label,
   rejectionReason: p.rejectionReason,
   apiStatus: p.status,
+  expiresAt: p.expiresAt,
   listingFor: p.listingFor,
   full: p,
   views: p.views,
@@ -77,6 +78,9 @@ const toCard = (p) => ({
   postedDate: new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
   image: fileUrl(p.coverImage),
 })
+
+// Whole days until a live listing expires; null when it has no expiry date
+const daysLeft = (expiresAt) => (expiresAt ? Math.max(0, Math.ceil((new Date(expiresAt) - Date.now()) / 86_400_000)) : null)
 
 const Dashboard = () => {
   const navigate = useNavigate()
@@ -138,7 +142,7 @@ const Dashboard = () => {
     setNotice('')
     try {
       const { property: updated } = await api.post(`/properties/${property.id}/status`, { action })
-      setProperties((current) => current.map((p) => (p.id === updated.id ? toCard(updated) : p)))
+      setProperties((current) => current.map((p) => (p.id === updated.id ? { ...toCard(updated), inquiries: p.inquiries } : p)))
     } catch (err) {
       window.alert(err.message)
     }
@@ -477,7 +481,26 @@ const Dashboard = () => {
                         {property.listingFor === 'rent' ? 'Mark as rented' : 'Mark as sold'}
                       </button>
                     )}
-                    {['sold', 'rented', 'expired'].includes(property.apiStatus) && (
+                    {property.apiStatus === 'live' && daysLeft(property.expiresAt) !== null && daysLeft(property.expiresAt) <= 10 && (
+                      <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                        Expires in {daysLeft(property.expiresAt)} {daysLeft(property.expiresAt) === 1 ? 'day' : 'days'}. You can renew it after that with one click.
+                      </p>
+                    )}
+                    {property.apiStatus === 'expired' && (
+                      <>
+                        <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                          This listing expired after 60 days and buyers cannot see it. Still available? Renew it.
+                        </p>
+                        <button
+                          onClick={() => changeStatus(property, 'renew', 'Renew this listing? It will be live again for 60 days.')}
+                          className="w-full px-4 py-2.5 mb-2 rounded-lg text-white text-sm font-semibold transition-all duration-200 hover:shadow-lg"
+                          style={{ backgroundColor: NAVY }}
+                        >
+                          Renew for 60 days
+                        </button>
+                      </>
+                    )}
+                    {['sold', 'rented'].includes(property.apiStatus) && (
                       <button
                         onClick={() => changeStatus(property, 'relist', 'Put this property back on the market? It will be reviewed again before it goes live.')}
                         className="w-full px-4 py-2.5 mb-2 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors"

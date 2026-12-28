@@ -3,7 +3,7 @@
 // A search lives completely in the page address, for example
 //   /filter?type=buy&city=Noida&bedrooms=2,3&price=5000000-10000000
 // The same text is sent to the API, so any search can be shared or bookmarked.
-import { LAUNCH_CITIES } from './locations'
+import { getLocations } from './locations'
 
 export const TYPES = [
   { id: 'buy', label: 'Buy' },
@@ -211,7 +211,7 @@ export const parseSentence = (sentence) => {
 
   if (/greater noida west|noida ext/.test(text)) out.locality = 'Noida Extension'
   else if (/greater noida/.test(text)) out.city = 'Greater Noida'
-  else out.city = [...LAUNCH_CITIES, 'Ghaziabad', 'Delhi', 'Gurgaon', 'Faridabad'].find((c) => text.includes(c.toLowerCase()))
+  else out.city = getLocations().cities.map((c) => c.name).find((c) => text.includes(c.toLowerCase()))
   const sector = /\bsector\s*-?\s*(\d+)/.exec(text)
   if (sector) out.q = `Sector ${sector[1]}`
 
