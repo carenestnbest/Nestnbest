@@ -198,28 +198,7 @@ const Blog = () => {
           </div>
         )}
 
-        {/* ---- Pagination ---- */}
-        {filteredPosts.length > 0 && (
-          <div className="flex items-center justify-center gap-2 pb-16">
-            {[1, 2, 3].map((page) => (
-              <button
-                key={page}
-                className="w-10 h-10 rounded-lg text-sm font-semibold border transition-colors duration-200"
-                style={{
-                  color: page === 1 ? '#fff' : NAVY,
-                  backgroundColor: page === 1 ? BLUE : '#fff',
-                  borderColor: page === 1 ? BLUE : '#E2E8F0',
-                }}
-              >
-                {page}
-              </button>
-            ))}
-            <button className="flex items-center gap-1.5 px-4 h-10 rounded-lg text-sm font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors duration-200">
-              Next
-              <ArrowRight size={14} />
-            </button>
-          </div>
-        )}
+        <div className="pb-16" />
       </div>
 
  

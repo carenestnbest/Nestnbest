@@ -109,11 +109,6 @@ const Signup = () => {
     }
   }
 
-  const handleSocialLogin = (provider) => {
-    console.log('social login', provider)
-    close()
-  }
-
   const submitSignup = async (e) => {
     e.preventDefault()
     setError('')
@@ -332,30 +327,6 @@ const Signup = () => {
                   <button type="button" onClick={() => setShowForgotPassword(true)} className="text-[#1E88E5] hover:underline">Forgot password?</button>
                 </div>
 
-                <div className="mt-3">
-                  <div className="flex items-center gap-3 my-3">
-                    <hr className="flex-1 border-t border-gray-200" />
-                    <span className="text-sm text-gray-400">or continue with</span>
-                    <hr className="flex-1 border-t border-gray-200" />
-                  </div>
-                  <div className="flex gap-3">
-                    <button type="button" onClick={() => handleSocialLogin('google')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 border rounded-md hover:bg-gray-50">
-                      <svg className="w-5 h-5" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.72 1.2 9.23 3.15l6.9-6.9C36.6 2.48 30.63 0 24 0 14.73 0 6.95 5.24 3.02 12.9l7.99 6.2C12.99 13.12 17.98 9.5 24 9.5z"/>
-                        <path fill="#34A853" d="M46.5 24c0-1.62-.14-3.19-.4-4.7H24v9.02h12.7c-.55 2.98-2.43 5.5-5.18 7.18l7.92 6.15C43.9 39.1 46.5 32.1 46.5 24z"/>
-                        <path fill="#4A90E2" d="M10.99 28.1A14.9 14.9 0 0112 24c0-1.33-.2-2.62-.58-3.84L3.44 13.96A24 24 0 000 24c0 3.94.96 7.65 2.7 10.95l8.29-6.85z"/>
-                        <path fill="#FBBC05" d="M24 48c6.63 0 12.6-2.19 17.27-5.96l-8.4-6.55C29.02 36.4 26.02 37.5 24 37.5c-6.02 0-11.01-3.62-12.99-8.14l-8 6.02C6.95 42.76 14.73 48 24 48z"/>
-                      </svg>
-                      <span className="text-sm">Google</span>
-                    </button>
-                    <button type="button" onClick={() => handleSocialLogin('facebook')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 rounded-md bg-[#1877F2] text-white hover:brightness-95">
-                      <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path fill="#ffffff" d="M22.675 0h-21.35C.597 0 0 .597 0 1.333v21.333C0 23.403.597 24 1.325 24H12.82v-9.294H9.692V11.01h3.128V8.413c0-3.1 1.894-4.788 4.66-4.788 1.325 0 2.463.099 2.793.143v3.24l-1.918.001c-1.504 0-1.796.716-1.796 1.765v2.315h3.587l-.467 3.696h-3.12V24h6.116C23.403 24 24 23.403 24 22.667V1.333C24 .597 23.403 0 22.675 0z"/>
-                      </svg>
-                      <span className="text-sm">Facebook</span>
-                    </button>
-                  </div>
-                </div>
               </form>
             ) : (
               <form onSubmit={submitSignup} className="space-y-4">
@@ -455,30 +426,6 @@ const Signup = () => {
                 <button type="submit" disabled={loading} className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors disabled:opacity-60">{loading ? 'Creating account...' : 'Create account'}</button>
                 <div className="text-center text-sm text-gray-600">Already have an account? <button type="button" onClick={() => setSignupMode('login')} className="text-[#193C06] font-semibold">Sign in</button></div>
 
-                <div className="mt-3">
-                  <div className="flex items-center gap-3 my-3">
-                    <hr className="flex-1 border-t border-gray-200" />
-                    <span className="text-sm text-gray-400">or continue with</span>
-                    <hr className="flex-1 border-t border-gray-200" />
-                  </div>
-                  <div className="flex gap-3">
-                    <button type="button" onClick={() => handleSocialLogin('google')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 border rounded-md hover:bg-gray-50">
-                      <svg className="w-5 h-5" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.72 1.2 9.23 3.15l6.9-6.9C36.6 2.48 30.63 0 24 0 14.73 0 6.95 5.24 3.02 12.9l7.99 6.2C12.99 13.12 17.98 9.5 24 9.5z"/>
-                        <path fill="#34A853" d="M46.5 24c0-1.62-.14-3.19-.4-4.7H24v9.02h12.7c-.55 2.98-2.43 5.5-5.18 7.18l7.92 6.15C43.9 39.1 46.5 32.1 46.5 24z"/>
-                        <path fill="#4A90E2" d="M10.99 28.1A14.9 14.9 0 0112 24c0-1.33-.2-2.62-.58-3.84L3.44 13.96A24 24 0 000 24c0 3.94.96 7.65 2.7 10.95l8.29-6.85z"/>
-                        <path fill="#FBBC05" d="M24 48c6.63 0 12.6-2.19 17.27-5.96l-8.4-6.55C29.02 36.4 26.02 37.5 24 37.5c-6.02 0-11.01-3.62-12.99-8.14l-8 6.02C6.95 42.76 14.73 48 24 48z"/>
-                      </svg>
-                      <span className="text-sm">Google</span>
-                    </button>
-                    <button type="button" onClick={() => handleSocialLogin('facebook')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 rounded-md bg-[#1877F2] text-white hover:brightness-95">
-                      <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path fill="#ffffff" d="M22.675 0h-21.35C.597 0 0 .597 0 1.333v21.333C0 23.403.597 24 1.325 24H12.82v-9.294H9.692V11.01h3.128V8.413c0-3.1 1.894-4.788 4.66-4.788 1.325 0 2.463.099 2.793.143v3.24l-1.918.001c-1.504 0-1.796.716-1.796 1.765v2.315h3.587l-.467 3.696h-3.12V24h6.116C23.403 24 24 23.403 24 22.667V1.333C24 .597 23.403 0 22.675 0z"/>
-                      </svg>
-                      <span className="text-sm">Facebook</span>
-                    </button>
-                  </div>
-                </div>
               </form>
             )}
           </div>

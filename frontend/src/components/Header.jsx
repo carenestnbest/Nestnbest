@@ -878,7 +878,7 @@ const Header = () => {
   const postedByTriggerRef = useRef(null)
   const postedByTimeoutRef = useRef(null)
 
-  const ADVANCED_CATEGORIES = ['Flat Configuration', 'Parking', 'Furnishing', 'Facing', 'Super Area', 'Built Up Area', 'Construction Status', 'Age of Property', 'Maintenance Charges', 'Posted By', 'Posted Since', 'Neighbourhood']
+  const ADVANCED_CATEGORIES = ['Flat Configuration', 'Parking', 'Furnishing', 'Facing', 'Super Area', 'Built Up Area', 'Construction Status', 'Posted By', 'Posted Since', 'Neighbourhood']
 
   // Bottom filter dropdowns state
   const [openFilterDropdown, setOpenFilterDropdown] = useState(null)

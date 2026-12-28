@@ -85,6 +85,7 @@ const LINK_COLUMNS = [
   },
 ]
 
+// Put the company's real page addresses here (https://...). An icon is shown only once it has one.
 const SOCIAL_LINKS = [
   { icon: FacebookIcon, href: '#', name: 'Facebook' },
   { icon: TwitterIcon, href: '#', name: 'Twitter' },
@@ -189,10 +190,12 @@ const Footer = () => {
             </div>
 
             <div className="flex gap-2 pt-1">
-              {SOCIAL_LINKS.map((social) => (
+              {SOCIAL_LINKS.filter((social) => social.href.startsWith('http')).map((social) => (
                 <a
                   key={social.name}
                   href={social.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:text-white transition-all duration-200"
                   onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = NAVY)}
                   onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '')}
@@ -256,14 +259,13 @@ const Footer = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
           <div className="flex flex-col md:flex-row items-center justify-between gap-3">
             <p className="text-slate-500 text-sm text-center md:text-left">
-              © {new Date().getFullYear()} Nest N Best  Pvt. Ltd. All rights reserved. &nbsp;|&nbsp; RERA Reg. No. HRERA-GGM-2024-XXXX
+              © {new Date().getFullYear()} Nest N Best Pvt. Ltd. All rights reserved.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
               {[
                 { label: 'Privacy Policy', to: '/privacy' },
                 { label: 'Terms of Service', to: '/terms' },
                 { label: 'Cookie Policy', to: '/cookies' },
-                { label: 'Sitemap', to: '#' },
               ].map(({ label, to }) => (
                 <Link
                   key={label}

@@ -316,14 +316,14 @@ const Contact = () => {
                 <span className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-white/20 backdrop-blur-sm">
                   <MessageSquare size={22} className="text-white" />
                 </span>
-                <h3 className="text-white font-bold text-lg mb-2">Prefer to chat?</h3>
+                <h3 className="text-white font-bold text-lg mb-2">Prefer to talk?</h3>
                 <p className="text-white/90 text-sm leading-relaxed mb-5">
-                  Our support team is online during business hours and typically replies in under 5 minutes.
+                  Call our support team during business hours and we will help you right away.
                 </p>
-                <button className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg" style={{ color: BLUE }}>
-                  Start Live Chat
+                <a href="tel:+919999122522" className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg" style={{ color: BLUE }}>
+                  Call +91 9999-122-522
                   <ArrowRight size={15} />
-                </button>
+                </a>
               </div>
             </div>
           </div>

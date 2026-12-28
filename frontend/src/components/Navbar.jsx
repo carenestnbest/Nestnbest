@@ -150,8 +150,8 @@ const MEGA_MENUS = {
 const MarqueeMessage = () => (
   <p className="text-white text-sm font-medium px-8 whitespace-nowrap flex items-center gap-2 flex-shrink-0">
     <span>🏠</span>
-    Special Offer: Get 20% off on premium property listings this month!
-    <span className="text-yellow-300 cursor-pointer hover:underline font-semibold">Learn More</span>
+    Now in Noida and Greater Noida: list your property on Nestnbest for free.
+    <Link to="/post-property" className="text-yellow-300 hover:underline font-semibold">Post now</Link>
     <span className="mx-4 opacity-50">|</span>
   </p>
 )
@@ -577,12 +577,13 @@ const Navbar = ({ showNavbar = true }) => {
                 </span>
               </Link>
 
-              <button
+              <Link
+                to="/contact"
                 className="w-9 h-9 flex items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors duration-200"
-                aria-label="Support"
+                aria-label="Contact support"
               >
                 <Headphones size={16} />
-              </button>
+              </Link>
 
               <div className="relative" ref={userTriggerRef}>
                 <button
@@ -805,12 +806,13 @@ const Navbar = ({ showNavbar = true }) => {
                 )
               })}
               <div className="pt-3 mt-2 border-t border-gray-200 space-y-2">
-                <button
+                <Link
+                  to="/contact"
                   className="w-9 h-9 flex items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors duration-200"
-                  aria-label="Support"
+                  aria-label="Contact support"
                 >
                   <Headphones size={16} />
-                </button>
+                </Link>
                 {user ? (
                   <>
                     {['admin', 'moderator'].includes(user.role) && (
