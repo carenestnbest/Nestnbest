@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, lazy, Suspense } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
 import Navbar from './components/Navbar'
@@ -8,26 +8,36 @@ import Signup from './components/Signup'
 import AppContextProvider from './context/AppContext'
 import { AuthProvider } from './context/AuthContext'
 import { ShortlistProvider } from './context/ShortlistContext'
-import Account from './pages/Account'
-import About from './pages/About'
-import Contact from './pages/Contact'
-import Career from './pages/Career'
-import Blog from './pages/Blog'
 import Filter from './pages/Filter'
-import Auth from './pages/Auth'
-import Insight from './pages/Insight'
-import Dashboard from './pages/Dashboard'
-import PostProperty from './pages/PostProperty'
-import BlogDetail from './pages/BlogDetail'
-import Legal from './pages/Legal'
-import NotFound from './pages/NotFound'
-import ResetPassword from './pages/ResetPassword'
 import ProtectedRoute, { LISTER_ROLES, STAFF_ROLES } from './components/ProtectedRoute'
-import Admin from './pages/Admin'
 import PropertyPage from './pages/PropertyPage'
+import { useRouteSeo } from './lib/seo'
+
+// Pages most visitors never open are downloaded only when needed, so the first page loads faster
+const Account = lazy(() => import('./pages/Account'))
+const About = lazy(() => import('./pages/About'))
+const Contact = lazy(() => import('./pages/Contact'))
+const Career = lazy(() => import('./pages/Career'))
+const Blog = lazy(() => import('./pages/Blog'))
+const Auth = lazy(() => import('./pages/Auth'))
+const Insight = lazy(() => import('./pages/Insight'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const PostProperty = lazy(() => import('./pages/PostProperty'))
+const BlogDetail = lazy(() => import('./pages/BlogDetail'))
+const Legal = lazy(() => import('./pages/Legal'))
+const NotFound = lazy(() => import('./pages/NotFound'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const Admin = lazy(() => import('./pages/Admin'))
+
+const PageLoading = () => (
+  <div className="w-full min-h-screen bg-slate-50 flex items-center justify-center">
+    <div className="w-10 h-10 rounded-full border-4 border-slate-200 border-t-[#1E88E5] animate-spin" />
+  </div>
+)
 
 const App = () => {
   const location = useLocation()
+  useRouteSeo(location.pathname)
   const [showNavbar, setShowNavbar] = useState(false)
   const isHomePage = location.pathname === '/'
 
@@ -67,6 +77,7 @@ const App = () => {
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}
           <main>
+            <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/about" element={<About />} />
@@ -93,6 +104,7 @@ const App = () => {
               <Route path="/cookies" element={<Legal type="cookies" />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
+            </Suspense>
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}

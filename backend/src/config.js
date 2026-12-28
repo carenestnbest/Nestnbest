@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { fileURLToPath } from 'node:url'
 
 const env = process.env
 const isProduction = env.NODE_ENV === 'production'
@@ -44,6 +45,8 @@ const config = {
   contactEmail: env.CONTACT_EMAIL || '',
   // Days a listing stays live before it expires and the owner must renew it
   listingDays: Number(env.LISTING_DAYS || 60),
+  // Folder of the built website (frontend: npm run build). When it exists, this server also serves the website.
+  frontendDist: env.FRONTEND_DIST || fileURLToPath(new URL('../../frontend/dist', import.meta.url)),
 
   // How many new listings one account may contact in 24 hours
   contactsPerDay: Number(env.CONTACTS_PER_DAY || 15),

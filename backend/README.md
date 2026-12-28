@@ -219,3 +219,24 @@ A live listing expires `LISTING_DAYS` (default 60) days after it was published. 
 every hour, sets the status to `expired` and emails the owner. The owner renews it from the dashboard
 (`POST /api/properties/:id/status` with `{ action: 'renew' }`), which makes it live again at once for another period.
 
+## Search engines, link previews and running as one server (feature 7)
+
+| Address | What it does |
+| --- | --- |
+| `GET /robots.txt` | Keeps `/api`, `/admin`, `/dashboard`, `/account`, `/post-property` and `/auth` out of search engines |
+| `GET /sitemap.xml` | The fixed pages and every live listing |
+
+When `frontend/dist` exists (built with `npm run build` in the `frontend` folder), this server also serves the
+website. Each page is sent with its own title, description, canonical address and preview picture; listing pages
+also carry structured data (`RealEstateListing`), and a listing that is not live answers 404. So in production only
+this one server is needed:
+
+```
+cd frontend && npm run build
+cd ../backend && npm start        # website and API on http://localhost:5000
+```
+
+Set `APP_URL` to the public address (for example `https://www.nestnbest.com`): the sitemap, canonical addresses and
+preview pictures use it. Restart the server after every new build. During development nothing changes: run
+`npm run dev` in both folders and open http://localhost:5173.
+

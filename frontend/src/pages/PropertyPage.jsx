@@ -31,7 +31,8 @@ import {
   Flame,
   EyeOff,
 } from 'lucide-react'
-import api from '../lib/api'
+import api, { fileUrl } from '../lib/api'
+import { setSeo } from '../lib/seo'
 import { TYPES, areaText, formatMoney, idFromLink, propertyLink } from '../lib/search'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
@@ -181,9 +182,18 @@ const PropertyPage = () => {
 
   useEffect(() => {
     if (!property) return undefined
-    const before = document.title
-    document.title = `${property.title} | Nestnbest`
-    return () => { document.title = before }
+    const p = property
+    const kind = [p.bedrooms && `${p.bedrooms} BHK`, p.subType].filter(Boolean).join(' ')
+    const purpose = p.listingFor === 'rent' ? 'for rent' : 'for sale'
+    const cover = p.images?.[0]?.url
+    setSeo({
+      title: `${p.title} - ${p.priceDisplay}`,
+      description: `${kind || 'Property'} ${purpose} in ${p.location}${areaText(p) ? `, ${areaText(p)}` : ''}. Price ${p.priceDisplay}. See photos and details and contact the lister directly on Nestnbest.`,
+      image: cover ? new URL(fileUrl(cover), window.location.origin).href : undefined,
+      noindex: p.status !== 'live',
+      listingId: p.id,
+    })
+    return undefined
   }, [property])
 
   if (error) {

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Phone,
 } from 'lucide-react'
 import { getPostBySlug, getRelatedPosts } from '../data/blog'
+import { setSeo } from '../lib/seo'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -59,6 +60,11 @@ const RelatedCard = ({ post }) => (
 const BlogDetail = () => {
   const { slug } = useParams()
   const post = getPostBySlug(slug)
+
+  useEffect(() => {
+    if (post) setSeo({ title: post.title, description: post.excerpt || post.description })
+    else setSeo({ title: 'Article Not Found', noindex: true })
+  }, [post])
 
   if (!post) {
     return (
