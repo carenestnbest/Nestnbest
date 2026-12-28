@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useContext } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
+import { menuLink } from '../lib/search'
+import { useLocations } from '../lib/locations'
 import { AppContext } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import assets from '../assets/assets'
@@ -19,6 +21,9 @@ import {
   Search,
   LocateFixed,
   Mic,
+  Heart,
+  MessageSquare,
+  Settings,
 } from 'lucide-react'
 
 const GREEN = '#193C06'
@@ -57,26 +62,13 @@ const CONTACT_INFO = {
   email: 'services@nestnbest.com',
 }
 
-const POPULAR_CITIES = [
-  { name: 'Delhi', state: 'Delhi NCR' },
-  { name: 'Central Delhi', state: 'Delhi' },
-  { name: 'East Delhi', state: 'Delhi' },
-  { name: 'North Delhi', state: 'Delhi' },
-  { name: 'South Delhi', state: 'Delhi' },
-  { name: 'West Delhi', state: 'Delhi' },
-  { name: 'Greater Noida', state: 'Delhi NCR' },
-  { name: 'Noida', state: 'Delhi NCR' },
-  { name: 'Faridabad', state: 'Delhi NCR' },
-  { name: 'Gurgaon', state: 'Delhi NCR' },
-]
-
 const MEGA_MENUS = {
   'For Buyers': {
     categories: [
       {
         label: 'Buy a Home',
-        col2: { heading: 'Properties in Delhi', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Penthouses', 'Farmhouses'] },
-        col3: { heading: 'Popular Searches', items: ['Property in Delhi', 'Verified Property in Delhi', 'New Projects'] },
+        col2: { heading: 'Properties in Noida', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Penthouses', 'Farmhouses'] },
+        col3: { heading: 'Popular Searches', items: ['Property in Noida', 'Property in Greater Noida', 'New Projects'] },
       },
       {
         label: 'Land/Plot',
@@ -90,8 +82,8 @@ const MEGA_MENUS = {
       },
       {
         label: 'Popular Areas',
-        col2: { heading: 'Properties in Delhi', items: ['Property in Karol Bagh', 'Property in New Rajendra Nagar', 'Property in Malcha Marg', 'Property in Connaught Place', 'Property in DaryaGanj', 'Property in Old Rajinder Nagar', 'Property in Paharganj'] },
-        col3: { heading: 'Popular Searches', items: ['Property in Delhi', 'Verified Property in Delhi', 'New Projects'] },
+        col2: { heading: 'Properties in Noida', items: ['Property in Sector 62', 'Property in Sector 150', 'Property in Noida Extension', 'Property in Pari Chowk', 'Property in Knowledge Park', 'Property in Old Rajinder Nagar', 'Property in Paharganj'] },
+        col3: { heading: 'Popular Searches', items: ['Property in Noida', 'Property in Greater Noida', 'New Projects'] },
       },
       { label: 'Insights', badge: 'NEW', col2: null, col3: null },
     ],
@@ -100,7 +92,7 @@ const MEGA_MENUS = {
     categories: [
       {
         label: 'Rent a Home',
-        col2: { heading: 'Rentals in Delhi', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Studio Apartments', 'Penthouses', 'Farmhouses'] },
+        col2: { heading: 'Rentals in Noida', items: ['Flats / Apartments', 'Independent Houses', 'Villas', 'Builder Floors', 'Studio Apartments', 'Penthouses', 'Farmhouses'] },
         col3: { heading: 'Popular Searches', items: ['1 BHK for Rent', '2 BHK for Rent', 'Pet-Friendly Rentals'] },
       },
       {
@@ -158,8 +150,8 @@ const MEGA_MENUS = {
 const MarqueeMessage = () => (
   <p className="text-white text-sm font-medium px-8 whitespace-nowrap flex items-center gap-2 flex-shrink-0">
     <span>🏠</span>
-    Special Offer: Get 20% off on premium property listings this month!
-    <span className="text-yellow-300 cursor-pointer hover:underline font-semibold">Learn More</span>
+    Now in Noida and Greater Noida: list your property on Nestnbest for free.
+    <Link to="/post-property" className="text-yellow-300 hover:underline font-semibold">Post now</Link>
     <span className="mx-4 opacity-50">|</span>
   </p>
 )
@@ -200,34 +192,6 @@ const AdCard = ({ menuLabel, spanFull }) => {
 const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
   if (!heading || !items?.length) return null
 
-  const getFilterParams = (item) => {
-    const params = new URLSearchParams()
-    
-    // Set property type based on menu label
-    if (menuLabel === 'For Buyers') {
-      params.set('type', 'buy')
-    } else if (menuLabel === 'For Tenants') {
-      params.set('type', 'rent')
-    } else if (menuLabel === 'For Dealers / Builders') {
-      params.set('type', 'commercial')
-    }
-
-    // Set category based on category label
-    if (categoryLabel === 'Buy a Home' || categoryLabel === 'Rent a Home') {
-      params.set('category', item)
-    } else if (categoryLabel === 'Land/Plot') {
-      params.set('type', 'land')
-      params.set('category', item)
-    } else if (categoryLabel === 'Commercial' || categoryLabel === 'Commercial Rent') {
-      params.set('type', 'commercial')
-      params.set('category', item)
-    } else if (categoryLabel === 'PG / Co-living') {
-      params.set('category', item)
-    }
-
-    return params.toString()
-  }
-
   return (
     <div>
       <h5 className="text-xs font-bold tracking-wider uppercase text-slate-400 mb-4">{heading}</h5>
@@ -235,7 +199,7 @@ const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
         {items.map((item) => (
           <li key={item}>
             <Link
-              to={`/filter?${getFilterParams(item)}`}
+              to={menuLink(menuLabel, categoryLabel, item)}
               className="text-sm font-semibold text-slate-700 hover:text-[#1E88E5] transition-colors duration-200 text-left"
             >
               {item}
@@ -248,11 +212,12 @@ const MenuColumn = ({ heading, items, menuLabel, categoryLabel }) => {
 }
 
 const Navbar = ({ showNavbar = true }) => {
+  const { popularCities: POPULAR_CITIES } = useLocations()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [scrollPct, setScrollPct] = useState(0)
   const [mounted, setMounted] = useState(false)
-  const location = useLocation ? useLocation() : { pathname: '' }
+  const location = useLocation()
   const navigate = useNavigate()
   const { openSignup } = useContext(AppContext)
   const { user, logout } = useAuth()
@@ -612,12 +577,13 @@ const Navbar = ({ showNavbar = true }) => {
                 </span>
               </Link>
 
-              <button
+              <Link
+                to="/contact"
                 className="w-9 h-9 flex items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors duration-200"
-                aria-label="Support"
+                aria-label="Contact support"
               >
                 <Headphones size={16} />
-              </button>
+              </Link>
 
               <div className="relative" ref={userTriggerRef}>
                 <button
@@ -657,13 +623,35 @@ const Navbar = ({ showNavbar = true }) => {
                               </div>
                             </div>
                           </div>
-                          <Link to="/dashboard" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
-                            <User size={16} className="text-slate-400" />
-                            Dashboard
+                          {['admin', 'moderator'].includes(user.role) && (
+                            <Link to="/admin" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                              <User size={16} className="text-slate-400" />
+                              Admin Panel
+                            </Link>
+                          )}
+                          {['owner', 'builder', 'consultant', 'admin'].includes(user.role) && (
+                            <>
+                              <Link to="/dashboard" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                                <User size={16} className="text-slate-400" />
+                                Dashboard
+                              </Link>
+                              <Link to="/post-property" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                                <Sparkles size={16} className="text-slate-400" />
+                                Post Property
+                              </Link>
+                            </>
+                          )}
+                          <Link to="/account" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <Heart size={16} className="text-slate-400" />
+                            My Shortlist
                           </Link>
-                          <Link to="/post-property" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
-                            <Sparkles size={16} className="text-slate-400" />
-                            Post Property
+                          <Link to="/account?tab=enquiries" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <MessageSquare size={16} className="text-slate-400" />
+                            My Enquiries
+                          </Link>
+                          <Link to="/account?tab=profile" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <Settings size={16} className="text-slate-400" />
+                            My Profile
                           </Link>
                           <div className="my-2 border-t border-slate-100" />
                           <button onClick={() => { setIsUserDropdownOpen(false); logout() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors duration-200">
@@ -677,7 +665,7 @@ const Navbar = ({ showNavbar = true }) => {
                             <User size={16} className="text-slate-400" />
                             Sign In as User
                           </button>
-                          <button onClick={() => { setIsUserDropdownOpen(false); openSignup() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                          <button onClick={() => { setIsUserDropdownOpen(false); openSignup('signup') }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
                             <User size={16} className="text-slate-400" />
                             Register as User
                           </button>
@@ -818,17 +806,30 @@ const Navbar = ({ showNavbar = true }) => {
                 )
               })}
               <div className="pt-3 mt-2 border-t border-gray-200 space-y-2">
-                <button
+                <Link
+                  to="/contact"
                   className="w-9 h-9 flex items-center justify-center rounded-full border border-gray-300 text-gray-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors duration-200"
-                  aria-label="Support"
+                  aria-label="Contact support"
                 >
                   <Headphones size={16} />
-                </button>
+                </Link>
                 {user ? (
                   <>
-                    <Link to="/dashboard" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
-                      <User size={18} />
-                      <span>Dashboard</span>
+                    {['admin', 'moderator'].includes(user.role) && (
+                      <Link to="/admin" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
+                        <User size={18} />
+                        <span>Admin Panel</span>
+                      </Link>
+                    )}
+                    {['owner', 'builder', 'consultant', 'admin'].includes(user.role) && (
+                      <Link to="/dashboard" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
+                        <User size={18} />
+                        <span>Dashboard</span>
+                      </Link>
+                    )}
+                    <Link to="/account" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-gray-50 transition-all duration-200">
+                      <Heart size={18} />
+                      <span>My Account</span>
                     </Link>
                     <button onClick={() => { setIsMenuOpen(false); logout() }} className="flex items-center space-x-2 text-red-600 hover:text-red-700 font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
                       <X size={18} />

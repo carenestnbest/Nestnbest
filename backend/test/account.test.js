@@ -1,0 +1,214 @@
+// Integration tests for the buyer account: shortlist, enquiries sent, recently viewed, profile. Uses TEST_DATABASE_URL.
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+
+process.env.NODE_ENV = 'test'
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/nestnbest_test'
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123'
+process.env.CONTACTS_PER_DAY = '3'
+
+const { default: app } = await import('../src/app.js')
+const { default: pool } = await import('../src/db/pool.js')
+const { migrate } = await import('../src/db/migrate.js')
+const { testOutbox } = await import('../src/services/notifier.js')
+
+let server
+let base
+let counter = 0
+
+const client = () => {
+  let cookie = ''
+  return async (method, path, body) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const setCookie = res.headers.get('set-cookie')
+    if (setCookie) cookie = setCookie.split(';')[0]
+    return { status: res.status, body: await res.json() }
+  }
+}
+const signUp = async (role, firstName = 'Test') => {
+  counter += 1
+  const api = client()
+  const res = await api('POST', '/auth/register', {
+    firstName, lastName: 'Kumar', email: `${role}${counter}@example.com`, countryCode: '+91',
+    phone: `96${String(10000000 + counter)}`, password: 'correct-horse-9', role,
+  })
+  assert.equal(res.status, 201)
+  return { api, user: res.body.user }
+}
+const post = async (owner, changes = {}) => {
+  const res = await owner.api('POST', '/properties', {
+    listingFor: 'sale', category: 'residential', subType: 'Villas', pincode: '201301', city: 'Noida',
+    title: 'Park view villa', price: '2', priceUnit: 'Crore', superArea: '3000', ...changes,
+  })
+  assert.equal(res.status, 201, JSON.stringify(res.body))
+  await pool.query(`UPDATE properties SET status = 'live' WHERE id = $1`, [res.body.property.id])
+  return res.body.property.id
+}
+const leads = async () => (await pool.query('SELECT * FROM leads ORDER BY created_at')).rows
+
+before(async () => {
+  await migrate({ log: () => {} })
+  server = app.listen(0)
+  base = `http://localhost:${server.address().port}/api`
+})
+after(async () => {
+  server.close()
+  await pool.end()
+})
+beforeEach(async () => {
+  await pool.query('TRUNCATE users, properties, property_images, admin_actions, leads, property_reports, contact_messages, newsletter_subscribers, shortlists, recent_views CASCADE')
+  testOutbox.length = 0
+})
+
+test('the account needs a signed-in user', async () => {
+  const visitor = client()
+  for (const path of ['/me/shortlist', '/me/shortlist/ids', '/me/enquiries', '/me/recent']) {
+    assert.equal((await visitor('GET', path)).status, 401, path)
+  }
+})
+
+test('a buyer saves and removes listings', async () => {
+  const owner = await signUp('owner')
+  const first = await post(owner, { title: 'Lake villa' })
+  const second = await post(owner, { title: 'Park villa' })
+  const buyer = await signUp('buyer')
+  const other = await signUp('buyer')
+
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${first}`)).status, 200)
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${first}`)).status, 200) // saving twice is fine
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${second}`)).status, 200)
+  assert.deepEqual((await buyer.api('GET', '/me/shortlist/ids')).body.ids.sort(), [first, second].sort())
+  assert.deepEqual((await other.api('GET', '/me/shortlist/ids')).body.ids, []) // each person has their own list
+
+  let list = (await buyer.api('GET', '/me/shortlist')).body.properties
+  assert.deepEqual(list.map((p) => p.title), ['Park villa', 'Lake villa']) // newest first
+  assert.equal(list[0].available, true)
+  assert.equal(JSON.stringify(list).includes('contactPhone'), false)
+
+  // A listing that is no longer live stays in the list, marked unavailable
+  await pool.query(`UPDATE properties SET status = 'sold' WHERE id = $1`, [second])
+  list = (await buyer.api('GET', '/me/shortlist')).body.properties
+  assert.equal(list.find((p) => p.id === second).available, false)
+
+  assert.equal((await buyer.api('DELETE', `/me/shortlist/${second}`)).status, 200)
+  assert.deepEqual((await buyer.api('GET', '/me/shortlist/ids')).body.ids, [first])
+
+  // A deleted listing leaves the list by itself
+  await owner.api('DELETE', `/properties/${first}`)
+  assert.deepEqual((await buyer.api('GET', '/me/shortlist')).body.properties, [])
+})
+
+test('only live listings can be saved', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  await pool.query(`UPDATE properties SET status = 'in_review' WHERE id = $1`, [id])
+  const buyer = await signUp('buyer')
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${id}`)).status, 404)
+  assert.equal((await buyer.api('PUT', '/me/shortlist/not-an-id')).status, 404)
+  assert.equal((await buyer.api('PUT', '/me/shortlist/00000000-0000-4000-8000-000000000000')).status, 404)
+})
+
+test('a buyer sees the enquiries they sent, without the owner\'s notes', async () => {
+  const owner = await signUp('owner')
+  const first = await post(owner, { title: 'Lake villa' })
+  const second = await post(owner, { title: 'Park villa' })
+  const buyer = await signUp('buyer', 'Meena')
+  await buyer.api('POST', `/properties/${first}/enquiries`, { message: 'Is it still available?' })
+  await buyer.api('POST', `/properties/${second}/contact`, { via: 'phone' })
+  const lead = (await owner.api('GET', '/leads')).body.leads.find((l) => l.message)
+  await owner.api('PATCH', `/leads/${lead.id}`, { status: 'lost', notes: 'Budget too low' })
+
+  let res = await buyer.api('GET', '/me/enquiries')
+  assert.equal(res.status, 200)
+  assert.equal(res.body.enquiries.length, 2)
+  const sent = res.body.enquiries.find((e) => e.propertyTitle === 'Lake villa')
+  assert.equal(sent.message, 'Is it still available?')
+  assert.ok(sent.enquiredAt)
+  assert.equal(sent.property.id, first)
+  assert.ok(res.body.enquiries.find((e) => e.propertyTitle === 'Park villa').phoneViewedAt)
+  assert.equal(JSON.stringify(res.body).includes('Budget too low'), false)
+  assert.equal(JSON.stringify(res.body).includes('"status"'), false)
+
+  // Another buyer sees none of it
+  assert.deepEqual((await (await signUp('buyer')).api('GET', '/me/enquiries')).body.enquiries, [])
+
+  // After the listing is deleted the enquiry remains, by title only
+  await owner.api('DELETE', `/properties/${first}`)
+  res = await buyer.api('GET', '/me/enquiries')
+  const gone = res.body.enquiries.find((e) => e.propertyTitle === 'Lake villa')
+  assert.equal(gone.available, false)
+  assert.equal(gone.property, null)
+})
+
+test('opened listings appear under recently viewed', async () => {
+  const owner = await signUp('owner')
+  const first = await post(owner, { title: 'Lake villa' })
+  const second = await post(owner, { title: 'Park villa' })
+  const buyer = await signUp('buyer')
+  await buyer.api('GET', `/properties/${first}`)
+  await buyer.api('GET', `/properties/${second}`)
+  await buyer.api('GET', `/properties/${first}`) // opened again: moves to the front, not listed twice
+  let recent = (await buyer.api('GET', '/me/recent')).body.properties
+  assert.deepEqual(recent.map((p) => p.title), ['Lake villa', 'Park villa'])
+
+  // The owner opening their own listing is not history
+  await owner.api('GET', `/properties/${first}`)
+  assert.deepEqual((await owner.api('GET', '/me/recent')).body.properties, [])
+
+  // Listings that stop being live drop out
+  await pool.query(`UPDATE properties SET status = 'sold' WHERE id = $1`, [first])
+  recent = (await buyer.api('GET', '/me/recent')).body.properties
+  assert.deepEqual(recent.map((p) => p.title), ['Park villa'])
+
+  assert.equal((await buyer.api('DELETE', '/me/recent')).status, 200)
+  assert.deepEqual((await buyer.api('GET', '/me/recent')).body.properties, [])
+})
+
+test('a person changes their name but not their role or email', async () => {
+  const buyer = await signUp('buyer')
+  const res = await buyer.api('PATCH', '/me/profile', { firstName: ' Asha ', lastName: 'Rao', role: 'admin', email: 'x@example.com' })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.user.name, 'Asha Rao')
+  assert.equal(res.body.user.role, 'buyer')
+  assert.equal(res.body.user.email, buyer.user.email)
+  assert.equal((await buyer.api('GET', '/auth/me')).body.user.firstName, 'Asha')
+  assert.equal((await buyer.api('PATCH', '/me/profile', { firstName: '', lastName: 'Rao' })).status, 400)
+})
+
+test('changing the password needs the current one', async () => {
+  const buyer = await signUp('buyer')
+  assert.equal((await buyer.api('POST', '/me/password', { currentPassword: 'wrong-guess', newPassword: 'brand-new-pass-7' })).status, 400)
+  assert.equal((await buyer.api('POST', '/me/password', { currentPassword: 'correct-horse-9', newPassword: 'short' })).status, 400)
+  assert.equal((await buyer.api('POST', '/me/password', { currentPassword: 'correct-horse-9', newPassword: 'brand-new-pass-7' })).status, 200)
+  const fresh = client()
+  assert.equal((await fresh('POST', '/auth/login', { email: buyer.user.email, password: 'correct-horse-9' })).status, 401)
+  assert.equal((await fresh('POST', '/auth/login', { email: buyer.user.email, password: 'brand-new-pass-7' })).status, 200)
+})
+
+test('deleting an account removes the person and what they created', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  const buyer = await signUp('buyer')
+  await buyer.api('PUT', `/me/shortlist/${id}`)
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+
+  assert.equal((await buyer.api('POST', '/me/delete', { password: 'wrong-guess' })).status, 400)
+  assert.equal((await buyer.api('POST', '/me/delete', { password: 'correct-horse-9' })).status, 200)
+  assert.equal((await buyer.api('GET', '/auth/me')).status, 401)
+  assert.equal((await client()('POST', '/auth/login', { email: buyer.user.email, password: 'correct-horse-9' })).status, 401)
+  assert.equal((await owner.api('GET', '/leads')).body.leads.length, 0)
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM shortlists')).rows[0].n, 0)
+
+  // An owner's listings go with the account
+  assert.equal((await owner.api('POST', '/me/delete', { password: 'correct-horse-9' })).status, 200)
+  assert.equal((await client()('GET', `/properties/${id}`)).status, 404)
+
+  // Team accounts are not deleted this way
+  const staff = await signUp('buyer')
+  await pool.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [staff.user.id])
+  assert.equal((await staff.api('POST', '/me/delete', { password: 'correct-horse-9' })).status, 403)
+})

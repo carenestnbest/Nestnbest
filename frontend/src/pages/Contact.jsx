@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import api from '../lib/api'
 import {
   ArrowRight,
   Phone,
@@ -92,15 +94,38 @@ const FaqItem = ({ q, a, isOpen, onToggle }) => (
 )
 
 const Contact = () => {
-  const [form, setForm] = useState({ name: '', email: '', phone: '', reason: REASONS[0], message: '' })
+  // "Apply Now" on the careers page opens this form for one job: /contact?job=<title>
+  const job = useSearchParams()[0].get('job')?.slice(0, 100) || ''
+  const empty = { name: '', email: '', phone: '', reason: job ? `Job application: ${job}` : REASONS[0], message: '' }
+  const reasons = job ? [`Job application: ${job}`, ...REASONS] : REASONS
+  const [form, setForm] = useState(empty)
   const [submitted, setSubmitted] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
   const [openFaq, setOpenFaq] = useState(0)
 
   const handleChange = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }))
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    setSubmitted(true)
+    setError('')
+    setSending(true)
+    try {
+      const isJob = form.reason.startsWith('Job application: ')
+      await api.post('/contact', {
+        kind: isJob ? 'job' : 'contact',
+        subject: isJob ? form.reason.replace('Job application: ', '') : form.reason,
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        message: form.message,
+      })
+      setSubmitted(true)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -170,7 +195,7 @@ const Contact = () => {
                 <p className="text-slate-500 text-sm max-w-sm">Thanks for reaching out — our team will get back to you within 24 hours.</p>
                 <button
                   type="button"
-                  onClick={() => { setSubmitted(false); setForm({ name: '', email: '', phone: '', reason: REASONS[0], message: '' }) }}
+                  onClick={() => { setSubmitted(false); setForm(empty) }}
                   className="mt-6 text-sm font-semibold hover:underline"
                   style={{ color: BLUE }}
                 >
@@ -223,7 +248,7 @@ const Contact = () => {
                       onChange={handleChange('reason')}
                       className="w-full appearance-none px-4 py-3 rounded-lg bg-slate-50 border border-slate-200 text-sm text-slate-700 focus:outline-none focus:border-[#1E88E5] transition-colors duration-200"
                     >
-                      {REASONS.map((r) => (
+                      {reasons.map((r) => (
                         <option key={r} value={r}>{r}</option>
                       ))}
                     </select>
@@ -243,8 +268,10 @@ const Contact = () => {
                   />
                 </div>
 
+                {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}
                 <button
                   type="submit"
+                  disabled={sending}
                   className="w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-3.5 rounded-lg text-white text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
                   style={{ backgroundColor: BLUE }}
                 >
@@ -289,14 +316,14 @@ const Contact = () => {
                 <span className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-white/20 backdrop-blur-sm">
                   <MessageSquare size={22} className="text-white" />
                 </span>
-                <h3 className="text-white font-bold text-lg mb-2">Prefer to chat?</h3>
+                <h3 className="text-white font-bold text-lg mb-2">Prefer to talk?</h3>
                 <p className="text-white/90 text-sm leading-relaxed mb-5">
-                  Our support team is online during business hours and typically replies in under 5 minutes.
+                  Call our support team during business hours and we will help you right away.
                 </p>
-                <button className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg" style={{ color: BLUE }}>
-                  Start Live Chat
+                <a href="tel:+919999122522" className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-white text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg" style={{ color: BLUE }}>
+                  Call +91 9999-122-522
                   <ArrowRight size={15} />
-                </button>
+                </a>
               </div>
             </div>
           </div>

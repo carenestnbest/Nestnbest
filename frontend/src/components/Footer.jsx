@@ -1,6 +1,8 @@
-import React from 'react'
+import React, { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Mail, Phone, MapPin, ArrowRight, ArrowUpRight, Building2, Users, ShieldCheck, Award, Send } from 'lucide-react'
 import assets from '../assets/assets'
+import api from '../lib/api'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -48,21 +50,42 @@ const STATS = [
   { icon: ShieldCheck, value: 'RERA', label: 'Registered Agency' },
 ]
 
+// Services without their own page yet open the contact page
 const LINK_COLUMNS = [
   {
     heading: 'Company',
-    links: ['About Us', 'Careers', 'Blog & Insights', 'Press & Media', 'Contact Us'],
+    links: [
+      ['About Us', '/about'],
+      ['Careers', '/career'],
+      ['Blog & Insights', '/blog'],
+      ['Press & Media', '/contact'],
+      ['Contact Us', '/contact'],
+    ],
   },
   {
     heading: 'Property Types',
-    links: ['Residential Properties', 'Commercial Properties', 'Plots & Land', 'PG / Co-Living', 'New Launch Projects'],
+    links: [
+      ['Residential Properties', '/filter?type=buy'],
+      ['Commercial Properties', '/filter?type=commercial'],
+      ['Plots & Land', '/filter?type=land'],
+      ['PG / Co-Living', '/filter?type=pg'],
+      ['Industrial Properties', '/filter?type=industrial'],
+    ],
   },
   {
     heading: 'Our Services',
-    links: ['Buy a Property', 'Rent a Property', 'Sell / List for Free', 'Property Valuation', 'Home Loans', 'Legal Assistance'],
+    links: [
+      ['Buy a Property', '/filter?type=buy'],
+      ['Rent a Property', '/filter?type=rent'],
+      ['Sell / List for Free', '/post-property'],
+      ['Property Valuation', '/contact'],
+      ['Home Loans', '/insight'],
+      ['Legal Assistance', '/contact'],
+    ],
   },
 ]
 
+// Put the company's real page addresses here (https://...). An icon is shown only once it has one.
 const SOCIAL_LINKS = [
   { icon: FacebookIcon, href: '#', name: 'Facebook' },
   { icon: TwitterIcon, href: '#', name: 'Twitter' },
@@ -76,15 +99,16 @@ const LinkColumn = ({ heading, links }) => (
   <div>
     <h4 className="text-sm font-bold tracking-wide uppercase text-slate-400 mb-5">{heading}</h4>
     <ul className="space-y-3">
-      {links.map((link) => (
+      {links.map(([link, to]) => (
         <li key={link}>
-          <a
-            href="#"
+          <Link
+            to={to}
+            onClick={() => window.scrollTo(0, 0)}
             className="text-slate-600 hover:text-[#1E88E5] transition-colors duration-200 text-sm flex items-center gap-1.5 group"
           >
             <ArrowRight size={12} className="opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 flex-shrink-0" style={{ color: BLUE }} />
             {link}
-          </a>
+          </Link>
         </li>
       ))}
     </ul>
@@ -92,6 +116,20 @@ const LinkColumn = ({ heading, links }) => (
 )
 
 const Footer = () => {
+  const [email, setEmail] = useState('')
+  const [note, setNote] = useState(null)
+
+  const subscribe = async (e) => {
+    e.preventDefault()
+    try {
+      await api.post('/newsletter', { email })
+      setNote({ ok: true, text: 'You are subscribed. Thank you!' })
+      setEmail('')
+    } catch (err) {
+      setNote({ ok: false, text: err.message })
+    }
+  }
+
   return (
     <footer className="relative bg-white mt-24">
       {/* CTA strip — overlaps the top edge of the footer */}
@@ -105,19 +143,19 @@ const Footer = () => {
             <p className="text-white/80 text-sm mt-1">Talk to our real estate experts — free consultation, zero obligation.</p>
           </div>
           <div className="flex items-center gap-3 flex-shrink-0">
-            <a
-              href="#"
+            <Link
+              to="/post-property"
               className="px-5 py-2.5 rounded-lg bg-white text-sm font-semibold transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-lg whitespace-nowrap"
               style={{ color: NAVY }}
             >
               Post Property — Free
-            </a>
-            <a
-              href="#"
+            </Link>
+            <Link
+              to="/contact"
               className="px-5 py-2.5 rounded-lg border border-white/40 text-white text-sm font-semibold hover:bg-white/10 transition-colors duration-200 whitespace-nowrap"
             >
               Talk to Us
-            </a>
+            </Link>
           </div>
         </div>
       </div>
@@ -152,10 +190,12 @@ const Footer = () => {
             </div>
 
             <div className="flex gap-2 pt-1">
-              {SOCIAL_LINKS.map((social) => (
+              {SOCIAL_LINKS.filter((social) => social.href.startsWith('http')).map((social) => (
                 <a
                   key={social.name}
                   href={social.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:text-white transition-all duration-200"
                   onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = NAVY)}
                   onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '')}
@@ -177,11 +217,15 @@ const Footer = () => {
             <p className="text-slate-500 text-sm mb-4 leading-relaxed">
               Get the latest listings, price trends, and exclusive offers straight to your inbox.
             </p>
-            <form className="space-y-2.5" onSubmit={(e) => e.preventDefault()}>
+            <form className="space-y-2.5" onSubmit={subscribe}>
               <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 focus-within:border-[#1E88E5] transition-colors duration-200">
                 <Mail size={15} className="text-slate-400 flex-shrink-0" />
                 <input
                   type="email"
+                  required
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); setNote(null) }}
+                  aria-label="Email address"
                   placeholder="Enter your email"
                   className="flex-1 min-w-0 bg-transparent text-slate-700 placeholder-slate-400 text-sm focus:outline-none"
                 />
@@ -195,6 +239,14 @@ const Footer = () => {
                 <Send size={14} />
               </button>
             </form>
+            {note && (
+              <p
+                role="status"
+                className={`text-sm font-semibold mt-3 px-3 py-2.5 rounded-lg border ${note.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-red-50 border-red-200 text-red-700'}`}
+              >
+                {note.text}
+              </p>
+            )}
             <p className="text-slate-400 text-xs mt-3">No spam. Unsubscribe anytime.</p>
           </div>
         </div>
@@ -207,18 +259,22 @@ const Footer = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
           <div className="flex flex-col md:flex-row items-center justify-between gap-3">
             <p className="text-slate-500 text-sm text-center md:text-left">
-              © {new Date().getFullYear()} Nest N Best  Pvt. Ltd. All rights reserved. &nbsp;|&nbsp; RERA Reg. No. HRERA-GGM-2024-XXXX
+              © {new Date().getFullYear()} Nest N Best Pvt. Ltd. All rights reserved.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-              {['Privacy Policy', 'Terms of Service', 'Cookie Policy', 'Sitemap'].map((label) => (
-                <a
+              {[
+                { label: 'Privacy Policy', to: '/privacy' },
+                { label: 'Terms of Service', to: '/terms' },
+                { label: 'Cookie Policy', to: '/cookies' },
+              ].map(({ label, to }) => (
+                <Link
                   key={label}
-                  href="#"
+                  to={to}
                   className="text-slate-500 hover:text-[#1E88E5] transition-colors duration-200 text-sm flex items-center gap-1 group"
                 >
                   {label}
                   <ArrowUpRight size={11} className="opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-                </a>
+                </Link>
               ))}
             </div>
           </div>

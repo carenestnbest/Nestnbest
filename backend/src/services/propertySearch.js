@@ -1,0 +1,153 @@
+// Turns the search page's address, e.g. ?type=buy&city=Noida&bedrooms=2,3&price=0-5000000,
+// into SQL. Values nobody could choose on the page are ignored, so an old or mistyped link
+// still opens. Every value goes to the database as a parameter, never inside the SQL text.
+
+export const PAGE_SIZE = 12
+
+const TYPES = {
+  buy: `p.category = 'residential' AND p.listing_for = 'sale'`,
+  rent: `p.category = 'residential' AND p.listing_for = 'rent'`,
+  pg: `p.category = 'pg'`,
+  commercial: `p.category = 'commercial'`,
+  industrial: `p.category = 'industrial'`,
+  // Plots posted under residential, commercial or industrial belong here too
+  land: `(p.category = 'land' OR p.sub_type IN ('Residential Plots', 'Commercial Plots', 'Industrial Plots', 'Industrial Land'))`,
+}
+
+const SORTS = {
+  newest: 'coalesce(p.published_at, p.created_at) DESC',
+  price_asc: 'p.price_amount ASC',
+  price_desc: 'p.price_amount DESC',
+  area_asc: 'p.area_sqft ASC NULLS LAST',
+  area_desc: 'p.area_sqft DESC NULLS LAST',
+  popular: 'p.views DESC',
+}
+
+// The post form offers some amenities under two names
+const AMENITY_NAMES = {
+  Gym: ['Gym', 'Gym/Fitness Center'],
+  Lift: ['Lift/Elevator'],
+  'Park/Garden': ['Park/Garden'],
+  Security: ['24/7 Security'],
+}
+
+// Different names people use for the same place
+const CITY_NAMES = {
+  'greater noida': ['greater noida', 'gr noida', 'gr. noida', 'greater noida west', 'noida extension'],
+  gurgaon: ['gurgaon', 'gurugram'],
+  gurugram: ['gurgaon', 'gurugram'],
+}
+const NOIDA_EXTENSION = /noida\s+ext(ensio?n)?\b\.?|g(reate)?r\.?\s+noida\s+west/i
+const NOIDA_EXTENSION_NAMES = ['%noida ext%', '%greater noida west%', '%gr noida west%', '%gr. noida west%']
+
+const TEXT = `concat_ws(' ', p.title, p.sub_type, p.locality, p.neighbourhood, p.city, p.district,
+  p.pincode, p.project_name, p.society_name, p.builder_name)`
+
+// '3', '10+' and '5th Floor' as numbers
+const numberIn = (sql) => `nullif(left(regexp_replace(coalesce(${sql}, ''), '\\D', '', 'g'), 4), '')::int`
+
+const likeSafe = (text) => text.replace(/[\\%_]/g, '\\$&')
+
+const listOf = (value) => {
+  const text = Array.isArray(value) ? value.join(',') : typeof value === 'string' ? value : ''
+  return [...new Set(text.slice(0, 1000).split(',').map((v) => v.trim()).filter(Boolean))].slice(0, 30)
+}
+
+// '500000-1000000' or '1000000-' (no upper limit)
+const rangesOf = (value) =>
+  listOf(value)
+    .map((r) => /^(\d{1,12})-(\d{1,12})?$/.exec(r))
+    .filter(Boolean)
+    .map((m) => ({ min: Number(m[1]), max: m[2] === undefined ? null : Number(m[2]) }))
+
+export const buildSearch = (input) => {
+  const params = []
+  const add = (value) => `$${params.push(value)}`
+  // Only live listings of accounts that are not suspended are public
+  const where = [`p.status = 'live'`, `u.status = 'active'`]
+
+  if (Object.hasOwn(TYPES, input.type)) where.push(TYPES[input.type])
+  if (['sale', 'rent'].includes(input.for)) where.push(`p.listing_for = ${add(input.for)}`)
+
+  // Simple "is one of" filters
+  const oneOf = (name, sql) => {
+    const values = listOf(input[name])
+    if (values.length) where.push(`${sql} = ANY(${add(values)})`)
+  }
+  oneOf('category', 'p.sub_type')
+  oneOf('status', 'p.construction_status')
+  oneOf('saleType', 'p.sale_type')
+  oneOf('postedBy', 'p.posted_by')
+  oneOf('possession', 'p.possession')
+  oneOf('furnishing', 'p.furnishing')
+  oneOf('facing', 'p.facing')
+  oneOf('water', `p.details->>'waterConnection'`)
+
+  // Number filters where the last choice means "or more", e.g. 5+
+  const count = (name, sql) => {
+    const values = listOf(input[name]).filter((v) => /^\d{1,2}\+?$/.test(v))
+    if (!values.length) return
+    const exact = values.filter((v) => !v.endsWith('+')).map(Number)
+    const atLeast = values.filter((v) => v.endsWith('+')).map((v) => parseInt(v, 10))
+    const parts = []
+    if (exact.length) parts.push(`${sql} = ANY(${add(exact)}::int[])`)
+    if (atLeast.length) parts.push(`${sql} >= ${add(Math.min(...atLeast))}`)
+    where.push(`(${parts.join(' OR ')})`)
+  }
+  count('bedrooms', numberIn('p.bedrooms'))
+  count('bathrooms', numberIn('p.bathrooms'))
+  count('parking', numberIn(`p.details->>'numberOfParking'`))
+  count('floor', `CASE WHEN p.floor_number ILIKE 'ground%' THEN 0 ELSE ${numberIn('p.floor_number')} END`)
+
+  const range = (name, sql) => {
+    const ranges = rangesOf(input[name])
+    if (!ranges.length) return
+    where.push(`(${ranges
+      .map((r) => `(${sql} >= ${add(r.min)}${r.max === null ? '' : ` AND ${sql} <= ${add(r.max)}`})`)
+      .join(' OR ')})`)
+  }
+  range('price', 'p.price_amount')
+  range('area', 'p.area_sqft')
+
+  // Every chosen amenity must be there
+  listOf(input.amenities).forEach((a) => where.push(`p.amenities && ${add(AMENITY_NAMES[a] || [a])}::text[]`))
+  const parkingTypes = listOf(input.parkingType)
+  if (parkingTypes.length) where.push(`p.details->'parkingType' ?| ${add(parkingTypes)}::text[]`)
+
+  const cities = listOf(input.city).map((c) => c.toLowerCase())
+  if (cities.length) {
+    where.push(`lower(trim(p.city)) = ANY(${add(cities.flatMap((c) => CITY_NAMES[c] || [c]))})`)
+  }
+  const localities = listOf(input.locality)
+  if (localities.length) {
+    const patterns = localities.flatMap((l) => (NOIDA_EXTENSION.test(l) ? NOIDA_EXTENSION_NAMES : [`%${likeSafe(l)}%`]))
+    where.push(`concat_ws(' ', p.locality, p.neighbourhood, p.city) ILIKE ANY(${add(patterns)})`)
+  }
+
+  // Free text: every word must appear somewhere in the title or address
+  let text = typeof input.q === 'string' ? input.q.slice(0, 100) : ''
+  if (NOIDA_EXTENSION.test(text)) {
+    where.push(`${TEXT} ILIKE ANY(${add(NOIDA_EXTENSION_NAMES)})`)
+    text = text.replace(NOIDA_EXTENSION, ' ')
+  }
+  text.split(/[\s,]+/).filter(Boolean).slice(0, 8).forEach((word) => {
+    // "6" must not find "Sector 62"
+    if (/^\d+$/.test(word)) where.push(`${TEXT} ~ ${add(`\\m${word}\\M`)}`)
+    else where.push(`${TEXT} ILIKE ${add(`%${likeSafe(word)}%`)}`)
+  })
+
+  const days = /^\d{1,3}$/.test(input.since || '') ? Number(input.since) : 0
+  if (days > 0) where.push(`coalesce(p.published_at, p.created_at) >= now() - make_interval(days => ${add(days)})`)
+  if (input.rera === '1') where.push(`p.rera_id IS NOT NULL`)
+  if (input.photos === '1') where.push(`EXISTS (SELECT 1 FROM property_images i WHERE i.property_id = p.id)`)
+
+  const page = /^[1-9]\d{0,3}$/.test(input.page || '') ? Number(input.page) : 1
+  return {
+    from: `FROM properties p JOIN users u ON u.id = p.owner_id WHERE ${where.join(' AND ')}`,
+    params,
+    // The id keeps the order steady between pages when two listings are equal
+    orderBy: `${Object.hasOwn(SORTS, input.sort) ? SORTS[input.sort] : SORTS.newest}, p.id`,
+    page,
+    limit: `LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+  }
+}

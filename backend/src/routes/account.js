@@ -1,0 +1,195 @@
+// The signed-in person's own account: shortlist, enquiries sent, recently viewed,
+// profile, password and account deletion — SRS module M8
+import { Router } from 'express'
+import bcrypt from 'bcryptjs'
+import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
+import config from '../config.js'
+import { query } from '../db/pool.js'
+import { ApiError } from '../middleware/errors.js'
+import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
+import { deletePropertyFolder } from '../services/storage.js'
+import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
+import { loadImages, toCard } from './properties.js'
+
+const router = Router()
+router.use(requireAuth)
+
+const SHORTLIST_LIMIT = 200
+const RECENT_LIMIT = 12
+const BCRYPT_ROUNDS = 12
+const STAFF_ROLES = ['admin', 'moderator', 'support']
+
+const uuid = (value) => {
+  const parsed = z.uuid().safeParse(value)
+  if (!parsed.success) throw new ApiError(404, 'Property not found.', 'not_found')
+  return parsed.data
+}
+
+// A listing can be shown only while it is live and its owner's account is active
+const AVAILABLE = `(p.status = 'live' AND u.status = 'active')`
+
+const cardsOf = async (rows) => {
+  const images = await loadImages(rows.map((r) => r.id))
+  return rows.map((r) => ({ ...toCard(r, images.get(r.id)), available: r.available }))
+}
+
+/* ---------- Shortlist ---------- */
+
+// GET /api/me/shortlist/ids — which hearts to fill in on listing cards
+router.get('/shortlist/ids', async (req, res) => {
+  const { rows } = await query('SELECT property_id FROM shortlists WHERE user_id = $1', [req.user.id])
+  res.json({ ids: rows.map((r) => r.property_id) })
+})
+
+// GET /api/me/shortlist — saved listings, newest first. Sold or removed-from-view ones
+// stay in the list marked available: false, so the buyer knows what happened to them.
+router.get('/shortlist', async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, ${AVAILABLE} AS available
+     FROM shortlists s JOIN properties p ON p.id = s.property_id JOIN users u ON u.id = p.owner_id
+     WHERE s.user_id = $1 ORDER BY s.created_at DESC`,
+    [req.user.id],
+  )
+  res.json({ properties: await cardsOf(rows) })
+})
+
+// PUT /api/me/shortlist/:propertyId — save a live listing
+router.put('/shortlist/:propertyId', async (req, res) => {
+  const propertyId = uuid(req.params.propertyId)
+  const found = await query(
+    `SELECT 1 FROM properties p JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND ${AVAILABLE}`,
+    [propertyId],
+  )
+  if (found.rows.length === 0) throw new ApiError(404, 'Property not found.', 'not_found')
+  const count = await query('SELECT count(*)::int AS count FROM shortlists WHERE user_id = $1', [req.user.id])
+  if (count.rows[0].count >= SHORTLIST_LIMIT) {
+    throw new ApiError(409, `You can save up to ${SHORTLIST_LIMIT} listings. Remove some to add more.`, 'shortlist_full')
+  }
+  await query('INSERT INTO shortlists (user_id, property_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, propertyId])
+  res.json({ saved: true })
+})
+
+// DELETE /api/me/shortlist/:propertyId
+router.delete('/shortlist/:propertyId', async (req, res) => {
+  await query('DELETE FROM shortlists WHERE user_id = $1 AND property_id = $2', [req.user.id, uuid(req.params.propertyId)])
+  res.json({ saved: false })
+})
+
+/* ---------- Enquiries sent and recently viewed ---------- */
+
+// GET /api/me/enquiries — every listing this person contacted, newest first.
+// The lister's follow-up status and private notes are never included.
+router.get('/enquiries', async (req, res) => {
+  const { rows } = await query(
+    `SELECT l.id AS lead_id, l.property_title, l.message, l.enquired_at, l.phone_viewed_at, l.whatsapp_at,
+            l.created_at AS lead_created_at, l.updated_at AS lead_updated_at,
+            (p.id IS NOT NULL AND ${AVAILABLE}) AS available, p.*
+     FROM leads l LEFT JOIN properties p ON p.id = l.property_id LEFT JOIN users u ON u.id = p.owner_id
+     WHERE l.buyer_id = $1 ORDER BY l.updated_at DESC LIMIT 100`,
+    [req.user.id],
+  )
+  const images = await loadImages(rows.filter((r) => r.id).map((r) => r.id))
+  res.json({
+    enquiries: rows.map((r) => ({
+      id: r.lead_id,
+      propertyTitle: r.property_title,
+      message: r.message,
+      enquiredAt: r.enquired_at,
+      phoneViewedAt: r.phone_viewed_at,
+      whatsappAt: r.whatsapp_at,
+      createdAt: r.lead_created_at,
+      updatedAt: r.lead_updated_at,
+      available: r.available,
+      property: r.available ? toCard(r, images.get(r.id)) : null,
+    })),
+  })
+})
+
+// GET /api/me/recent — the last listings this person opened that can still be shown
+router.get('/recent', async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, true AS available
+     FROM recent_views v JOIN properties p ON p.id = v.property_id JOIN users u ON u.id = p.owner_id
+     WHERE v.user_id = $1 AND ${AVAILABLE} ORDER BY v.viewed_at DESC LIMIT ${RECENT_LIMIT}`,
+    [req.user.id],
+  )
+  res.json({ properties: await cardsOf(rows) })
+})
+
+// DELETE /api/me/recent — clear the history
+router.delete('/recent', async (req, res) => {
+  await query('DELETE FROM recent_views WHERE user_id = $1', [req.user.id])
+  res.json({ message: 'History cleared.' })
+})
+
+/* ---------- Profile, password, delete account ---------- */
+
+const name = (label, min = 1) => z.string().trim().min(min, `${label} is required`).max(60)
+
+// PATCH /api/me/profile — name only. Email and phone are sign-in details that were
+// verified at sign-up, so they are not changed here.
+router.patch('/profile', async (req, res) => {
+  const data = z
+    .object({ firstName: name('First name'), middleName: z.string().trim().max(60).optional().default(''), lastName: name('Last name') })
+    .parse(req.body)
+  const { rows } = await query(
+    `UPDATE users SET first_name = $1, middle_name = $2, last_name = $3, updated_at = now() WHERE id = $4 RETURNING ${USER_COLUMNS}`,
+    [data.firstName, data.middleName || null, data.lastName, req.user.id],
+  )
+  res.json({ user: toPublicUser(rows[0]) })
+})
+
+const checkPassword = async (userId, password) => {
+  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [userId])
+  if (!(await bcrypt.compare(password, rows[0].password_hash))) {
+    throw new ApiError(400, 'Your current password is not correct.', 'wrong_password')
+  }
+}
+
+// The current password is asked for here, so guessing it is slowed down
+const passwordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => config.env === 'test',
+  keyGenerator: (req) => `password:${req.user.id}`,
+  message: { error: { message: 'Too many attempts. Please try again in a few minutes.', code: 'rate_limited' } },
+})
+
+// POST /api/me/password  { currentPassword, newPassword } — other devices are signed out; this one stays signed in
+router.post('/password', passwordLimiter, async (req, res) => {
+  const data = z
+    .object({
+      currentPassword: z.string().min(1, 'Please enter your current password'),
+      newPassword: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+    })
+    .parse(req.body)
+  await checkPassword(req.user.id, data.currentPassword)
+  await query(
+    `UPDATE users SET password_hash = $1, updated_at = now(), sessions_valid_from = date_trunc('second', now()) WHERE id = $2`,
+    [await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS), req.user.id],
+  )
+  setSessionCookie(res, req.user)
+  // Any reset links emailed earlier stop working
+  await query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [req.user.id])
+  res.json({ message: 'Your password has been changed.' })
+})
+
+// POST /api/me/delete  { password } — removes the account for good, with its listings,
+// photos, shortlist and enquiries. Team accounts are removed by an admin instead.
+router.post('/delete', passwordLimiter, async (req, res) => {
+  const data = z.object({ password: z.string().min(1, 'Please enter your password') }).parse(req.body)
+  if (STAFF_ROLES.includes(req.user.role)) {
+    throw new ApiError(403, 'Team accounts cannot be deleted here. Please ask an admin.', 'forbidden')
+  }
+  await checkPassword(req.user.id, data.password)
+  const listings = await query('SELECT id FROM properties WHERE owner_id = $1', [req.user.id])
+  await query('DELETE FROM users WHERE id = $1', [req.user.id])
+  await Promise.all(listings.rows.map((r) => deletePropertyFolder(r.id).catch(() => {})))
+  clearSessionCookie(res)
+  res.json({ message: 'Your account has been deleted.' })
+})
+
+export default router

@@ -1,0 +1,417 @@
+import React, { useState, useEffect } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  Heart, MessageSquare, Clock, User, MapPin, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  CheckCircle2, Trash2, Search, ShieldCheck, Lock,
+} from 'lucide-react'
+import api, { fileUrl } from '../lib/api'
+import { propertyLink } from '../lib/search'
+import { useAuth } from '../context/AuthContext'
+import { useShortlist } from '../context/ShortlistContext'
+import PropertyCard from '../components/PropertyCard'
+
+const NAVY = '#193C06'
+const BLUE = '#1E88E5'
+
+const TABS = [
+  { id: 'shortlist', label: 'Shortlist', icon: Heart },
+  { id: 'enquiries', label: 'My enquiries', icon: MessageSquare },
+  { id: 'recent', label: 'Recently viewed', icon: Clock },
+  { id: 'profile', label: 'Profile', icon: User },
+]
+
+const day = (date) => new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+
+const ErrorNote = ({ children }) => (
+  <div role="alert" className="flex items-start gap-2 px-5 py-4 mb-6 rounded-2xl border border-red-200 bg-red-50 text-red-700 text-sm font-medium">
+    <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
+    {children}
+  </div>
+)
+
+const Empty = ({ icon: Icon, title, text }) => (
+  <div className="text-center py-16 bg-white rounded-2xl border border-slate-100 shadow-sm px-6">
+    <Icon size={56} className="mx-auto text-slate-300 mb-4" />
+    <h3 className="text-xl font-semibold text-slate-600 mb-2">{title}</h3>
+    <p className="text-slate-400 max-w-md mx-auto mb-6">{text}</p>
+    <Link to="/filter?type=buy" className="inline-flex items-center gap-2 px-5 py-3 rounded-lg text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>
+      <Search size={16} />
+      Browse properties
+    </Link>
+  </div>
+)
+
+const Loading = () => (
+  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+    {[0, 1, 2].map((i) => <div key={i} className="h-80 rounded-2xl bg-slate-100 animate-pulse" />)}
+  </div>
+)
+
+// Loads one list from the API; reloads when `key` changes
+const useList = (path, key = 0) => {
+  const [state, setState] = useState({ data: null, error: '' })
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get(path)
+      .then((data) => { if (!cancelled) setState({ data, error: '' }) })
+      .catch((err) => { if (!cancelled) setState({ data: null, error: err.message }) })
+    return () => { cancelled = true }
+  }, [path, key])
+  return state
+}
+
+/* ---------- Shortlist ---------- */
+
+const ShortlistTab = () => {
+  const { data, error } = useList('/me/shortlist')
+  const { isSaved, toggle } = useShortlist()
+  if (error) return <ErrorNote>Could not load your shortlist: {error}</ErrorNote>
+  if (!data) return <Loading />
+
+  // A listing un-hearted on this screen disappears at once
+  const saved = data.properties.filter((p) => isSaved(p.id))
+  if (saved.length === 0) {
+    return <Empty icon={Heart} title="No saved properties yet" text="Tap the heart on any property to keep it here and compare later." />
+  }
+  const open = saved.filter((p) => p.available)
+  const closed = saved.filter((p) => !p.available)
+
+  return (
+    <>
+      {open.length > 0 && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {open.map((p) => <PropertyCard key={p.id} property={p} />)}
+        </div>
+      )}
+      {closed.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">No longer available</h2>
+          <div className="space-y-3">
+            {closed.map((p) => (
+              <div key={p.id} className="flex items-center justify-between gap-4 bg-white rounded-2xl border border-slate-100 shadow-sm px-5 py-4">
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-600 truncate">{p.title}</p>
+                  <p className="text-sm text-slate-400 truncate">{p.location} · {p.priceDisplay} · sold, rented or taken down</p>
+                </div>
+                <button onClick={() => toggle(p.id)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 flex-shrink-0">
+                  <Trash2 size={14} />
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+/* ---------- Enquiries ---------- */
+
+const EnquiriesTab = () => {
+  const { data, error } = useList('/me/enquiries')
+  if (error) return <ErrorNote>Could not load your enquiries: {error}</ErrorNote>
+  if (!data) return <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />
+  if (data.enquiries.length === 0) {
+    return <Empty icon={MessageSquare} title="No enquiries yet" text="When you send an enquiry or view an owner's phone number, the property is listed here." />
+  }
+
+  return (
+    <div className="space-y-4">
+      {data.enquiries.map((e) => {
+        const p = e.property
+        const ways = [
+          e.enquiredAt && [Send, `Enquiry sent ${day(e.enquiredAt)}`],
+          e.phoneViewedAt && [Eye, `Number viewed ${day(e.phoneViewedAt)}`],
+          e.whatsappAt && [MessageCircle, `WhatsApp opened ${day(e.whatsappAt)}`],
+        ].filter(Boolean)
+        return (
+          <div key={e.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row gap-4">
+            <div className="w-full sm:w-40 h-36 sm:h-28 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0 flex items-center justify-center text-slate-400">
+              {p?.coverImage ? <img src={fileUrl(p.coverImage)} alt={e.propertyTitle} loading="lazy" className="w-full h-full object-cover" /> : <ImageOff size={24} />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                <div className="min-w-0">
+                  {p ? (
+                    <Link to={propertyLink(p)} className="font-bold text-lg hover:underline break-words" style={{ color: NAVY }}>{e.propertyTitle}</Link>
+                  ) : (
+                    <p className="font-bold text-lg text-slate-500 break-words">{e.propertyTitle}</p>
+                  )}
+                  {p ? (
+                    <p className="flex items-center gap-1.5 text-sm text-slate-500 mt-1"><MapPin size={13} className="flex-shrink-0" /><span className="truncate">{p.location}</span></p>
+                  ) : (
+                    <p className="text-sm text-slate-400 mt-1">No longer available: sold, rented or taken down</p>
+                  )}
+                </div>
+                {p && <p className="font-bold whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</p>}
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {ways.map(([Icon, label]) => (
+                  <span key={label} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                    <Icon size={11} />
+                    {label}
+                  </span>
+                ))}
+              </div>
+              {e.message && <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">“{e.message}”</p>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/* ---------- Recently viewed ---------- */
+
+const RecentTab = () => {
+  const [reload, setReload] = useState(0)
+  const { data, error } = useList('/me/recent', reload)
+  const [failed, setFailed] = useState('')
+  if (error) return <ErrorNote>Could not load your history: {error}</ErrorNote>
+  if (!data) return <Loading />
+  if (data.properties.length === 0) {
+    return <Empty icon={Clock} title="Nothing viewed yet" text="Properties you open while signed in are kept here so you can find them again." />
+  }
+  const clear = async () => {
+    try {
+      await api.delete('/me/recent')
+      setReload((n) => n + 1)
+    } catch (err) {
+      setFailed(err.message)
+    }
+  }
+  return (
+    <>
+      {failed && <ErrorNote>{failed}</ErrorNote>}
+      <div className="flex justify-end mb-4">
+        <button onClick={clear} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-600 hover:bg-slate-50">
+          <Trash2 size={14} />
+          Clear history
+        </button>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {data.properties.map((p) => <PropertyCard key={p.id} property={p} />)}
+      </div>
+    </>
+  )
+}
+
+/* ---------- Profile ---------- */
+
+const inputClass = 'w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:border-[#1E88E5] disabled:text-slate-500 disabled:bg-slate-100'
+const labelClass = 'block text-xs font-semibold text-slate-500 mb-1.5'
+
+const Card = ({ title, text, children, danger }) => (
+  <div className={`bg-white rounded-2xl border shadow-sm p-6 sm:p-7 ${danger ? 'border-red-200' : 'border-slate-100'}`}>
+    <h2 className={`text-lg font-bold ${danger ? 'text-red-700' : ''}`} style={danger ? undefined : { color: NAVY }}>{title}</h2>
+    {text && <p className="text-sm text-slate-500 mt-1">{text}</p>}
+    <div className="mt-5">{children}</div>
+  </div>
+)
+
+// One small form: shows the server's message, green on success and red on failure
+const useForm = (send) => {
+  const [state, setState] = useState({ busy: false, ok: '', error: '' })
+  const submit = async (e) => {
+    e.preventDefault()
+    setState({ busy: true, ok: '', error: '' })
+    try {
+      setState({ busy: false, ok: (await send()) || 'Saved.', error: '' })
+    } catch (err) {
+      setState({ busy: false, ok: '', error: err.message })
+    }
+  }
+  const note = state.ok ? (
+    <p role="status" className="flex items-center gap-1.5 text-sm font-medium text-emerald-700"><CheckCircle2 size={15} />{state.ok}</p>
+  ) : state.error ? (
+    <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-red-600"><AlertCircle size={15} />{state.error}</p>
+  ) : null
+  return { submit, busy: state.busy, note }
+}
+
+const Verified = ({ yes }) => (
+  yes ? <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><ShieldCheck size={12} />Verified</span> : null
+)
+
+const ProfileTab = () => {
+  const { user, login, logout } = useAuth()
+  const navigate = useNavigate()
+  const [names, setNames] = useState({ firstName: user.firstName, middleName: user.middleName || '', lastName: user.lastName })
+  const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', again: '' })
+  const [deleting, setDeleting] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const isTeam = ['admin', 'moderator', 'support'].includes(user.role)
+  const isLister = ['owner', 'builder', 'consultant'].includes(user.role)
+
+  const profile = useForm(async () => {
+    const res = await api.patch('/me/profile', names)
+    login(res.user)
+    return 'Your name has been updated.'
+  })
+  const password = useForm(async () => {
+    if (passwords.newPassword !== passwords.again) throw new Error('The two new passwords do not match.')
+    const res = await api.post('/me/password', { currentPassword: passwords.currentPassword, newPassword: passwords.newPassword })
+    setPasswords({ currentPassword: '', newPassword: '', again: '' })
+    return res.message
+  })
+  const remove = useForm(async () => {
+    await api.post('/me/delete', { password: deletePassword })
+    await logout()
+    navigate('/', { replace: true })
+    return 'Deleted.'
+  })
+
+  const set = (setter, field) => (e) => setter((current) => ({ ...current, [field]: e.target.value }))
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <Card title="Your details">
+        <form onSubmit={profile.submit} className="space-y-4">
+          <div className="grid sm:grid-cols-3 gap-4">
+            <div>
+              <label className={labelClass} htmlFor="acc-first">First name</label>
+              <input id="acc-first" className={inputClass} value={names.firstName} onChange={set(setNames, 'firstName')} required maxLength={60} />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="acc-middle">Middle name (optional)</label>
+              <input id="acc-middle" className={inputClass} value={names.middleName} onChange={set(setNames, 'middleName')} maxLength={60} />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="acc-last">Last name</label>
+              <input id="acc-last" className={inputClass} value={names.lastName} onChange={set(setNames, 'lastName')} required maxLength={60} />
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-email">Email</label><Verified yes={user.emailVerified} /></div>
+              <input id="acc-email" className={inputClass} value={user.email} disabled />
+            </div>
+            <div>
+              <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-phone">Phone</label><Verified yes={user.phoneVerified} /></div>
+              <input id="acc-phone" className={inputClass} value={[user.countryCode, user.phone].filter(Boolean).join(' ')} disabled />
+            </div>
+          </div>
+          <p className="text-xs text-slate-400">
+            Email and phone are used to sign in and were verified when you joined. To change them, please <Link to="/contact" className="underline" style={{ color: BLUE }}>contact us</Link>.
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            <button type="submit" disabled={profile.busy} className="px-5 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
+              {profile.busy ? 'Saving...' : 'Save changes'}
+            </button>
+            {profile.note}
+          </div>
+        </form>
+      </Card>
+
+      <Card title="Change password">
+        <form onSubmit={password.submit} className="space-y-4">
+          <div className="grid sm:grid-cols-3 gap-4">
+            <div>
+              <label className={labelClass} htmlFor="acc-current">Current password</label>
+              <input id="acc-current" type="password" autoComplete="current-password" className={inputClass} value={passwords.currentPassword} onChange={set(setPasswords, 'currentPassword')} required />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="acc-new">New password</label>
+              <input id="acc-new" type="password" autoComplete="new-password" className={inputClass} value={passwords.newPassword} onChange={set(setPasswords, 'newPassword')} required minLength={8} maxLength={72} />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="acc-again">New password again</label>
+              <input id="acc-again" type="password" autoComplete="new-password" className={inputClass} value={passwords.again} onChange={set(setPasswords, 'again')} required minLength={8} maxLength={72} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <button type="submit" disabled={password.busy} className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
+              <Lock size={14} />
+              {password.busy ? 'Changing...' : 'Change password'}
+            </button>
+            {password.note}
+          </div>
+        </form>
+      </Card>
+
+      {!isTeam && (
+        <Card
+          danger
+          title="Delete account"
+          text={`This removes your account, shortlist and enquiries for good${isLister ? ', together with all your listings and their photos' : ''}. It cannot be undone.`}
+        >
+          {!deleting ? (
+            <button onClick={() => setDeleting(true)} className="flex items-center gap-2 px-5 py-2.5 rounded-lg border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-50">
+              <Trash2 size={14} />
+              Delete my account
+            </button>
+          ) : (
+            <form onSubmit={remove.submit} className="space-y-4">
+              <div className="max-w-xs">
+                <label className={labelClass} htmlFor="acc-delete">Enter your password to confirm</label>
+                <input id="acc-delete" type="password" autoComplete="current-password" className={inputClass} value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} required />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" disabled={remove.busy} className="px-5 py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50">
+                  {remove.busy ? 'Deleting...' : 'Delete for good'}
+                </button>
+                <button type="button" onClick={() => { setDeleting(false); setDeletePassword('') }} className="px-5 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                  Keep my account
+                </button>
+                {remove.note}
+              </div>
+            </form>
+          )}
+        </Card>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Page ---------- */
+
+const Account = () => {
+  const { user } = useAuth()
+  const { count } = useShortlist()
+  const [params, setParams] = useSearchParams()
+  // The open tab lives in the address (/account?tab=profile) so a refresh keeps it
+  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'shortlist'
+
+  return (
+    <div className="w-full min-h-screen bg-slate-50 pt-36 pb-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-4 mb-8">
+          <img src={user.avatar} alt="" className="w-14 h-14 rounded-full flex-shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold truncate" style={{ color: NAVY }}>My Account</h1>
+            <p className="text-slate-500 truncate">{user.name} · <span className="capitalize">{user.role}</span></p>
+          </div>
+        </div>
+
+        <div className="flex gap-2 mb-8 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setParams(t.id === 'shortlist' ? {} : { tab: t.id })}
+              aria-pressed={tab === t.id}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap transition-all duration-200 flex-shrink-0"
+              style={{
+                backgroundColor: tab === t.id ? NAVY : '#fff',
+                color: tab === t.id ? '#fff' : '#334155',
+                border: `1px solid ${tab === t.id ? NAVY : '#E2E8F0'}`,
+              }}
+            >
+              <t.icon size={16} />
+              {t.label}{t.id === 'shortlist' && count > 0 ? ` (${count})` : ''}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'shortlist' && <ShortlistTab />}
+        {tab === 'enquiries' && <EnquiriesTab />}
+        {tab === 'recent' && <RecentTab />}
+        {tab === 'profile' && <ProfileTab />}
+      </div>
+    </div>
+  )
+}
+
+export default Account

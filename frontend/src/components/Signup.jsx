@@ -1,8 +1,31 @@
 import React, { useEffect, useState, useContext } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { AppContext } from '../context/AppContext'
+import { useAuth } from '../context/AuthContext'
+import api from '../lib/api'
+import { homeFor } from './ProtectedRoute'
+
+// Roles a visitor can choose when creating an account
+const ROLES = [
+  { id: 'buyer', label: 'Buyer / Tenant' },
+  { id: 'owner', label: 'Owner' },
+  { id: 'builder', label: 'Builder' },
+  { id: 'consultant', label: 'Consultant' },
+]
+
+// This popup has no country picker, so phone numbers are treated as Indian (+91)
+const COUNTRY_CODE = '+91'
+const cleanPhone = (value) => value.replace(/[\s-]/g, '').replace(/^(\+91|0)/, '')
 
 const Signup = () => {
   const { showSignup, signupMode, closeSignup, setSignupMode } = useContext(AppContext)
+  const { login } = useAuth()
+  const navigate = useNavigate()
+  const [role, setRole] = useState('buyer')
+  const [loading, setLoading] = useState(false)
+  // Test-mode codes returned by the server (never returned in production)
+  const [emailDevCode, setEmailDevCode] = useState('')
+  const [mobileDevCode, setMobileDevCode] = useState('')
   const [loginData, setLoginData] = useState({ email: '', password: '' })
   const [signupData, setSignupData] = useState({ firstName: '', middleName: '', lastName: '', email: '', phone: '', password: '' })
   const [showPassword, setShowPassword] = useState(false)
@@ -49,7 +72,16 @@ const Signup = () => {
   const handleLoginChange = (e) => setLoginData({ ...loginData, [e.target.name]: e.target.value })
   const handleSignupChange = (e) => setSignupData({ ...signupData, [e.target.name]: e.target.value })
 
-  const submitLogin = (e) => {
+  // After signing in: listers go to their dashboard, buyers stay on the page they were on
+  const finishSignIn = (user) => {
+    login(user)
+    close()
+    // Someone who signs in while looking at properties stays where they are
+    const browsing = /^\/(filter|property|land|commercial|industrial|pg|listing)(\/|$)/.test(window.location.pathname)
+    if (user.role !== 'buyer' && !browsing) navigate(homeFor(user.role))
+  }
+
+  const submitLogin = async (e) => {
     e.preventDefault()
     setError('')
 
@@ -60,22 +92,24 @@ const Signup = () => {
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    const phoneRegex = /^\+?[0-9]+$/
-
-    if (!emailRegex.test(loginData.email) && !phoneRegex.test(loginData.email)) {
-      setError('Please enter a valid email address or phone number')
+    if (!emailRegex.test(loginData.email)) {
+      setError('Please sign in with your email address')
       return
     }
 
-    console.log('login', loginData)
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/login', { email: loginData.email, password: loginData.password })
+      finishSignIn(user)
+    } catch (err) {
+      setError(err.message)
+      generateCaptcha()
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleSocialLogin = (provider) => {
-    console.log('social login', provider)
-    close()
-  }
-
-  const submitSignup = (e) => {
+  const submitSignup = async (e) => {
     e.preventDefault()
     setError('')
 
@@ -85,16 +119,37 @@ const Signup = () => {
       return
     }
 
-    const phoneRegex = /^\+?[0-9]+$/
-    if (!phoneRegex.test(signupData.phone)) {
-      setError('Please enter a valid phone number (numeric and + sign only)')
+    if (!/^[0-9]{10}$/.test(cleanPhone(signupData.phone))) {
+      setError('Please enter a valid 10-digit phone number')
       return
     }
 
-    console.log('signup', signupData)
+    if (signupData.password.length < 8) {
+      setError('Password must be at least 8 characters')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/register', {
+        firstName: signupData.firstName,
+        middleName: signupData.middleName,
+        lastName: signupData.lastName,
+        email: signupData.email,
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+        password: signupData.password,
+        role,
+      })
+      finishSignIn(user)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const handleForgotPassword = (e) => {
+  const handleForgotPassword = async (e) => {
     e.preventDefault()
     setForgotError('')
 
@@ -104,51 +159,86 @@ const Signup = () => {
       return
     }
 
-    console.log('Forgot password for:', forgotEmail)
-    setForgotSuccess(true)
-    setForgotEmail('')
+    try {
+      const data = await api.post('/auth/forgot-password', { email: forgotEmail })
+      if (data?.devResetLink) console.info(`[dev] Password reset link: ${data.devResetLink}`)
+      setForgotSuccess(true)
+      setForgotEmail('')
+    } catch (err) {
+      setForgotError(err.message)
+    }
   }
 
-  const sendEmailOtp = () => {
+  const sendEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(signupData.email)) {
       setOtpError('Please enter a valid email address first')
       return
     }
-    console.log('Sending OTP to email:', signupData.email)
-    setEmailOtpSent(true)
+    try {
+      const data = await api.post('/auth/otp/send', { purpose: 'signup', channel: 'email', email: signupData.email })
+      setEmailDevCode(data?.devCode || '')
+      setEmailOtp('')
+      setEmailOtpSent(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const verifyEmailOtp = () => {
+  const verifyEmailOtp = async () => {
     setOtpError('')
     if (emailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying email OTP:', emailOtp)
-    setEmailOtpVerified(true)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'signup', channel: 'email', email: signupData.email, code: emailOtp })
+      setEmailOtpVerified(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendMobileOtp = () => {
+  const sendMobileOtp = async () => {
     setOtpError('')
-    const phoneRegex = /^\+?[0-9]+$/
-    if (!phoneRegex.test(signupData.phone)) {
-      setOtpError('Please enter a valid phone number first')
+    if (!/^[0-9]{10}$/.test(cleanPhone(signupData.phone))) {
+      setOtpError('Please enter a valid 10-digit phone number first')
       return
     }
-    console.log('Sending OTP to mobile:', signupData.phone)
-    setMobileOtpSent(true)
+    try {
+      const data = await api.post('/auth/otp/send', {
+        purpose: 'signup',
+        channel: 'sms',
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+      })
+      setMobileDevCode(data?.devCode || '')
+      setMobileOtp('')
+      setMobileOtpSent(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const verifyMobileOtp = () => {
+  const verifyMobileOtp = async () => {
     setOtpError('')
     if (mobileOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying mobile OTP:', mobileOtp)
-    setMobileOtpVerified(true)
+    try {
+      await api.post('/auth/otp/verify', {
+        purpose: 'signup',
+        channel: 'sms',
+        countryCode: COUNTRY_CODE,
+        phone: cleanPhone(signupData.phone),
+        code: mobileOtp,
+      })
+      setMobileOtpVerified(true)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
   return (
@@ -196,7 +286,7 @@ const Signup = () => {
             {signupMode === 'login' ? (
               <form onSubmit={submitLogin} className="space-y-4">
                 <div>
-                  <input name="email" value={loginData.email} onChange={handleLoginChange} placeholder="Email address or phone number" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
+                  <input name="email" value={loginData.email} onChange={handleLoginChange} placeholder="Email address" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                 </div>
                 <div>
                   <div className="relative">
@@ -231,36 +321,12 @@ const Signup = () => {
                   </div>
                 </div>
                 {error && <div className="text-sm text-red-600">{error}</div>}
-                <button type="submit" className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors">Login</button>
+                <button type="submit" disabled={loading} className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors disabled:opacity-60">{loading ? 'Signing in...' : 'Login'}</button>
                 <div className="flex justify-between items-center text-sm text-gray-600">
                   <span>Don't have an account? <button type="button" onClick={() => setSignupMode('signup')} className="text-[#193C06] font-semibold">Sign up</button></span>
                   <button type="button" onClick={() => setShowForgotPassword(true)} className="text-[#1E88E5] hover:underline">Forgot password?</button>
                 </div>
 
-                <div className="mt-3">
-                  <div className="flex items-center gap-3 my-3">
-                    <hr className="flex-1 border-t border-gray-200" />
-                    <span className="text-sm text-gray-400">or continue with</span>
-                    <hr className="flex-1 border-t border-gray-200" />
-                  </div>
-                  <div className="flex gap-3">
-                    <button type="button" onClick={() => handleSocialLogin('google')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 border rounded-md hover:bg-gray-50">
-                      <svg className="w-5 h-5" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.72 1.2 9.23 3.15l6.9-6.9C36.6 2.48 30.63 0 24 0 14.73 0 6.95 5.24 3.02 12.9l7.99 6.2C12.99 13.12 17.98 9.5 24 9.5z"/>
-                        <path fill="#34A853" d="M46.5 24c0-1.62-.14-3.19-.4-4.7H24v9.02h12.7c-.55 2.98-2.43 5.5-5.18 7.18l7.92 6.15C43.9 39.1 46.5 32.1 46.5 24z"/>
-                        <path fill="#4A90E2" d="M10.99 28.1A14.9 14.9 0 0112 24c0-1.33-.2-2.62-.58-3.84L3.44 13.96A24 24 0 000 24c0 3.94.96 7.65 2.7 10.95l8.29-6.85z"/>
-                        <path fill="#FBBC05" d="M24 48c6.63 0 12.6-2.19 17.27-5.96l-8.4-6.55C29.02 36.4 26.02 37.5 24 37.5c-6.02 0-11.01-3.62-12.99-8.14l-8 6.02C6.95 42.76 14.73 48 24 48z"/>
-                      </svg>
-                      <span className="text-sm">Google</span>
-                    </button>
-                    <button type="button" onClick={() => handleSocialLogin('facebook')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 rounded-md bg-[#1877F2] text-white hover:brightness-95">
-                      <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path fill="#ffffff" d="M22.675 0h-21.35C.597 0 0 .597 0 1.333v21.333C0 23.403.597 24 1.325 24H12.82v-9.294H9.692V11.01h3.128V8.413c0-3.1 1.894-4.788 4.66-4.788 1.325 0 2.463.099 2.793.143v3.24l-1.918.001c-1.504 0-1.796.716-1.796 1.765v2.315h3.587l-.467 3.696h-3.12V24h6.116C23.403 24 24 23.403 24 22.667V1.333C24 .597 23.403 0 22.675 0z"/>
-                      </svg>
-                      <span className="text-sm">Facebook</span>
-                    </button>
-                  </div>
-                </div>
               </form>
             ) : (
               <form onSubmit={submitSignup} className="space-y-4">
@@ -279,8 +345,8 @@ const Signup = () => {
                   <div className="flex gap-2">
                     <input name="email" type="email" value={signupData.email} onChange={handleSignupChange} placeholder="Email address *" required className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                     {!emailOtpVerified && (
-                      <button type="button" onClick={sendEmailOtp} disabled={emailOtpSent} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] disabled:bg-gray-400 disabled:cursor-not-allowed whitespace-nowrap">
-                        {emailOtpSent ? 'OTP Sent' : 'Send OTP'}
+                      <button type="button" onClick={sendEmailOtp} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] whitespace-nowrap">
+                        {emailOtpSent ? 'Resend OTP' : 'Send OTP'}
                       </button>
                     )}
                     {emailOtpVerified && (
@@ -292,6 +358,11 @@ const Signup = () => {
                       </div>
                     )}
                   </div>
+                  {emailDevCode && !emailOtpVerified && (
+                    <div className="mt-2 px-3 py-2 text-xs rounded-md border border-dashed border-[#1E88E5] bg-blue-50 text-slate-700">
+                      Test mode — no message is sent yet. Your code is <span className="font-semibold">{emailDevCode}</span>
+                    </div>
+                  )}
                   {emailOtpSent && !emailOtpVerified && (
                     <div className="mt-2 flex gap-2">
                       <input type="text" value={emailOtp} onChange={(e) => setEmailOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder="Enter 6-digit OTP" maxLength={6} className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400 text-sm" />
@@ -300,14 +371,13 @@ const Signup = () => {
                       </button>
                     </div>
                   )}
-                  {otpError && <div className="text-sm text-red-600">{otpError}</div>}
                 </div>
                 <div>
                   <div className="flex gap-2">
                     <input name="phone" value={signupData.phone} onChange={handleSignupChange} placeholder="Phone number *" required className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                     {!mobileOtpVerified && (
-                      <button type="button" onClick={sendMobileOtp} disabled={mobileOtpSent} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] disabled:bg-gray-400 disabled:cursor-not-allowed whitespace-nowrap">
-                        {mobileOtpSent ? 'OTP Sent' : 'Send OTP'}
+                      <button type="button" onClick={sendMobileOtp} className="px-3 py-2 bg-[#193C06] text-white text-sm rounded-md hover:bg-[#0f2604] whitespace-nowrap">
+                        {mobileOtpSent ? 'Resend OTP' : 'Send OTP'}
                       </button>
                     )}
                     {mobileOtpVerified && (
@@ -319,6 +389,11 @@ const Signup = () => {
                       </div>
                     )}
                   </div>
+                  {mobileDevCode && !mobileOtpVerified && (
+                    <div className="mt-2 px-3 py-2 text-xs rounded-md border border-dashed border-[#1E88E5] bg-blue-50 text-slate-700">
+                      Test mode — no message is sent yet. Your code is <span className="font-semibold">{mobileDevCode}</span>
+                    </div>
+                  )}
                   {mobileOtpSent && !mobileOtpVerified && (
                     <div className="mt-2 flex gap-2">
                       <input type="text" value={mobileOtp} onChange={(e) => setMobileOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} placeholder="Enter 6-digit OTP" maxLength={6} className="flex-1 px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400 text-sm" />
@@ -327,39 +402,30 @@ const Signup = () => {
                       </button>
                     </div>
                   )}
-                  {otpError && <div className="text-sm text-red-600">{otpError}</div>}
+                  {otpError && <div className="text-sm text-red-600 mt-1">{otpError}</div>}
                 </div>
                 <div>
-                  <input name="password" type={showPassword ? 'text' : 'password'} value={signupData.password} onChange={handleSignupChange} placeholder="Create a password" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
+                  <p className="text-xs font-semibold text-gray-500 mb-1.5">I am a</p>
+                  <div className="grid grid-cols-4 gap-2">
+                    {ROLES.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setRole(r.id)}
+                        className={`px-2 py-2 text-xs font-semibold rounded-md border transition-colors ${role === r.id ? 'bg-[#193C06] text-white border-[#193C06]' : 'bg-white text-gray-600 border-gray-200 hover:border-[#193C06]'}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <input name="password" type={showPassword ? 'text' : 'password'} value={signupData.password} onChange={handleSignupChange} placeholder="Create a password (at least 8 characters)" required className="w-full px-3 py-2 border border-gray-200 rounded-md focus:ring-2 focus:ring-[#193C06] outline-none placeholder-gray-400" />
                 </div>
                 {error && <div className="text-sm text-red-600">{error}</div>}
-                <button type="submit" className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors">Create account</button>
+                <button type="submit" disabled={loading} className="w-full py-2 rounded-md bg-[#193C06] text-white font-semibold hover:bg-[#0f2604] transition-colors disabled:opacity-60">{loading ? 'Creating account...' : 'Create account'}</button>
                 <div className="text-center text-sm text-gray-600">Already have an account? <button type="button" onClick={() => setSignupMode('login')} className="text-[#193C06] font-semibold">Sign in</button></div>
 
-                <div className="mt-3">
-                  <div className="flex items-center gap-3 my-3">
-                    <hr className="flex-1 border-t border-gray-200" />
-                    <span className="text-sm text-gray-400">or continue with</span>
-                    <hr className="flex-1 border-t border-gray-200" />
-                  </div>
-                  <div className="flex gap-3">
-                    <button type="button" onClick={() => handleSocialLogin('google')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 border rounded-md hover:bg-gray-50">
-                      <svg className="w-5 h-5" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-                        <path fill="#EA4335" d="M24 9.5c3.54 0 6.72 1.2 9.23 3.15l6.9-6.9C36.6 2.48 30.63 0 24 0 14.73 0 6.95 5.24 3.02 12.9l7.99 6.2C12.99 13.12 17.98 9.5 24 9.5z"/>
-                        <path fill="#34A853" d="M46.5 24c0-1.62-.14-3.19-.4-4.7H24v9.02h12.7c-.55 2.98-2.43 5.5-5.18 7.18l7.92 6.15C43.9 39.1 46.5 32.1 46.5 24z"/>
-                        <path fill="#4A90E2" d="M10.99 28.1A14.9 14.9 0 0112 24c0-1.33-.2-2.62-.58-3.84L3.44 13.96A24 24 0 000 24c0 3.94.96 7.65 2.7 10.95l8.29-6.85z"/>
-                        <path fill="#FBBC05" d="M24 48c6.63 0 12.6-2.19 17.27-5.96l-8.4-6.55C29.02 36.4 26.02 37.5 24 37.5c-6.02 0-11.01-3.62-12.99-8.14l-8 6.02C6.95 42.76 14.73 48 24 48z"/>
-                      </svg>
-                      <span className="text-sm">Google</span>
-                    </button>
-                    <button type="button" onClick={() => handleSocialLogin('facebook')} className="flex-1 flex items-center justify-center gap-3 px-3 py-2 rounded-md bg-[#1877F2] text-white hover:brightness-95">
-                      <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path fill="#ffffff" d="M22.675 0h-21.35C.597 0 0 .597 0 1.333v21.333C0 23.403.597 24 1.325 24H12.82v-9.294H9.692V11.01h3.128V8.413c0-3.1 1.894-4.788 4.66-4.788 1.325 0 2.463.099 2.793.143v3.24l-1.918.001c-1.504 0-1.796.716-1.796 1.765v2.315h3.587l-.467 3.696h-3.12V24h6.116C23.403 24 24 23.403 24 22.667V1.333C24 .597 23.403 0 22.675 0z"/>
-                      </svg>
-                      <span className="text-sm">Facebook</span>
-                    </button>
-                  </div>
-                </div>
               </form>
             )}
           </div>

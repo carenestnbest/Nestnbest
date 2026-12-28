@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import api, { fileUrl } from '../lib/api'
+import { propertyLink } from '../lib/search'
+import ListingDetails from '../components/ListingDetails'
+import LeadsInbox from '../components/LeadsInbox'
 import {
   Home,
   Building2,
@@ -18,7 +22,6 @@ import {
   X,
   Search,
   Filter,
-  MoreVertical,
   Calendar,
   MapPin,
   IndianRupee,
@@ -35,6 +38,7 @@ const PROPERTY_TYPES = [
   { id: 'commercial', label: 'Commercial', icon: Building2 },
   { id: 'land', label: 'Land', icon: MapPin },
   { id: 'industrial', label: 'Industrial', icon: Factory },
+  { id: 'pg', label: 'PG / Co-living', icon: Users },
 ]
 
 const STATUS_COLORS = {
@@ -44,89 +48,113 @@ const STATUS_COLORS = {
   inactive: 'bg-red-100 text-red-700',
 }
 
+// How each listing status from the API is shown on the dashboard
+const STATUS_VIEW = {
+  live: { status: 'active', label: 'Live' },
+  in_review: { status: 'pending', label: 'In review' },
+  draft: { status: 'pending', label: 'Draft' },
+  rejected: { status: 'inactive', label: 'Rejected' },
+  expired: { status: 'inactive', label: 'Expired' },
+  sold: { status: 'sold', label: 'Sold' },
+  rented: { status: 'sold', label: 'Rented' },
+}
+
+// Turns a listing from the API into the shape the cards below use
+const toCard = (p) => ({
+  id: p.id,
+  title: p.title,
+  type: p.category,
+  location: p.location,
+  price: p.priceDisplay,
+  status: (STATUS_VIEW[p.status] || STATUS_VIEW.in_review).status,
+  statusLabel: (STATUS_VIEW[p.status] || STATUS_VIEW.in_review).label,
+  rejectionReason: p.rejectionReason,
+  apiStatus: p.status,
+  expiresAt: p.expiresAt,
+  listingFor: p.listingFor,
+  full: p,
+  views: p.views,
+  inquiries: p.enquiries || 0, // buyers who sent an enquiry or opened the phone number
+  postedDate: new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+  image: fileUrl(p.coverImage),
+})
+
+// Whole days until a live listing expires; null when it has no expiry date
+const daysLeft = (expiresAt) => (expiresAt ? Math.max(0, Math.ceil((new Date(expiresAt) - Date.now()) / 86_400_000)) : null)
+
 const Dashboard = () => {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, logout } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [selectedTab, setSelectedTab] = useState('all')
+  // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const selectedTab = tabParam === 'leads' || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
-  // Mock data - in production, this would come from an API
+  const [loadingProperties, setLoadingProperties] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  // 'posted' or 'edited' when the post form has just sent the owner here
+  const [notice, setNotice] = useState(location.state?.success ? (location.state.edited ? 'edited' : 'posted') : '')
+
+  // Forget the message in the browser history, so refreshing the page does not show it again
   useEffect(() => {
-    const mockProperties = [
-      {
-        id: 1,
-        title: 'DLF The Camellias',
-        type: 'residential',
-        location: 'Sector 42, Gurgaon',
-        price: '₹8.5 Cr',
-        status: 'active',
-        views: 1250,
-        inquiries: 45,
-        postedDate: '2024-01-15',
-        image: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=400&h=300&fit=crop',
-      },
-      {
-        id: 2,
-        title: 'Cyber Hub Office Space',
-        type: 'commercial',
-        location: 'Sector 25, Gurgaon',
-        price: '₹12 Cr',
-        status: 'active',
-        views: 890,
-        inquiries: 32,
-        postedDate: '2024-02-20',
-        image: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=400&h=300&fit=crop',
-      },
-      {
-        id: 3,
-        title: 'Agricultural Land',
-        type: 'land',
-        location: 'Manesar, Gurgaon',
-        price: '₹4.2 Cr',
-        status: 'pending',
-        views: 320,
-        inquiries: 8,
-        postedDate: '2024-03-10',
-        image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=400&h=300&fit=crop',
-      },
-      {
-        id: 4,
-        title: 'Industrial Shed',
-        type: 'industrial',
-        location: 'Bhiwadi, Rajasthan',
-        price: '₹6.5 Cr',
-        status: 'active',
-        views: 560,
-        inquiries: 18,
-        postedDate: '2024-04-05',
-        image: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=400&h=300&fit=crop',
-      },
-      {
-        id: 5,
-        title: 'M3M Golf Estate',
-        type: 'residential',
-        location: 'Sector 65, Gurgaon',
-        price: '₹5.8 Cr',
-        status: 'sold',
-        views: 2100,
-        inquiries: 89,
-        postedDate: '2024-01-20',
-        image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=400&h=300&fit=crop',
-      },
-    ]
-    setProperties(mockProperties)
+    if (location.state?.success) navigate(location.pathname, { replace: true, state: null })
+  }, [location, navigate])
+
+  // Load the signed-in lister's own listings
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get('/properties/mine')
+      .then((data) => {
+        if (!cancelled) setProperties(data.properties.map(toCard))
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProperties(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
+
+  // Opens a screen from the side menu; on phones the menu closes afterwards
+  const openTab = (id) => {
+    setParams(id === 'all' ? {} : { tab: id })
+    setSidebarOpen(false)
+    window.scrollTo(0, 0)
+  }
 
   const handleLogout = () => {
     logout()
     navigate('/')
   }
 
-  const handleDeleteProperty = (id) => {
-    if (window.confirm('Are you sure you want to delete this property?')) {
-      setProperties(properties.filter((p) => p.id !== id))
+  const [viewing, setViewing] = useState(null)
+
+  const changeStatus = async (property, action, question) => {
+    if (!window.confirm(question)) return
+    setNotice('')
+    try {
+      const { property: updated } = await api.post(`/properties/${property.id}/status`, { action })
+      setProperties((current) => current.map((p) => (p.id === updated.id ? { ...toCard(updated), inquiries: p.inquiries } : p)))
+    } catch (err) {
+      window.alert(err.message)
+    }
+  }
+
+  const handleDeleteProperty = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this property? This cannot be undone.')) return
+    try {
+      await api.delete(`/properties/${id}`)
+      setProperties((current) => current.filter((p) => p.id !== id))
+    } catch (err) {
+      window.alert(err.message)
     }
   }
 
@@ -192,13 +220,28 @@ const Dashboard = () => {
             {/* Sidebar Navigation */}
             <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
               <button
-                onClick={() => setSelectedTab('all')}
+                onClick={() => openTab('all')}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                   selectedTab === 'all' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
                 }`}
               >
                 <Building size={20} />
                 <span className="font-medium">All Properties</span>
+              </button>
+
+              <button
+                onClick={() => openTab('leads')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  selectedTab === 'leads' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Users size={20} />
+                <span className="font-medium">Leads</span>
+                {stats.inquiries > 0 && (
+                  <span className="ml-auto min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold text-white flex items-center justify-center" style={{ backgroundColor: BLUE }}>
+                    {stats.inquiries}
+                  </span>
+                )}
               </button>
 
               <div className="pt-4 pb-2">
@@ -210,7 +253,7 @@ const Dashboard = () => {
                 return (
                   <button
                     key={type.id}
-                    onClick={() => setSelectedTab(type.id)}
+                    onClick={() => openTab(type.id)}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                       selectedTab === type.id ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
                     }`}
@@ -224,6 +267,16 @@ const Dashboard = () => {
 
             {/* Sidebar Footer */}
             <div className="p-4 border-t border-slate-100">
+              {['admin', 'moderator'].includes(user?.role) && (
+                <button
+                  onClick={() => navigate('/admin')}
+                  className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-white transition-all duration-200 hover:shadow-lg"
+                  style={{ backgroundColor: NAVY }}
+                >
+                  <Users size={20} />
+                  <span className="font-medium">Open Admin Panel</span>
+                </button>
+              )}
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all duration-200"
@@ -297,17 +350,19 @@ const Dashboard = () => {
               <p className="text-2xl font-bold" style={{ color: BLUE }}>{stats.views.toLocaleString()}</p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+            <button type="button" onClick={() => openTab('leads')} className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm text-left transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
               <div className="flex items-center gap-3 mb-2">
                 <span className="w-10 h-10 rounded-lg flex items-center justify-center bg-purple-100">
                   <Users size={18} className="text-purple-600" />
                 </span>
-                <span className="text-slate-500 text-sm">Inquiries</span>
+                <span className="text-slate-500 text-sm">Leads</span>
               </div>
               <p className="text-2xl font-bold text-purple-600">{stats.inquiries}</p>
-            </div>
+            </button>
           </div>
 
+          {selectedTab === 'leads' ? <LeadsInbox /> : (
+            <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
@@ -340,6 +395,21 @@ const Dashboard = () => {
             </div>
           </div>
 
+          {notice && (
+            <div className="flex items-start justify-between gap-4 px-5 py-4 mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-800">
+              <p className="text-sm font-medium">
+                {notice === 'edited' ? 'Your changes were saved.' : 'Your property was submitted.'} It is now in review and will go live once it is approved.
+              </p>
+              <button onClick={() => setNotice('')} className="text-sm font-semibold hover:underline flex-shrink-0">Dismiss</button>
+            </div>
+          )}
+
+          {loadError && (
+            <div className="px-5 py-4 mb-6 rounded-2xl border border-red-200 bg-red-50 text-red-700 text-sm font-medium">
+              Could not load your properties: {loadError}
+            </div>
+          )}
+
           {/* Properties Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filteredProperties.map((property) => {
@@ -347,13 +417,17 @@ const Dashboard = () => {
               return (
                 <div key={property.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden hover:shadow-lg transition-all duration-300">
                   <div className="relative h-48 overflow-hidden">
-                    <img src={property.image} alt={property.title} className="w-full h-full object-cover" />
+                    {property.image ? (
+                      <img src={property.image} alt={property.title} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-400">
+                        <TypeIcon size={36} />
+                        <span className="text-xs mt-2">No photo added</span>
+                      </div>
+                    )}
                     <span className={`absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[property.status]}`}>
-                      {property.status.charAt(0).toUpperCase() + property.status.slice(1)}
+                      {property.statusLabel}
                     </span>
-                    <button className="absolute top-3 right-3 p-2 rounded-lg bg-white/90 hover:bg-white transition-colors">
-                      <MoreVertical size={18} className="text-slate-600" />
-                    </button>
                   </div>
 
                   <div className="p-5">
@@ -371,6 +445,12 @@ const Dashboard = () => {
                       <p className="text-xs text-slate-400">{property.postedDate}</p>
                     </div>
 
+                    {property.rejectionReason && (
+                      <div className="px-3 py-2.5 mb-4 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+                        <span className="font-semibold">Not approved:</span> {property.rejectionReason}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-3 gap-2 mb-4 pt-4 border-t border-slate-100">
                       <div className="text-center">
                         <p className="text-lg font-bold" style={{ color: BLUE }}>{property.views}</p>
@@ -382,21 +462,70 @@ const Dashboard = () => {
                       </div>
                       <div className="text-center">
                         <p className="text-lg font-bold text-emerald-600">
-                          {property.status === 'active' ? 'Live' : property.status === 'sold' ? 'Sold' : 'Review'}
+                          {property.statusLabel}
                         </p>
                         <p className="text-xs text-slate-400">Status</p>
                       </div>
                     </div>
 
+                    {property.apiStatus === 'live' && (
+                      <button
+                        onClick={() => changeStatus(
+                          property,
+                          property.listingFor === 'rent' ? 'mark_rented' : 'mark_sold',
+                          `Mark this property as ${property.listingFor === 'rent' ? 'rented' : 'sold'}? Buyers will no longer see it.`,
+                        )}
+                        className="w-full px-4 py-2.5 mb-2 rounded-lg text-white text-sm font-semibold transition-all duration-200 hover:shadow-lg"
+                        style={{ backgroundColor: NAVY }}
+                      >
+                        {property.listingFor === 'rent' ? 'Mark as rented' : 'Mark as sold'}
+                      </button>
+                    )}
+                    {property.apiStatus === 'live' && daysLeft(property.expiresAt) !== null && daysLeft(property.expiresAt) <= 10 && (
+                      <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                        Expires in {daysLeft(property.expiresAt)} {daysLeft(property.expiresAt) === 1 ? 'day' : 'days'}. You can renew it after that with one click.
+                      </p>
+                    )}
+                    {property.apiStatus === 'expired' && (
+                      <>
+                        <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                          This listing expired after 60 days and buyers cannot see it. Still available? Renew it.
+                        </p>
+                        <button
+                          onClick={() => changeStatus(property, 'renew', 'Renew this listing? It will be live again for 60 days.')}
+                          className="w-full px-4 py-2.5 mb-2 rounded-lg text-white text-sm font-semibold transition-all duration-200 hover:shadow-lg"
+                          style={{ backgroundColor: NAVY }}
+                        >
+                          Renew for 60 days
+                        </button>
+                      </>
+                    )}
+                    {['sold', 'rented'].includes(property.apiStatus) && (
+                      <button
+                        onClick={() => changeStatus(property, 'relist', 'Put this property back on the market? It will be reviewed again before it goes live.')}
+                        className="w-full px-4 py-2.5 mb-2 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors"
+                      >
+                        Put back on the market
+                      </button>
+                    )}
+
                     <div className="flex gap-2">
-                      <button className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors">
+                      <button
+                        onClick={() => setViewing(property.full)}
+                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors"
+                      >
                         <Eye size={16} />
                         View
                       </button>
-                      <button className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors">
-                        <Edit size={16} />
-                        Edit
-                      </button>
+                      {!['sold', 'rented'].includes(property.apiStatus) && (
+                        <button
+                          onClick={() => navigate(`/post-property?edit=${property.id}`)}
+                          className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors"
+                        >
+                          <Edit size={16} />
+                          Edit
+                        </button>
+                      )}
                       <button
                         onClick={() => handleDeleteProperty(property.id)}
                         className="flex items-center justify-center px-4 py-2.5 rounded-lg border border-red-200 text-red-600 font-medium hover:bg-red-50 transition-colors"
@@ -410,7 +539,7 @@ const Dashboard = () => {
             })}
           </div>
 
-          {filteredProperties.length === 0 && (
+          {!loadingProperties && !loadError && filteredProperties.length === 0 && (
             <div className="text-center py-16">
               <Building size={64} className="mx-auto text-slate-300 mb-4" />
               <h3 className="text-xl font-semibold text-slate-600 mb-2">No properties found</h3>
@@ -423,6 +552,32 @@ const Dashboard = () => {
                 <Plus size={20} />
                 Add Your First Property
               </button>
+            </div>
+          )}
+            </>
+          )}
+
+          {viewing && (
+            <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 sm:p-8">
+              <div className="fixed inset-0 bg-black/50" onClick={() => setViewing(null)} />
+              <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl">
+                <div className="flex items-start justify-between gap-4 p-6 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold tracking-wider uppercase" style={{ color: BLUE }}>Your listing</span>
+                    <h2 className="text-xl sm:text-2xl font-bold mt-1" style={{ color: NAVY }}>{viewing.title}</h2>
+                    <p className="flex items-center gap-1.5 text-sm text-slate-500 mt-2"><MapPin size={14} />{viewing.location}</p>
+                    <a href={propertyLink(viewing)} target="_blank" rel="noreferrer" className="inline-block mt-2 text-sm font-semibold hover:underline" style={{ color: BLUE }}>
+                      {viewing.status === 'live' ? 'Open the page buyers see' : 'Preview the page buyers will see'}
+                    </a>
+                  </div>
+                  <button onClick={() => setViewing(null)} aria-label="Close" className="p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
+                    <X size={22} />
+                  </button>
+                </div>
+                <div className="p-6 space-y-6">
+                  <ListingDetails property={viewing} />
+                </div>
+              </div>
             </div>
           )}
         </main>

@@ -1,0 +1,481 @@
+// Admin panel API — SRS module M16
+// Moderators and admins review listings. Only admins manage users.
+import { Router } from 'express'
+import { z } from 'zod'
+import { query, withTransaction } from '../db/pool.js'
+import { ApiError } from '../middleware/errors.js'
+import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
+import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
+import { deletePropertyFolder } from '../services/storage.js'
+import { NATURAL_ORDER } from './meta.js'
+import { loadImages, toPublicProperty } from './properties.js'
+
+const router = Router()
+router.use(requireAuth, requireRole('admin', 'moderator'))
+
+const PAGE_SIZE = 20
+const PROPERTY_STATUSES = ['draft', 'in_review', 'live', 'rejected', 'sold', 'rented', 'expired']
+const USER_ROLES = ['buyer', 'owner', 'builder', 'consultant', 'moderator', 'support', 'admin']
+
+const uuid = z.uuid()
+const pageSchema = z.coerce.number().int().min(1).max(10_000).default(1)
+const searchSchema = z.string().trim().max(100).default('')
+
+// Makes user-typed text safe to use inside a LIKE pattern
+const likePattern = (text) => `%${text.replace(/[\\%_]/g, '\\$&')}%`
+
+const logAction = (db, { adminId, action, targetType, targetId, note }) =>
+  db.query(
+    'INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, $2, $3, $4, $5)',
+    [adminId, action, targetType, targetId, note || null],
+  )
+
+const ownerOf = (row) => ({
+  id: row.owner_id,
+  name: [row.owner_first_name, row.owner_last_name].filter(Boolean).join(' '),
+  email: row.owner_email,
+  phone: row.owner_phone ? `${row.owner_country_code || ''} ${row.owner_phone}`.trim() : null,
+  role: row.owner_role,
+  emailVerified: row.owner_email_verified,
+  phoneVerified: row.owner_phone_verified,
+})
+
+const PROPERTY_WITH_OWNER = `
+  SELECT p.*,
+         u.first_name AS owner_first_name, u.last_name AS owner_last_name, u.email AS owner_email,
+         u.country_code AS owner_country_code, u.phone AS owner_phone, u.role AS owner_role,
+         u.email_verified AS owner_email_verified, u.phone_verified AS owner_phone_verified
+  FROM properties p JOIN users u ON u.id = p.owner_id`
+
+/* ---------- Overview ---------- */
+
+// GET /api/admin/stats
+router.get('/stats', async (req, res) => {
+  const [properties, users, today, inbox] = await Promise.all([
+    query('SELECT status, count(*)::int AS count FROM properties GROUP BY status'),
+    query('SELECT role, count(*)::int AS count FROM users GROUP BY role'),
+    query(`SELECT
+             (SELECT count(*)::int FROM users WHERE created_at >= date_trunc('day', now())) AS new_users,
+             (SELECT count(*)::int FROM properties WHERE created_at >= date_trunc('day', now())) AS new_properties`),
+    query(`SELECT
+             (SELECT count(*)::int FROM contact_messages WHERE status = 'new') AS new_messages,
+             (SELECT count(*)::int FROM newsletter_subscribers) AS subscribers,
+             (SELECT count(*)::int FROM leads) AS leads,
+             (SELECT count(*)::int FROM property_reports WHERE status = 'open') AS open_reports`),
+  ])
+  const byStatus = Object.fromEntries(PROPERTY_STATUSES.map((s) => [s, 0]))
+  properties.rows.forEach((r) => { byStatus[r.status] = r.count })
+  const byRole = Object.fromEntries(USER_ROLES.map((r) => [r, 0]))
+  users.rows.forEach((r) => { byRole[r.role] = r.count })
+
+  res.json({
+    properties: { total: Object.values(byStatus).reduce((a, b) => a + b, 0), byStatus },
+    users: { total: Object.values(byRole).reduce((a, b) => a + b, 0), byRole },
+    today: { newUsers: today.rows[0].new_users, newProperties: today.rows[0].new_properties },
+    messages: { new: inbox.rows[0].new_messages, subscribers: inbox.rows[0].subscribers },
+    leads: { total: inbox.rows[0].leads },
+    reports: { open: inbox.rows[0].open_reports },
+  })
+})
+
+/* ---------- Listings ---------- */
+
+// GET /api/admin/properties?status=in_review&search=&page=1
+router.get('/properties', async (req, res) => {
+  const { status, search, page } = z
+    .object({ status: z.enum([...PROPERTY_STATUSES, 'all']).default('in_review'), search: searchSchema, page: pageSchema })
+    .parse(req.query)
+
+  const where = []
+  const params = []
+  if (status !== 'all') {
+    params.push(status)
+    where.push(`p.status = $${params.length}`)
+  }
+  if (search) {
+    params.push(likePattern(search))
+    const n = params.length
+    where.push(`(p.title ILIKE $${n} OR p.city ILIKE $${n} OR p.locality ILIKE $${n} OR p.pincode ILIKE $${n} OR u.email ILIKE $${n})`)
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+
+  const total = await query(`SELECT count(*)::int AS count FROM properties p JOIN users u ON u.id = p.owner_id ${whereSql}`, params)
+  // Oldest first in the review queue, so nobody waits too long; newest first elsewhere
+  const order = status === 'in_review' ? 'p.created_at ASC' : 'p.created_at DESC'
+  const { rows } = await query(
+    `${PROPERTY_WITH_OWNER} ${whereSql} ORDER BY ${order} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  const images = await loadImages(rows.map((r) => r.id))
+
+  res.json({
+    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r) })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+const findPropertyWithOwner = async (id) => {
+  if (!uuid.safeParse(id).success) throw new ApiError(404, 'Property not found.', 'not_found')
+  const { rows } = await query(`${PROPERTY_WITH_OWNER} WHERE p.id = $1`, [id])
+  if (!rows[0]) throw new ApiError(404, 'Property not found.', 'not_found')
+  return rows[0]
+}
+
+// GET /api/admin/properties/:id — everything about one listing, with its history
+router.get('/properties/:id', async (req, res) => {
+  const row = await findPropertyWithOwner(req.params.id)
+  const images = await loadImages([row.id])
+  const history = await query(
+    `SELECT a.action, a.note, a.created_at, u.first_name, u.last_name
+     FROM admin_actions a LEFT JOIN users u ON u.id = a.admin_id
+     WHERE a.target_type = 'property' AND a.target_id = $1 ORDER BY a.created_at DESC`,
+    [row.id],
+  )
+  res.json({
+    property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) },
+    history: history.rows.map((h) => ({
+      action: h.action,
+      note: h.note,
+      at: h.created_at,
+      by: [h.first_name, h.last_name].filter(Boolean).join(' ') || 'Deleted user',
+    })),
+  })
+})
+
+// Shared by approve and reject: only a listing that is waiting for review can be decided
+const decide = async (req, res, { approved, reason }) => {
+  const before = await findPropertyWithOwner(req.params.id)
+
+  const updated = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE properties
+       SET status = $1, rejection_reason = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now(),
+           published_at = CASE WHEN $1 = 'live' THEN now() ELSE published_at END
+       WHERE id = $4 AND status = 'in_review'
+       RETURNING id`,
+      [approved ? 'live' : 'rejected', approved ? null : reason, req.user.id, before.id],
+    )
+    if (rows.length === 0) {
+      throw new ApiError(409, `This listing is "${before.status.replace('_', ' ')}", not in review, so it cannot be ${approved ? 'approved' : 'rejected'}.`, 'not_in_review')
+    }
+    await logAction(client, {
+      adminId: req.user.id,
+      action: approved ? 'property.approve' : 'property.reject',
+      targetType: 'property',
+      targetId: before.id,
+      note: reason,
+    })
+    return rows[0]
+  })
+
+  // Tell the owner. A failed email must not undo the decision.
+  sendListingDecision({ to: before.owner_email, name: before.owner_first_name, title: before.title, approved, reason })
+    .catch((err) => console.error('Could not send listing decision email:', err.message))
+
+  const row = await findPropertyWithOwner(updated.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })
+}
+
+// POST /api/admin/properties/:id/approve
+router.post('/properties/:id/approve', (req, res) => decide(req, res, { approved: true }))
+
+// POST /api/admin/properties/:id/reject  { reason }
+router.post('/properties/:id/reject', (req, res) => {
+  const { reason } = z
+    .object({ reason: z.string().trim().min(5, 'Please give a reason of at least 5 characters, so the owner knows what to fix').max(500) })
+    .parse(req.body)
+  return decide(req, res, { approved: false, reason })
+})
+
+const reasonSchema = z.string().trim().min(5, 'Please give a reason of at least 5 characters, so the owner knows why').max(500)
+
+// Takes a live listing off the site: it becomes "rejected" with the reason, so the owner can fix and resubmit.
+// Any open reports about it are closed.
+const takeDown = async (client, { before, adminId, reason }) => {
+  const { rows } = await client.query(
+    `UPDATE properties SET status = 'rejected', rejection_reason = $1, reviewed_by = $2, reviewed_at = now(), updated_at = now()
+     WHERE id = $3 AND status = 'live' RETURNING id`,
+    [reason, adminId, before.id],
+  )
+  if (rows.length === 0) {
+    throw new ApiError(409, `This listing is "${before.status.replace('_', ' ')}", not live, so it cannot be taken down.`, 'not_live')
+  }
+  await client.query(
+    `UPDATE property_reports SET status = 'resolved', resolution = 'taken_down', resolved_by = $1, resolved_at = now()
+     WHERE property_id = $2 AND status = 'open'`,
+    [adminId, before.id],
+  )
+  await logAction(client, { adminId, action: 'property.take_down', targetType: 'property', targetId: before.id, note: reason })
+}
+
+const tellOwner = (before, reason, deleted = false) =>
+  sendListingTakenDown({ to: before.owner_email, name: before.owner_first_name, title: before.title, reason, deleted })
+    .catch((err) => console.error('Could not send the take-down email:', err.message))
+
+// POST /api/admin/properties/:id/take-down  { reason }
+router.post('/properties/:id/take-down', async (req, res) => {
+  const { reason } = z.object({ reason: reasonSchema }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  await withTransaction((client) => takeDown(client, { before, adminId: req.user.id, reason }))
+  tellOwner(before, reason)
+  const row = await findPropertyWithOwner(before.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })
+})
+
+// POST /api/admin/properties/:id/delete  { reason } — admins only; removes the listing and its photos for good
+router.post('/properties/:id/delete', requireRole('admin'), async (req, res) => {
+  const { reason } = z.object({ reason: reasonSchema }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  await withTransaction(async (client) => {
+    await client.query('DELETE FROM properties WHERE id = $1', [before.id])
+    await logAction(client, { adminId: req.user.id, action: 'property.delete', targetType: 'property', targetId: before.id, note: `${before.title}: ${reason}` })
+  })
+  await deletePropertyFolder(before.id).catch(() => {})
+  tellOwner(before, reason, true)
+  res.json({ message: 'Listing deleted.' })
+})
+
+/* ---------- Reports from users ---------- */
+
+// GET /api/admin/reports?status=open&page=1 — oldest first while open, newest first once resolved
+router.get('/reports', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['open', 'resolved']).default('open'), page: pageSchema }).parse(req.query)
+  const total = await query('SELECT count(*)::int AS count FROM property_reports WHERE status = $1', [status])
+  const { rows } = await query(
+    `SELECT r.id, r.reason, r.details, r.status, r.resolution, r.created_at, r.resolved_at,
+            p.id AS property_id, p.title, p.status AS property_status, p.category, p.listing_for, p.city, p.locality,
+            u.first_name, u.last_name, u.email,
+            (SELECT count(*)::int FROM property_reports o WHERE o.property_id = r.property_id) AS reports_on_listing
+     FROM property_reports r JOIN properties p ON p.id = r.property_id JOIN users u ON u.id = r.reporter_id
+     WHERE r.status = $1
+     ORDER BY ${status === 'open' ? 'r.created_at ASC' : 'r.resolved_at DESC'}
+     LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    [status],
+  )
+  res.json({
+    reports: rows.map((r) => ({
+      id: r.id,
+      reason: r.reason,
+      details: r.details,
+      status: r.status,
+      resolution: r.resolution,
+      createdAt: r.created_at,
+      resolvedAt: r.resolved_at,
+      reportsOnListing: r.reports_on_listing,
+      reporter: { name: `${r.first_name} ${r.last_name}`, email: r.email },
+      property: {
+        id: r.property_id, title: r.title, status: r.property_status, category: r.category, listingFor: r.listing_for,
+        location: [r.locality, r.city].filter(Boolean).join(', '),
+      },
+    })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/reports/:id/resolve  { action: 'dismiss' } or { action: 'take_down', reason }
+router.post('/reports/:id/resolve', async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Report not found.', 'not_found')
+  const data = z
+    .discriminatedUnion('action', [
+      z.object({ action: z.literal('dismiss') }),
+      z.object({ action: z.literal('take_down'), reason: reasonSchema }),
+    ])
+    .parse(req.body)
+  const report = (await query('SELECT id, property_id, status FROM property_reports WHERE id = $1', [req.params.id])).rows[0]
+  if (!report) throw new ApiError(404, 'Report not found.', 'not_found')
+  if (report.status !== 'open') throw new ApiError(409, 'This report has already been handled.', 'already_resolved')
+
+  if (data.action === 'dismiss') {
+    await query(
+      `UPDATE property_reports SET status = 'resolved', resolution = 'dismissed', resolved_by = $1, resolved_at = now() WHERE id = $2`,
+      [req.user.id, report.id],
+    )
+    return res.json({ message: 'Report dismissed.' })
+  }
+  const before = await findPropertyWithOwner(report.property_id)
+  await withTransaction((client) => takeDown(client, { before, adminId: req.user.id, reason: data.reason }))
+  tellOwner(before, data.reason)
+  res.json({ message: 'Listing taken down.' })
+})
+
+/* ---------- Cities and localities (admins only) ---------- */
+
+const cityName = z.string().trim().min(2, 'Please enter the name').max(60)
+const duplicate = (err, message) => {
+  if (err.code === '23505') throw new ApiError(409, message, 'duplicate')
+  throw err
+}
+const findCity = async (id) => {
+  if (!uuid.safeParse(id).success) throw new ApiError(404, 'City not found.', 'not_found')
+  const { rows } = await query('SELECT id, name, state, launch, active FROM cities WHERE id = $1', [id])
+  if (!rows[0]) throw new ApiError(404, 'City not found.', 'not_found')
+  return rows[0]
+}
+
+// GET /api/admin/locations — every city, switched off ones too, with localities and live listing counts
+router.get('/locations', requireRole('admin'), async (req, res) => {
+  const [cities, localities] = await Promise.all([
+    query(`SELECT c.id, c.name, c.state, c.launch, c.active,
+                  (SELECT count(*)::int FROM properties p WHERE p.status = 'live' AND lower(p.city) = lower(c.name)) AS live_listings
+           FROM cities c ORDER BY c.launch DESC, c.sort_order`),
+    query(`SELECT id, city_id, name FROM localities ORDER BY ${NATURAL_ORDER}`),
+  ])
+  res.json({
+    cities: cities.rows.map((c) => ({
+      id: c.id, name: c.name, state: c.state, launch: c.launch, active: c.active, liveListings: c.live_listings,
+      localities: localities.rows.filter((l) => l.city_id === c.id).map((l) => ({ id: l.id, name: l.name })),
+    })),
+  })
+})
+
+// POST /api/admin/cities  { name, state?, launch? }
+router.post('/cities', requireRole('admin'), async (req, res) => {
+  const data = z.object({ name: cityName, state: z.string().trim().max(60).default(''), launch: z.boolean().default(false) }).parse(req.body)
+  const { rows } = await query('INSERT INTO cities (name, state, launch) VALUES ($1, $2, $3) RETURNING id', [data.name, data.state, data.launch])
+    .catch((err) => duplicate(err, `"${data.name}" is already in the list.`))
+  res.status(201).json({ city: { ...(await findCity(rows[0].id)), localities: [], liveListings: 0 } })
+})
+
+// PATCH /api/admin/cities/:id  { name?, state?, launch?, active? }
+router.patch('/cities/:id', requireRole('admin'), async (req, res) => {
+  const city = await findCity(req.params.id)
+  const data = z
+    .object({ name: cityName, state: z.string().trim().max(60), launch: z.boolean(), active: z.boolean() })
+    .partial()
+    .parse(req.body)
+  const next = { ...city, ...data }
+  await query('UPDATE cities SET name = $1, state = $2, launch = $3, active = $4 WHERE id = $5', [next.name, next.state, next.launch, next.active, city.id])
+    .catch((err) => duplicate(err, `"${next.name}" is already in the list.`))
+  res.json({ city: await findCity(city.id) })
+})
+
+// DELETE /api/admin/cities/:id — removes the city and its localities from the lists; listings are not touched
+router.delete('/cities/:id', requireRole('admin'), async (req, res) => {
+  const city = await findCity(req.params.id)
+  await query('DELETE FROM cities WHERE id = $1', [city.id])
+  res.json({ message: 'City removed.' })
+})
+
+// POST /api/admin/cities/:id/localities  { names: ['Sector 151', 'Sector 152'] } — names already there are skipped
+router.post('/cities/:id/localities', requireRole('admin'), async (req, res) => {
+  const city = await findCity(req.params.id)
+  const { names } = z.object({ names: z.array(cityName).min(1, 'Please enter at least one locality').max(100) }).parse(req.body)
+  const { rows } = await query(
+    `INSERT INTO localities (city_id, name) SELECT $1, n FROM unnest($2::text[]) AS n
+     ON CONFLICT DO NOTHING RETURNING id, name`,
+    [city.id, names.filter((n, i) => names.findIndex((o) => o.toLowerCase() === n.toLowerCase()) === i)],
+  )
+  res.status(201).json({ added: rows })
+})
+
+// DELETE /api/admin/localities/:id
+router.delete('/localities/:id', requireRole('admin'), async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Locality not found.', 'not_found')
+  const { rowCount } = await query('DELETE FROM localities WHERE id = $1', [req.params.id])
+  if (!rowCount) throw new ApiError(404, 'Locality not found.', 'not_found')
+  res.json({ message: 'Locality removed.' })
+})
+
+/* ---------- Messages from the contact page ---------- */
+
+// GET /api/admin/messages?status=new&page=1
+router.get('/messages', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['new', 'handled', 'all']).default('new'), page: pageSchema }).parse(req.query)
+  const where = status === 'all' ? '' : 'WHERE status = $1'
+  const params = status === 'all' ? [] : [status]
+  const total = await query(`SELECT count(*)::int AS count FROM contact_messages ${where}`, params)
+  const { rows } = await query(
+    `SELECT id, kind, subject, name, email, phone, message, status, created_at AS "createdAt"
+     FROM contact_messages ${where} ORDER BY created_at DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  res.json({ messages: rows, page, pageSize: PAGE_SIZE, total: total.rows[0].count })
+})
+
+// POST /api/admin/messages/:id/status  { status: 'new' | 'handled' }
+router.post('/messages/:id/status', async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Message not found.', 'not_found')
+  const { status } = z.object({ status: z.enum(['new', 'handled']) }).parse(req.body)
+  const { rows } = await query('UPDATE contact_messages SET status = $1 WHERE id = $2 RETURNING id, status', [status, req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'Message not found.', 'not_found')
+  res.json({ message: rows[0] })
+})
+
+/* ---------- Users (admins only) ---------- */
+
+// GET /api/admin/users?role=all&search=&page=1
+router.get('/users', requireRole('admin'), async (req, res) => {
+  const { role, search, page } = z
+    .object({ role: z.enum([...USER_ROLES, 'all']).default('all'), search: searchSchema, page: pageSchema })
+    .parse(req.query)
+
+  const where = []
+  const params = []
+  if (role !== 'all') {
+    params.push(role)
+    where.push(`u.role = $${params.length}`)
+  }
+  if (search) {
+    params.push(likePattern(search))
+    const n = params.length
+    where.push(`(u.email ILIKE $${n} OR u.phone ILIKE $${n} OR (u.first_name || ' ' || u.last_name) ILIKE $${n})`)
+  }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+
+  const total = await query(`SELECT count(*)::int AS count FROM users u ${whereSql}`, params)
+  const { rows } = await query(
+    `SELECT ${USER_COLUMNS.split(',').map((c) => `u.${c.trim()}`).join(', ')}, u.last_login_at,
+            (SELECT count(*)::int FROM properties p WHERE p.owner_id = u.id) AS listing_count
+     FROM users u ${whereSql} ORDER BY u.created_at DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+
+  res.json({
+    users: rows.map((r) => ({ ...toPublicUser(r), status: r.status, lastLoginAt: r.last_login_at, listingCount: r.listing_count })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/users/:id/status  { status: 'active' | 'suspended', reason? }
+router.post('/users/:id/status', requireRole('admin'), async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'User not found.', 'not_found')
+  const { status, reason } = z
+    .object({ status: z.enum(['active', 'suspended']), reason: z.string().trim().max(500).optional() })
+    .parse(req.body)
+
+  if (req.params.id === req.user.id) {
+    throw new ApiError(400, 'You cannot suspend your own account.', 'cannot_change_self')
+  }
+  const target = await query('SELECT id, role FROM users WHERE id = $1', [req.params.id])
+  if (!target.rows[0]) throw new ApiError(404, 'User not found.', 'not_found')
+  if (target.rows[0].role === 'admin') {
+    throw new ApiError(403, 'Another admin account cannot be suspended from the panel.', 'cannot_change_admin')
+  }
+
+  const user = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE users SET status = $1, updated_at = now() WHERE id = $2 RETURNING ${USER_COLUMNS}`,
+      [status, req.params.id],
+    )
+    await logAction(client, {
+      adminId: req.user.id,
+      action: status === 'suspended' ? 'user.suspend' : 'user.activate',
+      targetType: 'user',
+      targetId: req.params.id,
+      note: reason,
+    })
+    return rows[0]
+  })
+
+  res.json({ user: { ...toPublicUser(user), status: user.status } })
+})
+
+export default router

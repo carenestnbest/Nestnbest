@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import api from '../lib/api'
+import { homeFor } from '../components/ProtectedRoute'
 import assets from '../assets/assets'
 import {
   User,
@@ -11,6 +13,7 @@ import {
   Briefcase,
   Home,
   ArrowRight,
+  Search,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -40,6 +43,7 @@ const CLAY = '#B0503A'
 const INKTEXT = '#22302A'
 
 const ROLES = [
+  { id: 'buyer', label: 'Buyer', full: 'Buyer / Tenant', icon: Search, description: 'Find a property to buy or rent' },
   { id: 'owner', label: 'Owner', full: 'Property Owner', icon: Home, description: 'List your own properties' },
   { id: 'builder', label: 'Builder', full: 'Builder / Developer', icon: Building2, description: 'Showcase your projects' },
   { id: 'consultant', label: 'Consultant', full: 'Property Consultant', icon: Briefcase, description: 'Provide expert advice' },
@@ -334,6 +338,10 @@ const LedgerField = ({ label, icon: Icon, rightIcon, onRightIconClick, ...props 
 const Auth = () => {
   const navigate = useNavigate()
   const { login } = useAuth()
+  const location = useLocation()
+  // After sign-in, go back to the page the user was trying to open
+  // Staff go to the admin panel, listers to their dashboard, buyers to the home page
+  const redirectFor = (user) => location.state?.from || homeFor(user.role)
   const [isLogin, setIsLogin] = useState(true)
   const [selectedRole, setSelectedRole] = useState('owner')
   const [showPassword, setShowPassword] = useState(false)
@@ -361,6 +369,16 @@ const Auth = () => {
   const [mobileOtp, setMobileOtp] = useState('')
   const [mobileOtpVerified, setMobileOtpVerified] = useState(false)
   const [otpError, setOtpError] = useState('')
+  // Test-mode code returned by the server (never returned in production)
+  const [devCode, setDevCode] = useState('')
+  // Seconds left before another code can be requested
+  const [resendIn, setResendIn] = useState(0)
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [resendIn])
   const [otpMode, setOtpMode] = useState('sms')
   const [showOtpModeModal, setShowOtpModeModal] = useState(false)
   const [showOtpVerificationModal, setShowOtpVerificationModal] = useState(false)
@@ -392,32 +410,38 @@ const Auth = () => {
   const handleLoginSubmit = async (e) => {
     e.preventDefault()
     setError('')
-    setLoading(true)
 
-    setTimeout(() => {
-      if (loginData.email && loginData.password) {
-        const userData = {
-          id: 1,
-          name: loginData.email.split('@')[0],
-          email: loginData.email,
-          role: selectedRole,
-          avatar: `https://ui-avatars.com/api/?name=${loginData.email.split('@')[0]}&background=${INK.replace('#', '')}&color=fff`,
-        }
-        login(userData)
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all fields')
-      }
+    if (!loginData.email || !loginData.password) {
+      setError('Please fill in all fields')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const { user } = await api.post('/auth/login', {
+        email: loginData.email,
+        password: loginData.password,
+      })
+      login(user)
+      navigate(redirectFor(user))
+    } catch (err) {
+      setError(err.message)
+    } finally {
       setLoading(false)
-    }, 1000)
+    }
   }
 
   const handleSignupSubmit = async (e) => {
     e.preventDefault()
     setError('')
 
-    if (signupData.password.length < 6) {
-      setError('Password must be at least 6 characters')
+    if (!signupData.firstName || !signupData.lastName || !signupData.email || !signupData.phone || !signupData.password) {
+      setError('Please fill in all required fields')
+      return
+    }
+
+    if (signupData.password.length < 8) {
+      setError('Password must be at least 8 characters')
       return
     }
 
@@ -427,25 +451,24 @@ const Auth = () => {
     }
 
     setLoading(true)
-
-    setTimeout(() => {
-      const fullName = `${signupData.firstName} ${signupData.middleName} ${signupData.lastName}`.trim()
-      if (signupData.firstName && signupData.lastName && signupData.email && signupData.phone && signupData.password) {
-        const userData = {
-          id: Date.now(),
-          name: fullName,
-          email: signupData.email,
-          phone: signupData.phone,
-          role: selectedRole,
-          avatar: `https://ui-avatars.com/api/?name=${fullName.replace(/\s/g, '+')}&background=${INK.replace('#', '')}&color=fff`,
-        }
-        login(userData)
-        navigate('/dashboard')
-      } else {
-        setError('Please fill in all required fields')
-      }
+    try {
+      const { user } = await api.post('/auth/register', {
+        firstName: signupData.firstName,
+        middleName: signupData.middleName,
+        lastName: signupData.lastName,
+        email: signupData.email,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+        password: signupData.password,
+        role: selectedRole,
+      })
+      login(user)
+      navigate(redirectFor(user))
+    } catch (err) {
+      setError(err.message)
+    } finally {
       setLoading(false)
-    }, 1000)
+    }
   }
 
   const handleLoginChange = (e) => {
@@ -458,7 +481,23 @@ const Auth = () => {
     setError('')
   }
 
-  const handleForgotPassword = (e) => {
+  // In development the server returns the code as "devCode" so the flow can be
+  // tested without SMS or email. It is never returned in production.
+  const showDevCode = (data) => {
+    setDevCode(data?.devCode || '')
+    setResendIn(30)
+    setError('')
+    if (data?.devCode) console.info(`[dev] Verification code: ${data.devCode}`)
+  }
+
+  // Show a failed "send code" clearly: in the OTP box and in the red banner on the form
+  const showSendError = (err) => {
+    setDevCode('')
+    setOtpError(err.message)
+    setError(err.message)
+  }
+
+  const handleForgotPassword = async (e) => {
     e.preventDefault()
     setForgotError('')
 
@@ -468,12 +507,17 @@ const Auth = () => {
       return
     }
 
-    console.log('Forgot password for:', forgotEmail)
-    setForgotSuccess(true)
-    setForgotEmail('')
+    try {
+      const data = await api.post('/auth/forgot-password', { email: forgotEmail })
+      if (data?.devResetLink) console.info(`[dev] Password reset link: ${data.devResetLink}`)
+      setForgotSuccess(true)
+      setForgotEmail('')
+    } catch (err) {
+      setForgotError(err.message)
+    }
   }
 
-  const sendEmailOtp = () => {
+  const sendEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(signupData.email)) {
@@ -481,23 +525,31 @@ const Auth = () => {
       return
     }
     setEmailOtp('')
-    console.log('Sending OTP to email:', signupData.email)
-    setEmailOtpSent(true)
-    setShowEmailOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', { purpose: 'signup', channel: 'email', email: signupData.email }))
+      setEmailOtpSent(true)
+      setShowEmailOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyEmailOtp = () => {
+  const verifyEmailOtp = async () => {
     setOtpError('')
     if (emailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying email OTP:', emailOtp)
-    setEmailOtpVerified(true)
-    setShowEmailOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'signup', channel: 'email', email: signupData.email, code: emailOtp })
+      setEmailOtpVerified(true)
+      setShowEmailOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendLoginEmailOtp = () => {
+  const sendLoginEmailOtp = async () => {
     setOtpError('')
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(loginData.email)) {
@@ -505,23 +557,31 @@ const Auth = () => {
       return
     }
     setLoginEmailOtp('')
-    console.log('Sending OTP to login email:', loginData.email)
-    setLoginEmailOtpSent(true)
-    setShowLoginEmailOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', { purpose: 'login', channel: 'email', email: loginData.email }))
+      setLoginEmailOtpSent(true)
+      setShowLoginEmailOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyLoginEmailOtp = () => {
+  const verifyLoginEmailOtp = async () => {
     setOtpError('')
     if (loginEmailOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying login email OTP:', loginEmailOtp)
-    setLoginEmailOtpVerified(true)
-    setShowLoginEmailOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', { purpose: 'login', channel: 'email', email: loginData.email, code: loginEmailOtp })
+      setLoginEmailOtpVerified(true)
+      setShowLoginEmailOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
-  const sendMobileOtp = (mode) => {
+  const sendMobileOtp = async (mode) => {
     setOtpError('')
     const phoneRegex = /^\+?[0-9]+$/
     if (!phoneRegex.test(signupData.phone)) {
@@ -531,20 +591,39 @@ const Auth = () => {
     setOtpMode(mode)
     setShowOtpModeModal(false)
     setMobileOtp('')
-    console.log('Sending OTP to mobile via', mode, ':', signupData.phone)
-    setMobileOtpSent(true)
-    setShowOtpVerificationModal(true)
+    try {
+      showDevCode(await api.post('/auth/otp/send', {
+        purpose: 'signup',
+        channel: mode,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+      }))
+      setMobileOtpSent(true)
+      setShowOtpVerificationModal(true)
+    } catch (err) {
+      showSendError(err)
+    }
   }
 
-  const verifyMobileOtp = () => {
+  const verifyMobileOtp = async () => {
     setOtpError('')
     if (mobileOtp.length !== 6) {
       setOtpError('Please enter a valid 6-digit OTP')
       return
     }
-    console.log('Verifying mobile OTP:', mobileOtp)
-    setMobileOtpVerified(true)
-    setShowOtpVerificationModal(false)
+    try {
+      await api.post('/auth/otp/verify', {
+        purpose: 'signup',
+        channel: otpMode,
+        countryCode: signupData.countryCode,
+        phone: signupData.phone,
+        code: mobileOtp,
+      })
+      setMobileOtpVerified(true)
+      setShowOtpVerificationModal(false)
+    } catch (err) {
+      setOtpError(err.message)
+    }
   }
 
   return (
@@ -595,7 +674,7 @@ const Auth = () => {
             <p className="text-white/65 text-sm leading-relaxed font-body">
               {isLogin
                 ? 'Track enquiries, update listings, and hear from verified buyers — all from one account.'
-                : 'Owners, agents and builders use EstateHub to put properties in front of serious, verified buyers.'}
+                : 'Owners, agents and builders use Nestnbest to put properties in front of serious, verified buyers.'}
             </p>
 
             {/* Blueprint house diagram */}
@@ -664,7 +743,7 @@ const Auth = () => {
             <span className="w-8 h-8 flex items-center justify-center border" style={{ borderColor: BRASS, color: BRASS }}>
               <KeyRound size={15} />
             </span>
-            <span className="font-display text-lg" style={{ color: INKTEXT }}>EstateHub</span>
+            <span className="font-display text-lg" style={{ color: INKTEXT }}>Nestnbest</span>
           </div>
 
           <div
@@ -714,7 +793,7 @@ const Auth = () => {
               >
                 I am a —
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 {ROLES.map((role) => {
                   const Icon = role.icon
                   const isActive = selectedRole === role.id
@@ -784,11 +863,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={sendLoginEmailOtp}
-                        disabled={loginEmailOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK }}
                       >
-                        {loginEmailOtpSent ? 'Sent' : 'Send OTP'}
+                        {loginEmailOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {loginEmailOtpVerified && (
@@ -847,53 +925,6 @@ const Auth = () => {
                   {loading ? 'Signing in…' : 'Sign In'}
                   {!loading && <ArrowRight size={15} />}
                 </button>
-
-                {/* Social Login Divider */}
-                <div className="flex items-center gap-3 my-5">
-                  <div className="flex-1 h-px" style={{ backgroundColor: PAPER_LINE }} />
-                  <span className="text-xs text-[#8A8272] font-medium">or continue with</span>
-                  <div className="flex-1 h-px" style={{ backgroundColor: PAPER_LINE }} />
-                </div>
-
-                {/* Social Login Buttons */}
-                <div className="grid grid-cols-3 gap-3">
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="#1877F2">
-                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <linearGradient id="instagram-gradient" x1="0%" y1="100%" x2="100%" y2="0%">
-                        <stop offset="0%" stop-color="#F58529"/>
-                        <stop offset="25%" stop-color="#DD2A7F"/>
-                        <stop offset="50%" stop-color="#8134AF"/>
-                        <stop offset="75%" stop-color="#515BD4"/>
-                      </linearGradient>
-                      <path fill="url(#instagram-gradient)" d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                    </svg>
-                  </button>
-                </div>
               </form>
             ) : (
               /* ---- Signup Form ---- */
@@ -992,11 +1023,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={() => setShowOtpModeModal(true)}
-                        disabled={mobileOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK, marginTop: '1.6rem' }}
                       >
-                        {mobileOtpSent ? 'Sent' : 'Send OTP'}
+                        {mobileOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {mobileOtpVerified && (
@@ -1034,11 +1064,10 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={sendEmailOtp}
-                        disabled={emailOtpSent}
                         className="px-3 py-2 text-white text-xs font-semibold font-mono-ui uppercase tracking-wide rounded-md transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{ backgroundColor: INK, marginTop: '1.6rem' }}
                       >
-                        {emailOtpSent ? 'Sent' : 'Send OTP'}
+                        {emailOtpSent ? 'Resend' : 'Send OTP'}
                       </button>
                     )}
                     {emailOtpVerified && (
@@ -1122,53 +1151,6 @@ const Auth = () => {
                   {loading ? 'Creating account…' : 'Create Account'}
                   {!loading && <ArrowRight size={15} />}
                 </button>
-
-                {/* Social Signup Divider */}
-                <div className="flex items-center gap-3 my-5">
-                  <div className="flex-1 h-px" style={{ backgroundColor: PAPER_LINE }} />
-                  <span className="text-xs text-[#8A8272] font-medium">or continue with</span>
-                  <div className="flex-1 h-px" style={{ backgroundColor: PAPER_LINE }} />
-                </div>
-
-                {/* Social Signup Buttons */}
-                <div className="grid grid-cols-3 gap-3">
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="#1877F2">
-                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border-2 transition-all duration-200 hover:bg-slate-50"
-                    style={{ borderColor: PAPER_LINE }}
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <linearGradient id="instagram-gradient-2" x1="0%" y1="100%" x2="100%" y2="0%">
-                        <stop offset="0%" stop-color="#F58529"/>
-                        <stop offset="25%" stop-color="#DD2A7F"/>
-                        <stop offset="50%" stop-color="#8134AF"/>
-                        <stop offset="75%" stop-color="#515BD4"/>
-                      </linearGradient>
-                      <path fill="url(#instagram-gradient-2)" d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
-                    </svg>
-                  </button>
-                </div>
               </form>
             )}
           </div>
@@ -1242,11 +1224,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={sendLoginEmailOtp}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"
@@ -1337,11 +1338,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={sendEmailOtp}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"
@@ -1438,11 +1458,30 @@ const Auth = () => {
                 ))}
               </div>
 
+              {devCode && (
+                <div
+                  className="text-[11px] font-semibold text-center font-mono-ui px-3 py-2 border border-dashed rounded-lg"
+                  style={{ borderColor: BRASS, color: INKTEXT, backgroundColor: 'rgba(184,134,59,0.08)' }}
+                >
+                  Test mode — no message is sent yet. Your code is {devCode}
+                </div>
+              )}
+
               {otpError && (
                 <div className="text-[11px] font-semibold text-center" style={{ color: CLAY }}>
                   {otpError}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => sendMobileOtp(otpMode)}
+                disabled={resendIn > 0}
+                className="w-full text-xs font-semibold transition-all hover:opacity-70 disabled:opacity-50"
+                style={{ color: BRASS }}
+              >
+                {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+              </button>
 
               <button
                 type="button"

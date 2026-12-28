@@ -1,0 +1,256 @@
+# Nestnbest backend
+
+Node.js + Express + PostgreSQL API for the Nestnbest website.
+
+## What you need
+
+- Node.js 20 or newer
+- PostgreSQL 14 or newer (installed locally, or a free hosted database such as Neon or Supabase)
+
+## First-time setup (PowerShell)
+
+```powershell
+cd backend
+npm install
+Copy-Item .env.example .env
+```
+
+Open `.env` and set:
+
+- `DATABASE_URL` — your PostgreSQL connection string
+- `JWT_SECRET` — a long random string. Generate one with:
+  `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+
+Create the database (skip this if you use a hosted database):
+
+```powershell
+psql -U postgres -c "CREATE DATABASE nestnbest"
+```
+
+Create the tables:
+
+```powershell
+npm run migrate
+```
+
+## Run
+
+```powershell
+npm run dev
+```
+
+The API runs on http://localhost:5000. Check it at http://localhost:5000/api/health.
+
+Run the website in a second PowerShell window:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+The website (http://localhost:5173) forwards every `/api` call to the backend.
+
+## Testing OTP without SMS or email
+
+With `OTP_DEV_MODE=true` (the default in development) every verification code and
+password reset link is printed in the backend window, and also in the browser
+console (F12). No message is really sent until an email (SMTP) and SMS provider are
+configured. Dev mode is always off when `NODE_ENV=production`.
+
+## API (feature 1: accounts and login)
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/health` | Server and database check |
+| POST | `/api/auth/otp/send` | Send a 6-digit code by email, SMS or WhatsApp |
+| POST | `/api/auth/otp/verify` | Check a code |
+| POST | `/api/auth/register` | Create an account (buyer, owner, builder, consultant) and sign in |
+| POST | `/api/auth/login` | Sign in with email and password |
+| POST | `/api/auth/logout` | Sign out |
+| GET | `/api/auth/me` | The signed-in user |
+| POST | `/api/auth/forgot-password` | Email a password reset link |
+| POST | `/api/auth/reset-password` | Set a new password using the link |
+
+The login session is kept in an httpOnly cookie, so browser JavaScript cannot read it.
+
+## API (feature 2: post property)
+
+Only owners, builders and consultants can post. A new listing is saved as "in review"
+and is hidden from the public until it is approved.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `/api/properties` | Create a listing (send `saveAsDraft: true` to keep it as a draft) |
+| GET | `/api/properties` | Public search over live listings (filters in the address, 12 per page) |
+| GET | `/api/properties/cities` | Cities with live listings |
+| GET | `/api/properties/experts` | Builders and consultants with live listings |
+| GET | `/api/properties/:id/similar` | Up to 3 similar live listings |
+| GET | `/api/properties/mine` | My listings with counts by status |
+| GET | `/api/properties/:id` | One listing. Not-live listings are visible only to the owner and staff |
+| PUT | `/api/properties/:id` | Edit a listing. It goes back to "in review" |
+| POST | `/api/properties/:id/status` | `submit` a draft, `mark_sold` / `mark_rented` a live listing, or `relist` a closed one |
+| DELETE | `/api/properties/:id` | Delete a listing and its photos |
+| POST | `/api/properties/:id/images` | Upload photos (form fields: `images`, `category`) |
+| DELETE | `/api/properties/:id/images/:imageId` | Delete one photo |
+
+## API (feature 5: enquiries)
+
+All of these need a signed-in user. One account can contact 15 new listings in 24 hours.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/properties/:id/contact` | What this user has already done on the listing |
+| POST | `/api/properties/:id/contact` | Show the owner's phone number (`via`: `phone` or `whatsapp`) and record a lead |
+| POST | `/api/properties/:id/enquiries` | Send an enquiry (`message`, optional `name` and `phone`). The owner is emailed |
+| POST | `/api/properties/:id/report` | Report a listing (`reason`, optional `details`) |
+
+Leads inbox for listers, and the website's own forms:
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/leads` | My leads, with counts by `status` (new, contacted, visit_planned, closed, lost) |
+| PATCH | `/api/leads/:id` | Change a lead's `status` or private `notes` |
+| POST | `/api/contact` | Contact page or job application (public, 10 per hour per visitor) |
+| POST | `/api/newsletter` | Newsletter sign-up (public) |
+| GET | `/api/admin/messages` | Contact messages for the team, by `status` (new, handled, all) |
+| POST | `/api/admin/messages/:id/status` | Mark a message handled or new |
+
+Photos must be JPG, PNG or WebP, up to 5 MB each, 10 per upload and 20 per listing.
+They are saved in `backend/uploads` and served from `/uploads/...`. Back this folder up;
+it is not part of git. To move to cloud storage later, only `src/services/storage.js` changes.
+
+Listing statuses: `draft`, `in_review`, `live`, `rejected`, `sold`, `rented`, `expired`.
+
+## Admin panel (feature 3)
+
+Staff roles cannot be chosen at sign-up. To create the first admin, sign up on the website
+with the account you want, then run:
+
+```powershell
+npm run make-admin -- someone@example.com
+```
+
+Add `moderator` at the end to create a moderator instead. Sign out and in again, and the
+admin panel opens at `/admin`. Moderators review listings; only admins manage users.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/admin/stats` | Counts of listings by status and users by role |
+| GET | `/api/admin/properties` | Listings by `status` (default `in_review`), with `search` and `page` |
+| GET | `/api/admin/properties/:id` | One listing with its owner and review history |
+| POST | `/api/admin/properties/:id/approve` | Make a listing live |
+| POST | `/api/admin/properties/:id/reject` | Reject with a `reason` the owner sees |
+| GET | `/api/admin/users` | Users by `role`, with `search` and `page` (admin only) |
+| POST | `/api/admin/users/:id/status` | Suspend or reactivate a user (admin only) |
+
+Every approval, rejection and suspension is recorded in the `admin_actions` table. The owner
+is emailed when a listing is approved or rejected (printed in the console until SMTP is set).
+
+## Tests
+
+The tests need their own empty database, because they delete all rows in it.
+
+```powershell
+psql -U postgres -c "CREATE DATABASE nestnbest_test"
+$env:TEST_DATABASE_URL="postgres://postgres:YOUR_PASSWORD@localhost:5432/nestnbest_test"
+npm test
+```
+
+## Folder layout
+
+```
+backend/
+  src/
+    server.js            starts the server
+    app.js               Express app and routes
+    config.js            reads .env
+    db/pool.js           database connection
+    db/migrate.js        runs the SQL files in db/migrations
+    db/migrations/       one .sql file per database change
+    routes/              API routes, one file per feature
+    scripts/             command-line helpers (make-admin)
+    middleware/          login check, error handling
+    services/            OTP, email/SMS, tokens, photo storage
+  uploads/               property photos (created automatically, not in git)
+  test/                  automated tests
+```
+
+## Going live
+
+- Set `NODE_ENV=production`, a strong `JWT_SECRET`, and `CLIENT_URLS` to the website address.
+- Set the SMTP values so emails are really sent, and connect an SMS provider in `src/services/notifier.js`.
+- In the frontend, set `VITE_API_URL` to the backend address.
+
+## Buyer account (feature 6)
+
+All need a signed-in user. Every role has an account page at `/account`.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/shortlist/ids` | Ids of saved listings (fills in the hearts) |
+| `GET /api/me/shortlist` | Saved listings, newest first; `available: false` once a listing is no longer live |
+| `PUT /api/me/shortlist/:propertyId` | Save a live listing (up to 200) |
+| `DELETE /api/me/shortlist/:propertyId` | Remove it |
+| `GET /api/me/enquiries` | Listings this person contacted; never includes the lister's status or notes |
+| `GET /api/me/recent` | Last 12 live listings opened while signed in |
+| `DELETE /api/me/recent` | Clear that history |
+| `PATCH /api/me/profile` | Change first, middle and last name |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` |
+| `POST /api/me/delete` | `{ password }` deletes the account with its listings, photos, shortlist and enquiries; not for team accounts |
+
+## Admin tools (feature 8)
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/admin/properties/:id/take-down` | admin, moderator | `{ reason }` takes a live listing off the site (it becomes rejected with the reason), emails the owner, closes its open reports |
+| `POST /api/admin/properties/:id/delete` | admin | `{ reason }` deletes a listing and its photos for good, emails the owner |
+| `PUT /api/properties/:id` | admin | Editing someone else's listing keeps its status and is recorded as `property.edit` |
+| `GET /api/admin/reports?status=open` | admin, moderator | Reports from users, oldest first while open |
+| `POST /api/admin/reports/:id/resolve` | admin, moderator | `{ action: 'dismiss' }` or `{ action: 'take_down', reason }` |
+| `GET /api/meta/locations` | everyone | Active cities, launch cities first, with their localities |
+| `GET /api/admin/locations` | admin | Every city, hidden ones too, with locality ids and live listing counts |
+| `POST /api/admin/cities`, `PATCH /api/admin/cities/:id`, `DELETE /api/admin/cities/:id` | admin | Add, rename, mark as launch city, hide, remove |
+| `POST /api/admin/cities/:id/localities`, `DELETE /api/admin/localities/:id` | admin | `{ names: [...] }` adds localities; names already there are skipped |
+
+### Listing expiry
+
+A live listing expires `LISTING_DAYS` (default 60) days after it was published. The server checks at start-up and
+every hour, sets the status to `expired` and emails the owner. The owner renews it from the dashboard
+(`POST /api/properties/:id/status` with `{ action: 'renew' }`), which makes it live again at once for another period.
+
+## Search engines, link previews and running as one server (feature 7)
+
+| Address | What it does |
+| --- | --- |
+| `GET /robots.txt` | Keeps `/api`, `/admin`, `/dashboard`, `/account`, `/post-property` and `/auth` out of search engines |
+| `GET /sitemap.xml` | The fixed pages and every live listing |
+
+When `frontend/dist` exists (built with `npm run build` in the `frontend` folder), this server also serves the
+website. Each page is sent with its own title, description, canonical address and preview picture; listing pages
+also carry structured data (`RealEstateListing`), and a listing that is not live answers 404. So in production only
+this one server is needed:
+
+```
+cd frontend && npm run build
+cd ../backend && npm start        # website and API on http://localhost:5000
+```
+
+Set `APP_URL` to the public address (for example `https://www.nestnbest.com`): the sitemap, canonical addresses and
+preview pictures use it. Restart the server after every new build. During development nothing changes: run
+`npm run dev` in both folders and open http://localhost:5173.
+
+## Security rules (4 Jan check)
+
+- **Request origin.** Any request that changes something (`POST`, `PUT`, `PATCH`, `DELETE`) is refused with 403 `bad_origin`
+  when its `Origin` header is another website. Allowed origins are `CLIENT_URLS`, `APP_URL` and the server's own address.
+- **Login cookie.** `httpOnly`, `secure` in production, `SameSite=Lax` (set `COOKIE_SAMESITE=none` only if the website and
+  API are on different domains).
+- **Password change or reset** signs out every other device (`users.sessions_valid_from`).
+- **Login throttle.** 10 wrong passwords for one email in 15 minutes lock that email's login for the rest of the window,
+  on top of the per-address limit. Changing the password and deleting the account are limited to 10 tries per 15 minutes.
+- **Flood limit.** 1500 API requests per address per 5 minutes.
+- **Posting limit.** `LISTINGS_PER_DAY` (default 20) new listings per account in 24 hours; admins are not limited.
+- **Content security policy** allows scripts only from the site itself.
+- `npm audit` reports 0 known vulnerabilities in both folders (28 Dec 2026).
+

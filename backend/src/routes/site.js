@@ -1,0 +1,136 @@
+// What search engines and link previews need: robots.txt, sitemap.xml, and (once the website
+// has been built with "npm run build") the website itself, with the right title, description
+// and picture written into each page. WhatsApp and Facebook do not run JavaScript, so a shared
+// listing link shows the property's photo and price only because the server writes them here.
+import fs from 'node:fs'
+import path from 'node:path'
+import express, { Router } from 'express'
+import config from '../config.js'
+import { query } from '../db/pool.js'
+import { loadImages, toPublicProperty } from './properties.js'
+
+const router = Router()
+const site = config.appUrl.replace(/\/$/, '')
+
+const DETAIL_PATHS = { residential: 'property', commercial: 'commercial', industrial: 'industrial', land: 'land', pg: 'pg' }
+const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+// Same address the website builds in frontend/src/lib/search.js (propertyLink)
+export const listingPath = (p) => `/${DETAIL_PATHS[p.category] || 'property'}/${slugOf(p.title) ? `${slugOf(p.title)}-` : ''}${p.id}`
+
+const xml = (text) => String(text).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c])
+const attr = (text) => String(text).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c])
+
+// GET /robots.txt — private areas are kept out of search engines
+router.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(
+    ['User-agent: *', 'Allow: /', ...['/api/', '/admin', '/dashboard', '/account', '/post-property', '/auth', '/reset-password'].map((p) => `Disallow: ${p}`), '', `Sitemap: ${site}/sitemap.xml`, ''].join('\n'),
+  )
+})
+
+const STATIC_PAGES = ['/', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/career', '/privacy', '/terms']
+
+// GET /sitemap.xml — the fixed pages and every live listing
+router.get('/sitemap.xml', async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.id, p.title, p.category, p.updated_at FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 45000`,
+  )
+  const urls = [
+    ...STATIC_PAGES.map((page) => `<url><loc>${xml(site + page)}</loc></url>`),
+    ...rows.map((p) => `<url><loc>${xml(site + listingPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
+  ]
+  res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
+    .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`)
+})
+
+/* ---------- The built website ---------- */
+
+const DEFAULT_TITLE = 'Nestnbest — Buy, Rent & Sell Property in Noida and Greater Noida'
+const DEFAULT_DESCRIPTION = 'Find flats, villas, plots, commercial and industrial property and PG / co-living in Noida and Greater Noida. Contact owners directly and post your property for free.'
+
+const headTags = ({ title = DEFAULT_TITLE, description = DEFAULT_DESCRIPTION, image = `${site}/og-image.jpg`, url, noindex, jsonLd }) => [
+  `<title>${attr(title)}</title>`,
+  `<meta name="description" content="${attr(description)}" />`,
+  `<meta property="og:title" content="${attr(title)}" />`,
+  `<meta property="og:description" content="${attr(description)}" />`,
+  `<meta property="og:image" content="${attr(image)}" />`,
+  `<meta property="og:url" content="${attr(url)}" />`,
+  `<link rel="canonical" href="${attr(url)}" />`,
+  noindex ? '<meta name="robots" content="noindex, nofollow" />' : '',
+  // "<" is escaped so listing text can never close the script tag
+  jsonLd ? `<script type="application/ld+json" data-seo="jsonld">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : '',
+].filter(Boolean).join('\n    ')
+
+// Title, description, photo and structured data for one live listing; null when it cannot be shown
+export const listingMeta = async (id) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+  const { rows } = await query(
+    `SELECT p.* FROM properties p JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'live' AND u.status = 'active'`,
+    [id],
+  )
+  if (!rows[0]) return null
+  const images = await loadImages([id])
+  const p = toPublicProperty(rows[0], images.get(id))
+  const area = p.builtUpArea || p.superArea
+  const kind = [p.bedrooms && `${p.bedrooms} BHK`, p.subType].filter(Boolean).join(' ') || 'Property'
+  const purpose = p.listingFor === 'rent' ? 'for rent' : 'for sale'
+  const url = site + listingPath(p)
+  const photos = p.images.map((i) => site + i.url)
+  return {
+    title: `${p.title} - ${p.priceDisplay} | Nestnbest`,
+    description: `${kind} ${purpose} in ${p.location}${area ? `, ${Number(area).toLocaleString('en-IN')} ${p.areaUnit}` : ''}. Price ${p.priceDisplay}. See photos and details and contact the lister directly on Nestnbest.`,
+    image: photos[0],
+    url,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'RealEstateListing',
+      name: p.title,
+      url,
+      datePosted: p.publishedAt,
+      ...(photos.length ? { image: photos.slice(0, 6) } : {}),
+      ...(p.description ? { description: p.description.slice(0, 500) } : {}),
+      offers: { '@type': 'Offer', price: p.priceAmount, priceCurrency: 'INR', availability: 'https://schema.org/InStock' },
+      contentLocation: {
+        '@type': 'Place',
+        address: { '@type': 'PostalAddress', addressLocality: p.city || undefined, streetAddress: p.locality || undefined, postalCode: p.pincode || undefined, addressCountry: 'IN' },
+      },
+    },
+  }
+}
+
+const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password)(\/|$)/
+const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
+
+// The website is one page that draws every screen, so these addresses all get index.html
+const indexFile = path.join(config.frontendDist, 'index.html')
+export const hasWebsite = fs.existsSync(indexFile)
+
+if (hasWebsite) {
+  const template = fs.readFileSync(indexFile, 'utf8')
+  const page = (tags) => template.replace(/<!--seo-->[\s\S]*<!--\/seo-->/, tags)
+
+  // Files with a fingerprint in their name never change, so browsers may keep them for a year
+  router.use('/assets', express.static(path.join(config.frontendDist, 'assets'), { immutable: true, maxAge: '365d', index: false }))
+  router.use(express.static(config.frontendDist, { index: false, maxAge: '1h' }))
+
+  router.get(/^(?!\/(api|uploads)(\/|$)).*/, async (req, res, next) => {
+    if (path.extname(req.path)) return next() // a missing file is a 404, not the website
+    const url = site + req.path
+    let tags
+    let status = 200
+    const listing = LISTING.exec(req.path)
+    if (listing) {
+      const meta = await listingMeta(listing[2])
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Property not found | Nestnbest', url, noindex: true })
+      }
+    } else {
+      tags = headTags({ url, noindex: PRIVATE.test(req.path) })
+    }
+    res.status(status).type('html').set('Cache-Control', 'no-cache').send(page(tags))
+  })
+}
+
+export default router
