@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -18,6 +18,7 @@ const TABS = [
   { id: 'shortlist', label: 'Shortlist', icon: Heart },
   { id: 'enquiries', label: 'My enquiries', icon: MessageSquare },
   { id: 'visits', label: 'My visits', icon: CalendarDays },
+  { id: 'searches', label: 'Saved searches', icon: Bell },
   { id: 'recent', label: 'Recently viewed', icon: Clock },
   { id: 'profile', label: 'Profile', icon: User },
 ]
@@ -162,6 +163,87 @@ const EnquiriesTab = () => {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/* ---------- Saved searches ---------- */
+
+const SearchesTab = () => {
+  const navigate = useNavigate()
+  const [searches, setSearches] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/me/searches')
+      .then((res) => { if (!cancelled) setSearches(res.searches) })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  const attempt = async (send) => {
+    setError('')
+    try {
+      await send()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+  // Opening the results clears the "new" count
+  const open = (search) => attempt(async () => {
+    await api.post(`/me/searches/${search.id}/seen`).catch(() => {})
+    navigate(`/filter?${search.query}`)
+  })
+  // The tick changes at once and goes back if the server refuses
+  const setAlerts = (search, alerts) => {
+    const show = (value) => setSearches((current) => current.map((s) => (s.id === search.id ? { ...s, alerts: value } : s)))
+    show(alerts)
+    setError('')
+    api.patch(`/me/searches/${search.id}`, { alerts }).catch((err) => {
+      show(!alerts)
+      setError(err.message)
+    })
+  }
+  const remove = (search) => attempt(async () => {
+    if (!window.confirm(`Delete the saved search "${search.name}"?`)) return
+    await api.delete(`/me/searches/${search.id}`)
+    setSearches((current) => current.filter((s) => s.id !== search.id))
+  })
+
+  if (!searches && error) return <ErrorNote>Could not load your saved searches: {error}</ErrorNote>
+  if (!searches) return <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />
+  if (searches.length === 0) {
+    return <Empty icon={Bell} title="No saved searches yet" text={'Search for properties, then use "Save this search". We will email you when new ones match.'} />
+  }
+
+  return (
+    <div className="space-y-4 max-w-4xl">
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {searches.map((search) => (
+        <div key={search.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{search.name}</h3>
+              {search.newCount > 0 && <span className="px-2.5 py-1 rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: BLUE }}>{search.newCount} new</span>}
+            </div>
+            <p className="text-sm text-slate-400 mt-0.5">Saved on {day(search.createdAt)}</p>
+            <label className="inline-flex items-center gap-2 mt-3 text-sm text-slate-600 cursor-pointer">
+              <input type="checkbox" checked={search.alerts} onChange={(e) => setAlerts(search, e.target.checked)} className="w-4 h-4 accent-[#193C06]" />
+              Email me when new properties match (at most once a day)
+            </label>
+          </div>
+          <div className="flex gap-2 flex-shrink-0">
+            <button onClick={() => open(search)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>
+              View results
+              <ArrowRight size={15} />
+            </button>
+            <button onClick={() => remove(search)} aria-label={`Delete ${search.name}`} className="px-3 py-2.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50">
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -410,6 +492,7 @@ const Account = () => {
         {tab === 'shortlist' && <ShortlistTab />}
         {tab === 'enquiries' && <EnquiriesTab />}
         {tab === 'visits' && <VisitsList side="buyer" />}
+        {tab === 'searches' && <SearchesTab />}
         {tab === 'recent' && <RecentTab />}
         {tab === 'profile' && <ProfileTab />}
       </div>

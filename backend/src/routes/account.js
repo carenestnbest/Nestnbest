@@ -11,6 +11,7 @@ import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { loadImages, toCard } from './properties.js'
+import { cleanQuery, countNew } from '../services/savedSearches.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -121,6 +122,71 @@ router.get('/recent', async (req, res) => {
 router.delete('/recent', async (req, res) => {
   await query('DELETE FROM recent_views WHERE user_id = $1', [req.user.id])
   res.json({ message: 'History cleared.' })
+})
+
+/* ---------- Saved searches ---------- */
+
+const SEARCH_LIMIT = 20
+const toSearch = (row, newCount = 0) => ({
+  id: row.id, name: row.name, query: row.query, alerts: row.alerts, newCount, createdAt: row.created_at,
+})
+const findSearch = async (req) => {
+  const id = z.uuid().safeParse(req.params.id)
+  const { rows } = id.success ? await query('SELECT * FROM saved_searches WHERE id = $1 AND user_id = $2', [id.data, req.user.id]) : { rows: [] }
+  if (!rows[0]) throw new ApiError(404, 'Saved search not found.', 'not_found')
+  return rows[0]
+}
+
+// GET /api/me/searches — with how many listings were added to each since it was last opened
+router.get('/searches', async (req, res) => {
+  const { rows } = await query('SELECT * FROM saved_searches WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id])
+  res.json({ searches: await Promise.all(rows.map(async (row) => toSearch(row, await countNew(row.query, row.last_seen_at)))) })
+})
+
+// POST /api/me/searches  { name, query } — query is the search page address after the "?"
+router.post('/searches', async (req, res) => {
+  const data = z
+    .object({ name: z.string().trim().min(1, 'Please give this search a name').max(120), query: z.string().max(1500) })
+    .parse(req.body)
+  const saved = cleanQuery(data.query)
+  if (!saved) throw new ApiError(400, 'Choose at least one filter before saving the search.', 'empty_search')
+  const count = await query('SELECT count(*)::int AS count FROM saved_searches WHERE user_id = $1', [req.user.id])
+  if (count.rows[0].count >= SEARCH_LIMIT) {
+    throw new ApiError(409, `You can save up to ${SEARCH_LIMIT} searches. Delete one to add another.`, 'search_limit')
+  }
+  const { rows } = await query(
+    `INSERT INTO saved_searches (user_id, name, query) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, query) DO UPDATE SET name = EXCLUDED.name RETURNING *, (xmax = 0) AS created`,
+    [req.user.id, data.name, saved],
+  )
+  res.status(rows[0].created ? 201 : 200).json({ search: toSearch(rows[0]) })
+})
+
+// PATCH /api/me/searches/:id  { name?, alerts? }
+router.patch('/searches/:id', async (req, res) => {
+  const before = await findSearch(req)
+  const data = z.object({ name: z.string().trim().min(1).max(120), alerts: z.boolean() }).partial().parse(req.body)
+  const { rows } = await query(
+    // Switching alerts on starts from now, so old listings are not emailed
+    `UPDATE saved_searches SET name = $1, alerts = $2, last_alert_at = CASE WHEN $2 AND NOT alerts THEN now() ELSE last_alert_at END
+     WHERE id = $3 RETURNING *`,
+    [data.name ?? before.name, data.alerts ?? before.alerts, before.id],
+  )
+  res.json({ search: toSearch(rows[0], await countNew(rows[0].query, rows[0].last_seen_at)) })
+})
+
+// POST /api/me/searches/:id/seen — the person opened the results, so nothing is "new" any more
+router.post('/searches/:id/seen', async (req, res) => {
+  const before = await findSearch(req)
+  await query('UPDATE saved_searches SET last_seen_at = now() WHERE id = $1', [before.id])
+  res.json({ search: toSearch(before, 0) })
+})
+
+// DELETE /api/me/searches/:id
+router.delete('/searches/:id', async (req, res) => {
+  const before = await findSearch(req)
+  await query('DELETE FROM saved_searches WHERE id = $1', [before.id])
+  res.json({ message: 'Saved search deleted.' })
 })
 
 /* ---------- Profile, password, delete account ---------- */

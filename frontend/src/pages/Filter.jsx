@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useContext } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search,
@@ -22,8 +22,12 @@ import {
   Camera,
   ImageOff,
   AlertCircle,
+  Bell,
+  BellRing,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import { AppContext } from '../context/AppContext'
 import { useLocations } from '../lib/locations'
 import HeartButton from '../components/HeartButton'
 import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
@@ -264,6 +268,57 @@ const Filter = () => {
   }
   const first = (page - 1) * (result?.pageSize || 12) + 1
 
+  /* ----- Save this search ----- */
+  const { user } = useAuth()
+  const { openSignup } = useContext(AppContext)
+  // The search without its page number and sort order, in a fixed order, as the server stores it
+  const searchKey = new URLSearchParams(
+    [...params.entries()].filter(([key, value]) => !['page', 'sort'].includes(key) && value.trim()).sort(([a], [b]) => a.localeCompare(b)),
+  ).toString()
+  const searchName = [TYPES.find((t) => t.id === type)?.label, ...chips.map((c) => c.label)].filter(Boolean).join(' · ').slice(0, 120)
+  const [savedKeys, setSavedKeys] = useState([]) // searches this person has already saved
+  const [saveState, setSaveState] = useState('') // '', 'saving' or an error message
+  const [saveAfterLogin, setSaveAfterLogin] = useState(false)
+  const [savedLoaded, setSavedLoaded] = useState(false)
+  const userId = user?.id
+  useEffect(() => {
+    setSavedLoaded(false)
+    if (!userId) {
+      setSavedKeys([])
+      return undefined
+    }
+    let cancelled = false
+    api.get('/me/searches')
+      .then((res) => { if (!cancelled) setSavedKeys(res.searches.map((s) => s.query)) })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setSavedLoaded(true) })
+    return () => { cancelled = true }
+  }, [userId])
+  const isSaved = savedKeys.includes(searchKey)
+  const saveSearch = async () => {
+    if (!user) {
+      setSaveAfterLogin(true)
+      openSignup('login')
+      return
+    }
+    setSaveState('saving')
+    try {
+      const { search } = await api.post('/me/searches', { name: searchName, query: searchKey })
+      setSavedKeys((keys) => [...new Set([...keys, search.query])])
+      setSaveState('')
+    } catch (err) {
+      setSaveState(err.message)
+    }
+  }
+  // Carry on after sign-in
+  useEffect(() => {
+    if (!user || !saveAfterLogin || !savedLoaded) return
+    setSaveAfterLogin(false)
+    if (!isSaved) saveSearch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, saveAfterLogin, savedLoaded])
+  useEffect(() => setSaveState(''), [searchKey])
+
   return (
     <div className="w-full bg-white pt-32 min-h-screen">
       {/* Header */}
@@ -412,6 +467,18 @@ const Filter = () => {
                   <>Showing <span className="font-semibold" style={{ color: NAVY }}>{first} - {Math.min(first + (result?.properties.length || 1) - 1, total)}</span> of <span className="font-semibold" style={{ color: NAVY }}>{total}</span> {total === 1 ? 'property' : 'properties'}</>
                 )}
               </p>
+              <div className="flex flex-wrap items-center gap-3">
+              {searchKey && (isSaved ? (
+                <Link to="/account?tab=searches" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm font-semibold">
+                  <BellRing size={15} />
+                  Search saved
+                </Link>
+              ) : (
+                <button type="button" onClick={saveSearch} disabled={saveState === 'saving'} title="Get an email when new properties match this search" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold hover:border-[#1E88E5] transition-colors disabled:opacity-60" style={{ color: NAVY }}>
+                  <Bell size={15} />
+                  {saveState === 'saving' ? 'Saving...' : 'Save this search'}
+                </button>
+              ))}
               <label className="flex items-center gap-2 text-sm text-slate-600">
                 Sort by:
                 <select
@@ -423,6 +490,13 @@ const Filter = () => {
                   {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </label>
+              </div>
+            {saveState && saveState !== 'saving' && (
+              <p role="alert" className="flex items-center gap-2 text-sm font-medium text-red-600 mb-4">
+                <AlertCircle size={15} />
+                {saveState}
+              </p>
+            )}
             </div>
 
             {error && (

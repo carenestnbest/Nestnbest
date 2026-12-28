@@ -294,3 +294,19 @@ Photos uploaded before this was added are cleaned with `npm run reprocess-photos
 - 400 `invalid_pincode`, 404 `pincode_not_found`, 503 `lookup_unavailable` (the form then asks the owner to type).
 - To correct or add a PIN code: `INSERT INTO pincodes (pincode, city, district, state, source) VALUES (...)`.
 
+## Saved searches and alerts (feature 12)
+
+All need a signed-in user. A search is saved as the search page's address after the `?`, without `page` and `sort`.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/searches` | Saved searches with `newCount` = live listings added since the search was last opened |
+| `POST /api/me/searches` | `{ name, query }` saves a search (up to 20); the same search again only renames it |
+| `PATCH /api/me/searches/:id` | `{ name?, alerts? }` |
+| `POST /api/me/searches/:id/seen` | Resets `newCount` |
+| `DELETE /api/me/searches/:id` | Removes it |
+
+**Alerts.** The server checks at start-up and every hour. For each search with alerts on that was not emailed in the
+last 24 hours, it emails the listings added since the last email (five titles and a link to the rest). A day with
+nothing new sends nothing.
+
