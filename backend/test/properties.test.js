@@ -324,3 +324,23 @@ test('changing photos on a live listing sends it back to review; sold listings a
   await setStatus('sold')
   assert.equal((await api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)).status, 409)
 })
+
+test('compare returns up to three live listings, in the order asked, without private details', async () => {
+  const { api } = await signUp('owner')
+  const ids = []
+  for (const title of ['One', 'Two', 'Three', 'Four']) ids.push((await api('POST', '/api/properties', { ...listing, title, contactPhone: '98111 22233' })).body.property.id)
+  await pool.query(`UPDATE properties SET status = 'live', published_at = now() WHERE id = ANY($1)`, [ids.slice(0, 3)])
+  const visitor = makeClient()
+
+  const res = await visitor('GET', `/api/properties/compare?ids=${ids[2]},${ids[0]},not-an-id,${ids[2]}`)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.properties.map((p) => p.title), ['Three', 'One'])
+  const text = JSON.stringify(res.body)
+  for (const hidden of ['98111', 'contactPhone', 'ownerId', 'views']) assert.equal(text.includes(hidden), false, hidden)
+  assert.ok('amenities' in res.body.properties[0] && 'priceAmount' in res.body.properties[0])
+
+  // Never more than three; a listing that is not live is left out
+  assert.equal((await visitor('GET', `/api/properties/compare?ids=${ids.join(',')}`)).body.properties.length, 3)
+  assert.deepEqual((await visitor('GET', `/api/properties/compare?ids=${ids[3]}`)).body.properties, [])
+  assert.deepEqual((await visitor('GET', '/api/properties/compare')).body.properties, [])
+})

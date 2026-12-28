@@ -295,6 +295,27 @@ router.get('/', async (req, res) => {
   })
 })
 
+// What the public may see of a listing: no contact details, owner, moderation notes or view count
+const PRIVATE_FIELDS = ['contactName', 'contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason', 'views', 'expiresAt']
+
+// GET /api/properties/compare?ids=a,b,c — up to 3 live listings in full, in the order asked, for the compare page
+router.get('/compare', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').split(','))].filter((id) => uuidSchema.safeParse(id).success).slice(0, 3)
+  if (ids.length === 0) return res.json({ properties: [] })
+  const { rows } = await query(
+    `SELECT p.* FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.id = ANY($1) AND p.status = 'live' AND u.status = 'active'`,
+    [ids],
+  )
+  const images = await loadImages(rows.map((r) => r.id))
+  const properties = ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean).map((row) => {
+    const p = toPublicProperty(row, images.get(row.id))
+    for (const key of PRIVATE_FIELDS) delete p[key]
+    return { ...p, photoCount: p.images.length, images: undefined }
+  })
+  res.json({ properties })
+})
+
 // GET /api/properties/cities — cities that have live listings, with how many
 router.get('/cities', async (req, res) => {
   const { rows } = await query(

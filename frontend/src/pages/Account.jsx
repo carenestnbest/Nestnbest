@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -69,6 +69,10 @@ const useList = (path, key = 0) => {
 const ShortlistTab = () => {
   const { data, error } = useList('/me/shortlist')
   const { isSaved, toggle } = useShortlist()
+  const navigate = useNavigate()
+  // Up to three properties ticked for the side-by-side comparison
+  const [picked, setPicked] = useState([])
+  const pick = (id) => setPicked((current) => (current.includes(id) ? current.filter((x) => x !== id) : current.length < 3 ? [...current, id] : current))
   if (error) return <ErrorNote>Could not load your shortlist: {error}</ErrorNote>
   if (!data) return <Loading />
 
@@ -79,12 +83,37 @@ const ShortlistTab = () => {
   }
   const open = saved.filter((p) => p.available)
   const closed = saved.filter((p) => !p.available)
+  const chosen = picked.filter((id) => open.some((p) => p.id === id))
 
   return (
     <>
       {open.length > 0 && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {open.map((p) => <PropertyCard key={p.id} property={p} />)}
+          {open.map((p) => (
+            <div key={p.id} className="flex flex-col">
+              <div className="flex-1"><PropertyCard property={p} /></div>
+              {open.length > 1 && (
+                <label className={`flex items-center gap-2 mt-3 px-4 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer transition-colors ${chosen.includes(p.id) ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 bg-white text-slate-600'} ${!chosen.includes(p.id) && chosen.length >= 3 ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                  <input type="checkbox" checked={chosen.includes(p.id)} disabled={!chosen.includes(p.id) && chosen.length >= 3} onChange={() => pick(p.id)} className="w-4 h-4 accent-[#193C06]" />
+                  Compare
+                </label>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {chosen.length > 0 && (
+        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-slate-900 text-white shadow-xl">
+          <p className="text-sm font-medium">
+            {chosen.length} of 3 selected{chosen.length < 2 ? '. Tick one more to compare.' : ''}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setPicked([])} className="px-4 py-2 rounded-lg border border-white/30 text-sm font-semibold hover:bg-white/10">Clear</button>
+            <button onClick={() => navigate(`/compare?ids=${chosen.join(',')}`)} disabled={chosen.length < 2} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-slate-900 text-sm font-semibold disabled:opacity-40">
+              <Scale size={15} />
+              Compare
+            </button>
+          </div>
         </div>
       )}
       {closed.length > 0 && (

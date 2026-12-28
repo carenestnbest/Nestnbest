@@ -15,6 +15,7 @@ import { useRouteSeo } from './lib/seo'
 
 // Pages most visitors never open are downloaded only when needed, so the first page loads faster
 const Account = lazy(() => import('./pages/Account'))
+const Compare = lazy(() => import('./pages/Compare'))
 const About = lazy(() => import('./pages/About'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Career = lazy(() => import('./pages/Career'))
@@ -97,6 +98,7 @@ const App = () => {
               <Route path="/insight" element={<Insight />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
               <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
+              <Route path="/compare" element={<Compare />} />
               <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
               <Route path="/admin" element={<ProtectedRoute roles={STAFF_ROLES}><Admin /></ProtectedRoute>} />
               <Route path="/privacy" element={<Legal type="privacy" />} />

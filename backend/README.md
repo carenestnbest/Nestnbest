@@ -310,3 +310,9 @@ All need a signed-in user. A search is saved as the search page's address after 
 last 24 hours, it emails the listings added since the last email (five titles and a link to the rest). A day with
 nothing new sends nothing.
 
+## Compare properties (feature 13)
+
+`GET /api/properties/compare?ids=<id>,<id>,<id>` returns up to three live listings in full, in the order asked, without
+contact details. It needs no login, so a comparison link (`/compare?ids=...`) can be shared. Listings that are no
+longer live are left out.
+
