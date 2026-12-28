@@ -7,6 +7,8 @@ import Footer from './components/Footer'
 import Signup from './components/Signup'
 import AppContextProvider from './context/AppContext'
 import { AuthProvider } from './context/AuthContext'
+import { ShortlistProvider } from './context/ShortlistContext'
+import Account from './pages/Account'
 import About from './pages/About'
 import Contact from './pages/Contact'
 import Career from './pages/Career'
@@ -60,6 +62,7 @@ const App = () => {
   return (
     <AuthProvider>
       <AppContextProvider>
+        <ShortlistProvider>
         <div>
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}
@@ -83,6 +86,7 @@ const App = () => {
               <Route path="/insight" element={<Insight />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
               <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
+              <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
               <Route path="/admin" element={<ProtectedRoute roles={STAFF_ROLES}><Admin /></ProtectedRoute>} />
               <Route path="/privacy" element={<Legal type="privacy" />} />
               <Route path="/terms" element={<Legal type="terms" />} />
@@ -93,6 +97,7 @@ const App = () => {
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}
         </div>
+        </ShortlistProvider>
       </AppContextProvider>
     </AuthProvider>
   )

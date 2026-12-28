@@ -181,3 +181,21 @@ backend/
 - Set `NODE_ENV=production`, a strong `JWT_SECRET`, and `CLIENT_URLS` to the website address.
 - Set the SMTP values so emails are really sent, and connect an SMS provider in `src/services/notifier.js`.
 - In the frontend, set `VITE_API_URL` to the backend address.
+
+## Buyer account (feature 6)
+
+All need a signed-in user. Every role has an account page at `/account`.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/shortlist/ids` | Ids of saved listings (fills in the hearts) |
+| `GET /api/me/shortlist` | Saved listings, newest first; `available: false` once a listing is no longer live |
+| `PUT /api/me/shortlist/:propertyId` | Save a live listing (up to 200) |
+| `DELETE /api/me/shortlist/:propertyId` | Remove it |
+| `GET /api/me/enquiries` | Listings this person contacted; never includes the lister's status or notes |
+| `GET /api/me/recent` | Last 12 live listings opened while signed in |
+| `DELETE /api/me/recent` | Clear that history |
+| `PATCH /api/me/profile` | Change first, middle and last name |
+| `POST /api/me/password` | `{ currentPassword, newPassword }` |
+| `POST /api/me/delete` | `{ password }` deletes the account with its listings, photos, shortlist and enquiries; not for team accounts |
+

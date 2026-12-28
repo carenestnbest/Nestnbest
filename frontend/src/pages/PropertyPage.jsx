@@ -36,6 +36,7 @@ import { TYPES, areaText, formatMoney, idFromLink, propertyLink } from '../lib/s
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
 import ContactPanel from '../components/ContactPanel'
+import HeartButton from '../components/HeartButton'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -263,17 +264,20 @@ const PropertyPage = () => {
                 {p.reraId && <span className="flex items-center gap-1.5"><ShieldCheck size={14} />RERA: {p.reraId}</span>}
               </div>
             </div>
-            <div className="flex items-center justify-between lg:justify-end gap-4 flex-shrink-0">
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 flex-shrink-0">
               <div className="lg:text-right">
                 <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
                 <p className="text-slate-500 text-xs mt-0.5">
                   {[p.listingFor === 'sale' && area && `₹${Math.round(p.priceAmount / area).toLocaleString('en-IN')} per ${p.areaUnit}`, p.priceNegotiable && 'Negotiable'].filter(Boolean).join(' · ')}
                 </p>
               </div>
-              <button onClick={share} className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                <Share2 size={16} />
-                {copied ? 'Link copied' : 'Share'}
-              </button>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {p.status === 'live' && <HeartButton propertyId={p.id} variant="pill" />}
+                <button onClick={share} className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
+                  <Share2 size={16} />
+                  {copied ? 'Link copied' : 'Share'}
+                </button>
+              </div>
             </div>
           </div>
           {facts.length > 0 && (

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { LAUNCH_CITIES } from '../lib/locations'
+import HeartButton from '../components/HeartButton'
 import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
 
 const NAVY = '#193C06'
@@ -119,6 +120,7 @@ const PropertyCard = ({ property: p }) => {
             </div>
           )}
           <span className="absolute bottom-3 right-3 px-2 py-1 rounded-full text-xs font-semibold bg-white/90 text-slate-700">{postedAgo(p.publishedAt)}</span>
+          <HeartButton propertyId={p.id} className="absolute top-3 right-3" />
           {p.photoCount > 0 && (
             <span className="absolute bottom-3 left-3 flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-black/60 text-white">
               <Camera size={12} />

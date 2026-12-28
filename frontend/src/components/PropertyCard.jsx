@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2 } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 import { areaText, propertyLink } from '../lib/search'
+import HeartButton from './HeartButton'
 
 const NAVY = '#193C06'
 
@@ -24,6 +25,7 @@ const PropertyCard = ({ property: p, compact = false }) => (
       <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold text-white bg-black/60">
         {p.listingFor === 'rent' ? 'For Rent' : 'For Sale'}
       </span>
+      <HeartButton propertyId={p.id} className="absolute top-3 right-3" />
     </div>
 
     <div className={`${compact ? 'p-4' : 'p-6'} flex flex-col flex-1`}>

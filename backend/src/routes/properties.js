@@ -255,7 +255,7 @@ router.get('/mine', requireAuth, async (req, res) => {
 })
 
 // What a search result card shows
-const toCard = (row, images = []) => {
+export const toCard = (row, images = []) => {
   const p = toPublicProperty(row, images)
   return {
     id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
@@ -339,6 +339,19 @@ router.get('/:id', optionalAuth, async (req, res) => {
       throw new ApiError(404, 'Property not found.', 'not_found')
     }
     if (isNewView(property.id, req.ip)) await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
+    // Remembered for the buyer's "Recently viewed" list; only the latest 30 are kept
+    if (req.user) {
+      await query(
+        `INSERT INTO recent_views (user_id, property_id) VALUES ($1, $2)
+         ON CONFLICT (user_id, property_id) DO UPDATE SET viewed_at = now()`,
+        [req.user.id, property.id],
+      )
+      await query(
+        `DELETE FROM recent_views WHERE user_id = $1 AND property_id NOT IN
+           (SELECT property_id FROM recent_views WHERE user_id = $1 ORDER BY viewed_at DESC LIMIT 30)`,
+        [req.user.id],
+      )
+    }
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))

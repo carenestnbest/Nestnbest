@@ -21,6 +21,9 @@ import {
   Search,
   LocateFixed,
   Mic,
+  Heart,
+  MessageSquare,
+  Settings,
 } from 'lucide-react'
 
 const GREEN = '#193C06'
@@ -636,6 +639,18 @@ const Navbar = ({ showNavbar = true }) => {
                               </Link>
                             </>
                           )}
+                          <Link to="/account" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <Heart size={16} className="text-slate-400" />
+                            My Shortlist
+                          </Link>
+                          <Link to="/account?tab=enquiries" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <MessageSquare size={16} className="text-slate-400" />
+                            My Enquiries
+                          </Link>
+                          <Link to="/account?tab=profile" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                            <Settings size={16} className="text-slate-400" />
+                            My Profile
+                          </Link>
                           <div className="my-2 border-t border-slate-100" />
                           <button onClick={() => { setIsUserDropdownOpen(false); logout() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors duration-200">
                             <X size={16} className="text-red-400" />
@@ -809,6 +824,10 @@ const Navbar = ({ showNavbar = true }) => {
                         <span>Dashboard</span>
                       </Link>
                     )}
+                    <Link to="/account" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-gray-50 transition-all duration-200">
+                      <Heart size={18} />
+                      <span>My Account</span>
+                    </Link>
                     <button onClick={() => { setIsMenuOpen(false); logout() }} className="flex items-center space-x-2 text-red-600 hover:text-red-700 font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
                       <X size={18} />
                       <span>Logout</span>
