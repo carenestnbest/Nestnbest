@@ -4,6 +4,7 @@ import { Building2, Plus, Pencil, Trash2, ExternalLink, AlertCircle, CheckCircle
 import api, { fileUrl } from '../lib/api'
 import { projectLink } from '../lib/search'
 import { useLocations } from '../lib/locations'
+import { usePincode } from '../lib/usePincode'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -43,7 +44,7 @@ const Field = ({ label, required, children }) => (
 )
 
 const ProjectForm = ({ project, listings, onDone, onCancel }) => {
-  const { popularCities } = useLocations()
+  const { popularCities, localitiesOf } = useLocations()
   const [form, setForm] = useState(() => (project ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, project[k] ?? EMPTY[k]])) } : EMPTY))
   const [priceMin, setPriceMin] = useState(() => splitPrice(project?.priceMin))
   const [priceMax, setPriceMax] = useState(() => splitPrice(project?.priceMax))
@@ -54,6 +55,8 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
   const [error, setError] = useState('')
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }))
+  // Typing the PIN code fills in the city; the lister can still change it
+  const pin = usePincode((found) => setForm((f) => ({ ...f, city: found.city || f.city })))
   const toggleAmenity = (name) => setForm((f) => ({ ...f, amenities: f.amenities.includes(name) ? f.amenities.filter((a) => a !== name) : [...f.amenities, name] }))
   const choosePhotos = (e) => {
     const room = MAX_PHOTOS - photos.length - newPhotos.length
@@ -151,13 +154,32 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 space-y-4">
         <h2 className="font-bold" style={{ color: NAVY }}>Location</h2>
         <div className="grid sm:grid-cols-3 gap-4">
+          <Field label="PIN code">
+            <input
+              className={`${FIELD} mt-1.5`}
+              value={form.pincode}
+              onChange={(e) => { set('pincode')(e); pin.check(e.target.value) }}
+              inputMode="numeric"
+              maxLength={6}
+              pattern="[1-9][0-9]{5}"
+              title="6-digit PIN code"
+              placeholder="E.g., 201310"
+            />
+          </Field>
           <Field label="City" required>
             <input className={`${FIELD} mt-1.5`} list="project-cities" value={form.city} onChange={set('city')} required minLength={2} maxLength={60} placeholder="E.g., Noida" />
             <datalist id="project-cities">{popularCities.map((c) => <option key={c.name} value={c.name} />)}</datalist>
           </Field>
-          <Field label="Locality"><input className={`${FIELD} mt-1.5`} value={form.locality} onChange={set('locality')} maxLength={120} placeholder="E.g., Sector 150" /></Field>
-          <Field label="PIN code"><input className={`${FIELD} mt-1.5`} value={form.pincode} onChange={set('pincode')} inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" title="6-digit PIN code" placeholder="E.g., 201310" /></Field>
+          <Field label="Locality">
+            <input className={`${FIELD} mt-1.5`} list="project-localities" value={form.locality} onChange={set('locality')} maxLength={120} placeholder="E.g., Sector 150" />
+            <datalist id="project-localities">{[...new Set([...pin.localities, ...localitiesOf(form.city)])].map((o) => <option key={o} value={o} />)}</datalist>
+          </Field>
         </div>
+        {pin.note && (
+          <p role="status" className={`-mt-1 text-xs font-medium ${pin.note.kind === 'ok' ? 'text-emerald-700' : pin.note.kind === 'warn' ? 'text-amber-700' : 'text-slate-500'}`}>
+            {pin.note.text}
+          </p>
+        )}
         <Field label="Address"><input className={`${FIELD} mt-1.5`} value={form.address} onChange={set('address')} maxLength={300} placeholder="Plot number, road, landmark" /></Field>
       </div>
 
