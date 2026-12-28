@@ -270,3 +270,27 @@ Actions: the lister can `confirm`, `propose` (another date and time), `decline` 
 the buyer can `accept` a proposed time and `cancel`. Both sides are emailed at each step. The buyer is shown the
 lister's phone number only once the visit is confirmed. A confirmed visit sets the lead to "Visit planned".
 
+## Photo processing (feature 10)
+
+Every uploaded photo is redrawn with `sharp` before it is saved:
+
+- the hidden camera data (GPS position, phone model, date) is removed
+- it is turned upright, shrunk to at most 1920 px on its longer side, and saved as JPG
+- a small copy (at most 640 px) is saved beside it as `<name>-s.jpg` for cards; the API returns it as `thumbUrl` and
+  cards use it as `coverImage`
+- a file that is not a real JPG, PNG or WebP image, or is damaged, is refused
+
+Photos uploaded before this was added are cleaned with `npm run reprocess-photos` (safe to run again).
+
+## PIN code lookup (feature 11)
+
+`GET /api/meta/pincode/201301` returns `{ pincode, city, district, state, localities }` for the post-property form.
+
+- PIN codes of the launch area are stored in the `pincodes` table (migration 012) and answered at once.
+- Any other PIN code is asked from India Post's public service (`api.postalpincode.in`) once, with a 5-second limit,
+  and then remembered in the same table.
+- India Post knows districts, not cities. The district is used as the city, Delhi's districts become "Delhi", and for
+  Gautam Buddha Nagar PIN codes that are not in our list the city is left empty for the owner to type.
+- 400 `invalid_pincode`, 404 `pincode_not_found`, 503 `lookup_unavailable` (the form then asks the owner to type).
+- To correct or add a PIN code: `INSERT INTO pincodes (pincode, city, district, state, source) VALUES (...)`.
+

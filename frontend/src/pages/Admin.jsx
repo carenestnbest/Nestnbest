@@ -576,7 +576,7 @@ const ListingsTab = ({ status, setStatus }) => {
           <div key={p.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden hover:shadow-lg transition-all duration-300 flex flex-col sm:flex-row">
             <div className="sm:w-52 h-40 sm:h-auto flex-shrink-0 bg-slate-100">
               {p.coverImage ? (
-                <img src={fileUrl(p.coverImage)} alt={p.title} className="w-full h-full object-cover" />
+                <img src={fileUrl(p.coverThumb || p.coverImage)} loading="lazy" alt={p.title} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full min-h-[8rem] flex flex-col items-center justify-center text-slate-400">
                   <ImageOff size={28} />

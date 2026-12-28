@@ -67,7 +67,7 @@ const Gallery = ({ images, title, badge }) => {
           <div className={`hidden lg:grid gap-3 h-[420px] ${side.length > 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {side.map((img, i) => (
               <button key={img.id} onClick={() => { setActive(i + 1); if (i === 3 && count > 5) setFull(true) }} className="relative rounded-xl overflow-hidden min-h-0">
-                <img src={fileUrl(img.url)} alt={`${title}, photo ${i + 2}`} className="w-full h-full object-cover hover:scale-105 transition-transform duration-300" />
+                <img src={fileUrl(img.thumbUrl || img.url)} loading="lazy" alt={`${title}, photo ${i + 2}`} className="w-full h-full object-cover hover:scale-105 transition-transform duration-300" />
                 {i === 3 && count > 5 && <span className="absolute inset-0 bg-black/50 text-white font-bold flex items-center justify-center">+{count - 5} photos</span>}
               </button>
             ))}

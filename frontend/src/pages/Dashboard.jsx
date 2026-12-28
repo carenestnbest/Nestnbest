@@ -78,7 +78,7 @@ const toCard = (p) => ({
   views: p.views,
   inquiries: p.enquiries || 0, // buyers who sent an enquiry or opened the phone number
   postedDate: new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-  image: fileUrl(p.coverImage),
+  image: fileUrl(p.coverThumb || p.coverImage),
 })
 
 // Whole days until a live listing expires; null when it has no expiry date

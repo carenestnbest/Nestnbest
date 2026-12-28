@@ -151,8 +151,10 @@ export const toPublicProperty = (row, images = []) => ({
   publishedAt: row.published_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  images: images.map((img) => ({ id: img.id, category: img.category, url: img.url })),
+  // thumbUrl is the small copy for cards; photos uploaded before it existed use the large one
+  images: images.map((img) => ({ id: img.id, category: img.category, url: img.url, thumbUrl: img.thumb_url || img.url })),
   coverImage: images[0]?.url || null,
+  coverThumb: images[0]?.thumb_url || images[0]?.url || null,
 })
 
 // Database column for each input field
@@ -186,7 +188,7 @@ const toRow = (data) => {
 export const loadImages = async (propertyIds) => {
   if (propertyIds.length === 0) return new Map()
   const { rows } = await query(
-    `SELECT id, property_id, category, url FROM property_images
+    `SELECT id, property_id, category, url, thumb_url FROM property_images
      WHERE property_id = ANY($1) ORDER BY sort_order, created_at`,
     [propertyIds],
   )
@@ -273,7 +275,7 @@ export const toCard = (row, images = []) => {
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),
-    publishedAt: p.publishedAt || p.createdAt, photoCount: images.length, coverImage: p.coverImage,
+    publishedAt: p.publishedAt || p.createdAt, photoCount: images.length, coverImage: p.coverThumb,
   }
 }
 
@@ -493,18 +495,19 @@ router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
   const saved = []
   try {
     for (const file of files) {
-      const url = await savePropertyImage(property.id, file.buffer)
-      if (!url) throw new ApiError(400, 'Only JPG, PNG or WebP photos can be uploaded.', 'invalid_image')
-      saved.push(url)
+      const image = await savePropertyImage(property.id, file.buffer)
+      if (!image) throw new ApiError(400, 'Only JPG, PNG or WebP photos can be uploaded. One of the files is not a photo or is damaged.', 'invalid_image')
+      saved.push(image)
     }
     const images = await withTransaction(async (client) => {
       const rows = []
       let order = existing.rows[0].last
-      for (const url of saved) {
+      for (const image of saved) {
         order += 1
         const result = await client.query(
-          'INSERT INTO property_images (property_id, category, url, sort_order) VALUES ($1, $2, $3, $4) RETURNING id, category, url',
-          [property.id, category, url, order],
+          `INSERT INTO property_images (property_id, category, url, thumb_url, sort_order) VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, category, url, thumb_url AS "thumbUrl"`,
+          [property.id, category, image.url, image.thumbUrl, order],
         )
         rows.push(result.rows[0])
       }
@@ -514,7 +517,7 @@ router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
     res.status(201).json({ images })
   } catch (err) {
     // Do not leave half-uploaded files behind
-    await Promise.all(saved.map((url) => deleteFile(url)))
+    await Promise.all(saved.flatMap((image) => [deleteFile(image.url), deleteFile(image.thumbUrl)]))
     throw err
   }
 })
@@ -524,10 +527,10 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   const property = await findOwnProperty(req)
   checkPhotosEditable(property)
   if (!uuidSchema.safeParse(req.params.imageId).success) throw new ApiError(404, 'Photo not found.', 'not_found')
-  const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url', [req.params.imageId, property.id])
+  const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url, thumb_url', [req.params.imageId, property.id])
   if (!rows[0]) throw new ApiError(404, 'Photo not found.', 'not_found')
   await reviewAgainIfLive({ query }, property, req.user)
-  await deleteFile(rows[0].url)
+  await Promise.all([deleteFile(rows[0].url), deleteFile(rows[0].thumb_url)])
   res.json({ message: 'Photo deleted.' })
 })
 
