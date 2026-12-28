@@ -297,3 +297,19 @@ export const menuLink = (menu, group, item) => {
   }
   return `/filter?${params}`
 }
+
+/* ---------- Links to one property ---------- */
+
+export const DETAIL_PATHS = { residential: 'property', commercial: 'commercial', industrial: 'industrial', land: 'land', pg: 'pg' }
+
+// /property/3-bhk-flat-in-sector-62-noida-<id>. Only the id at the end is used to find the listing.
+export const propertyLink = (p) => {
+  const words = p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+  return `/${DETAIL_PATHS[p.category] || 'property'}/${words ? `${words}-` : ''}${p.id}`
+}
+export const idFromLink = (text) => (text || '').slice(-36)
+
+export const areaText = (p) => {
+  const area = p.builtUpArea || p.superArea
+  return area ? `${area.toLocaleString('en-IN')} ${p.areaUnit}` : ''
+}

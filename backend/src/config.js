@@ -40,6 +40,9 @@ const config = {
 
   resetTokenTtlMinutes: 30,
 
+  // How many new listings one account may contact in 24 hours
+  contactsPerDay: Number(env.CONTACTS_PER_DAY || 15),
+
   // Property images. Leave UPLOAD_DIR empty to use backend/uploads.
   uploadDir: env.UPLOAD_DIR || '',
   maxImageSizeMb: 5,

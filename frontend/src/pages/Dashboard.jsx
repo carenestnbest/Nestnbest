@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
+import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
 import {
   Home,
@@ -71,7 +72,7 @@ const toCard = (p) => ({
   listingFor: p.listingFor,
   full: p,
   views: p.views,
-  inquiries: 0, // enquiries arrive with the leads feature
+  inquiries: p.enquiries || 0, // buyers who sent an enquiry or opened the phone number
   postedDate: new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
   image: fileUrl(p.coverImage),
 })
@@ -512,6 +513,9 @@ const Dashboard = () => {
                     <span className="text-xs font-bold tracking-wider uppercase" style={{ color: BLUE }}>Your listing</span>
                     <h2 className="text-xl sm:text-2xl font-bold mt-1" style={{ color: NAVY }}>{viewing.title}</h2>
                     <p className="flex items-center gap-1.5 text-sm text-slate-500 mt-2"><MapPin size={14} />{viewing.location}</p>
+                    <a href={propertyLink(viewing)} target="_blank" rel="noreferrer" className="inline-block mt-2 text-sm font-semibold hover:underline" style={{ color: BLUE }}>
+                      {viewing.status === 'live' ? 'Open the page buyers see' : 'Preview the page buyers will see'}
+                    </a>
                   </div>
                   <button onClick={() => setViewing(null)} aria-label="Close" className="p-2 rounded-lg hover:bg-slate-100 flex-shrink-0">
                     <X size={22} />

@@ -25,7 +25,7 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { LAUNCH_CITIES } from '../lib/locations'
-import { TYPES, SORTS, FILTERS, filtersFor, listOf, withType } from '../lib/search'
+import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -105,7 +105,7 @@ const PropertyCard = ({ property: p }) => {
   const area = p.builtUpArea || p.superArea
   return (
     <Link
-      to={`/listing/${p.id}`}
+      to={propertyLink(p)}
       className="block bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden"
     >
       <div className="flex flex-col md:flex-row">

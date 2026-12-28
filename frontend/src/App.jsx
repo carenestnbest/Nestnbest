@@ -12,22 +12,17 @@ import Contact from './pages/Contact'
 import Career from './pages/Career'
 import Blog from './pages/Blog'
 import Filter from './pages/Filter'
-import PropertyDetail from './pages/PropertyDetail'
-import LandDetail from './pages/LandDetail'
-import CommercialDetail from './pages/CommercialDetail'
-import IndustrialDetail from './pages/IndustrialDetail'
 import Auth from './pages/Auth'
 import Insight from './pages/Insight'
 import Dashboard from './pages/Dashboard'
 import PostProperty from './pages/PostProperty'
 import BlogDetail from './pages/BlogDetail'
-import PGDetail from './pages/PGDetail'
 import Legal from './pages/Legal'
 import NotFound from './pages/NotFound'
 import ResetPassword from './pages/ResetPassword'
 import ProtectedRoute, { LISTER_ROLES, STAFF_ROLES } from './components/ProtectedRoute'
 import Admin from './pages/Admin'
-import Listing from './pages/Listing'
+import PropertyPage from './pages/PropertyPage'
 
 const App = () => {
   const location = useLocation()
@@ -72,12 +67,12 @@ const App = () => {
               <Route path="/blog" element={<Blog />} />
               <Route path="/blog/:slug" element={<BlogDetail />} />
               <Route path="/filter" element={<Filter />} />
-              <Route path="/listing/:id" element={<Listing />} />
-              <Route path="/property/:id" element={<PropertyDetail />} />
-              <Route path="/land/:id" element={<LandDetail />} />
-              <Route path="/commercial/:id" element={<CommercialDetail />} />
-              <Route path="/industrial/:id" element={<IndustrialDetail />} />
-              <Route path="/pg/:id" element={<PGDetail />} />
+              <Route path="/listing/:id" element={<PropertyPage />} />
+              <Route path="/property/:id" element={<PropertyPage />} />
+              <Route path="/land/:id" element={<PropertyPage />} />
+              <Route path="/commercial/:id" element={<PropertyPage />} />
+              <Route path="/industrial/:id" element={<PropertyPage />} />
+              <Route path="/pg/:id" element={<PropertyPage />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />

@@ -8,6 +8,7 @@ import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
+import { isNewView } from '../services/views.js'
 
 const router = Router()
 
@@ -193,7 +194,7 @@ export const loadImages = async (propertyIds) => {
   return byProperty
 }
 
-const findProperty = async (id) => {
+export const findProperty = async (id) => {
   if (!uuidSchema.safeParse(id).success) throw new ApiError(404, 'Property not found.', 'not_found')
   const { rows } = await query('SELECT * FROM properties WHERE id = $1', [id])
   if (!rows[0]) throw new ApiError(404, 'Property not found.', 'not_found')
@@ -232,7 +233,10 @@ router.post('/', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => 
 router.get('/mine', requireAuth, async (req, res) => {
   const { rows } = await query('SELECT * FROM properties WHERE owner_id = $1 ORDER BY created_at DESC', [req.user.id])
   const images = await loadImages(rows.map((r) => r.id))
-  const properties = rows.map((r) => toPublicProperty(r, images.get(r.id)))
+  // How many buyers got in touch about each listing
+  const leads = await query('SELECT property_id, count(*)::int AS count FROM leads WHERE owner_id = $1 GROUP BY property_id', [req.user.id])
+  const leadCount = new Map(leads.rows.map((r) => [r.property_id, r.count]))
+  const properties = rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), enquiries: leadCount.get(r.id) || 0 }))
 
   const count = (...statuses) => rows.filter((r) => statuses.includes(r.status)).length
   res.json({
@@ -245,6 +249,7 @@ router.get('/mine', requireAuth, async (req, res) => {
       rejected: count('rejected'),
       closed: count('sold', 'rented'),
       views: rows.reduce((sum, r) => sum + r.views, 0),
+      enquiries: leads.rows.reduce((sum, r) => sum + r.count, 0),
     },
   })
 })
@@ -289,21 +294,62 @@ router.get('/cities', async (req, res) => {
   res.json({ cities: rows })
 })
 
+// GET /api/properties/experts — builders and consultants with live listings, for the home page
+router.get('/experts', async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.first_name, u.last_name, u.role, u.created_at, count(*)::int AS listings,
+            array_remove(array_agg(DISTINCT p.city), NULL) AS cities, array_agg(DISTINCT p.category) AS categories
+     FROM users u JOIN properties p ON p.owner_id = u.id AND p.status = 'live'
+     WHERE u.status = 'active' AND u.role IN ('builder', 'consultant')
+     GROUP BY u.id ORDER BY listings DESC, u.created_at LIMIT 12`,
+  )
+  res.json({
+    experts: rows.map((r) => ({
+      name: `${r.first_name} ${r.last_name}`, role: r.role, listings: r.listings,
+      cities: r.cities.slice(0, 3), categories: r.categories, memberSince: r.created_at,
+    })),
+  })
+})
+
+// GET /api/properties/:id/similar — up to 3 live listings of the same kind, nearest in place and price
+router.get('/:id/similar', async (req, res) => {
+  const property = await findProperty(req.params.id)
+  if (property.status !== 'live') return res.json({ properties: [] })
+  const { rows } = await query(
+    `SELECT p.* FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.status = 'live' AND u.status = 'active' AND p.id <> $1 AND p.category = $2 AND p.listing_for = $3
+     ORDER BY (lower(coalesce(p.city, '')) = lower(coalesce($4::text, ''))) DESC,
+              (lower(coalesce(p.locality, '')) = lower(coalesce($5::text, ''))) DESC,
+              abs(p.price_amount - $6), p.id
+     LIMIT 3`,
+    [property.id, property.category, property.listing_for, property.city, property.locality, property.price_amount],
+  )
+  const images = await loadImages(rows.map((r) => r.id))
+  res.json({ properties: rows.map((r) => toCard(r, images.get(r.id))) })
+})
+
 // GET /api/properties/:id — owner and staff see any status and everything; the public sees
 // live listings only, without the owner's phone number and email
 router.get('/:id', optionalAuth, async (req, res) => {
   const property = await findProperty(req.params.id)
   const canSeeAll = req.user?.id === property.owner_id || STAFF_ROLES.includes(req.user?.role)
+  const owner = (await query('SELECT status, first_name, last_name, role, created_at FROM users WHERE id = $1', [property.owner_id])).rows[0]
   if (!canSeeAll) {
-    const owner = await query('SELECT status FROM users WHERE id = $1', [property.owner_id])
-    if (property.status !== 'live' || owner.rows[0]?.status !== 'active') {
+    if (property.status !== 'live' || owner.status !== 'active') {
       throw new ApiError(404, 'Property not found.', 'not_found')
     }
+    if (isNewView(property.id, req.ip)) await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
+  result.lister = {
+    // Businesses are shown by full name, private owners by first name only
+    name: ['builder', 'consultant'].includes(owner.role) ? `${owner.first_name} ${owner.last_name}` : owner.first_name,
+    role: owner.role,
+    memberSince: owner.created_at,
+  }
   if (!canSeeAll) {
-    for (const key of ['contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason']) delete result[key]
+    for (const key of ['contactName', 'contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason', 'views']) delete result[key]
   }
   res.json({ property: result })
 })

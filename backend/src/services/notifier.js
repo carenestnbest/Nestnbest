@@ -19,7 +19,14 @@ const logMessage = (kind, to, text) => {
   if (config.env !== 'test') console.log(`\n[${kind} -> ${to}]\n${text}\n`)
 }
 
+// Emails "sent" while the automated tests run, so the tests can check them
+export const testOutbox = []
+
 export const sendEmail = async ({ to, subject, text }) => {
+  if (config.env === 'test') {
+    testOutbox.push({ to, subject, text })
+    return
+  }
   if (!transporter) {
     logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
     return
@@ -56,5 +63,13 @@ export const sendListingDecision = async ({ to, name, title, approved, reason })
     text: approved
       ? `Hi ${name},\n\nYour listing "${title}" has been approved and is now live on Nestnbest.\n\nYou can manage it from your dashboard: ${config.appUrl}/dashboard`
       : `Hi ${name},\n\nYour listing "${title}" was not approved.\n\nReason: ${reason}\n\nPlease update the listing from your dashboard and submit it again: ${config.appUrl}/dashboard`,
+  })
+}
+
+export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPhone, buyerEmail, message }) => {
+  await sendEmail({
+    to,
+    subject: `New enquiry for "${title}"`,
+    text: `Hi ${ownerName},\n\n${buyerName} is interested in your listing "${title}".\n\nMessage: ${message}\n\nPhone: ${buyerPhone || 'not given'}\nEmail: ${buyerEmail}\n\nReply soon: buyers usually choose the owner who answers first.\n\nYour dashboard: ${config.appUrl}/dashboard`,
   })
 }

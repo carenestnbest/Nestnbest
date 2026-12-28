@@ -84,6 +84,8 @@ and is hidden from the public until it is approved.
 | POST | `/api/properties` | Create a listing (send `saveAsDraft: true` to keep it as a draft) |
 | GET | `/api/properties` | Public search over live listings (filters in the address, 12 per page) |
 | GET | `/api/properties/cities` | Cities with live listings |
+| GET | `/api/properties/experts` | Builders and consultants with live listings |
+| GET | `/api/properties/:id/similar` | Up to 3 similar live listings |
 | GET | `/api/properties/mine` | My listings with counts by status |
 | GET | `/api/properties/:id` | One listing. Not-live listings are visible only to the owner and staff |
 | PUT | `/api/properties/:id` | Edit a listing. It goes back to "in review" |
@@ -91,6 +93,17 @@ and is hidden from the public until it is approved.
 | DELETE | `/api/properties/:id` | Delete a listing and its photos |
 | POST | `/api/properties/:id/images` | Upload photos (form fields: `images`, `category`) |
 | DELETE | `/api/properties/:id/images/:imageId` | Delete one photo |
+
+## API (feature 5: enquiries)
+
+All of these need a signed-in user. One account can contact 15 new listings in 24 hours.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/properties/:id/contact` | What this user has already done on the listing |
+| POST | `/api/properties/:id/contact` | Show the owner's phone number (`via`: `phone` or `whatsapp`) and record a lead |
+| POST | `/api/properties/:id/enquiries` | Send an enquiry (`message`, optional `name` and `phone`). The owner is emailed |
+| POST | `/api/properties/:id/report` | Report a listing (`reason`, optional `details`) |
 
 Photos must be JPG, PNG or WebP, up to 5 MB each, 10 per upload and 20 per listing.
 They are saved in `backend/uploads` and served from `/uploads/...`. Back this folder up;

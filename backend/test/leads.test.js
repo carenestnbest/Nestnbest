@@ -1,0 +1,222 @@
+// Integration tests for enquiries, phone number views and reports. Uses TEST_DATABASE_URL.
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+
+process.env.NODE_ENV = 'test'
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/nestnbest_test'
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123'
+process.env.CONTACTS_PER_DAY = '3'
+
+const { default: app } = await import('../src/app.js')
+const { default: pool } = await import('../src/db/pool.js')
+const { migrate } = await import('../src/db/migrate.js')
+const { testOutbox } = await import('../src/services/notifier.js')
+
+let server
+let base
+let counter = 0
+
+const client = () => {
+  let cookie = ''
+  return async (method, path, body) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const setCookie = res.headers.get('set-cookie')
+    if (setCookie) cookie = setCookie.split(';')[0]
+    return { status: res.status, body: await res.json() }
+  }
+}
+const signUp = async (role, firstName = 'Test') => {
+  counter += 1
+  const api = client()
+  const res = await api('POST', '/auth/register', {
+    firstName, lastName: 'Kumar', email: `${role}${counter}@example.com`, countryCode: '+91',
+    phone: `96${String(10000000 + counter)}`, password: 'correct-horse-9', role,
+  })
+  assert.equal(res.status, 201)
+  return { api, user: res.body.user }
+}
+const post = async (owner, changes = {}) => {
+  const res = await owner.api('POST', '/properties', {
+    listingFor: 'sale', category: 'residential', subType: 'Villas', pincode: '201301', city: 'Noida',
+    title: 'Park view villa', price: '2', priceUnit: 'Crore', superArea: '3000', ...changes,
+  })
+  assert.equal(res.status, 201, JSON.stringify(res.body))
+  await pool.query(`UPDATE properties SET status = 'live' WHERE id = $1`, [res.body.property.id])
+  return res.body.property.id
+}
+const leads = async () => (await pool.query('SELECT * FROM leads ORDER BY created_at')).rows
+
+before(async () => {
+  await migrate({ log: () => {} })
+  server = app.listen(0)
+  base = `http://localhost:${server.address().port}/api`
+})
+after(async () => {
+  server.close()
+  await pool.end()
+})
+beforeEach(async () => {
+  await pool.query('TRUNCATE users, properties, property_images, admin_actions, leads, property_reports CASCADE')
+  testOutbox.length = 0
+})
+
+test('contacting a listing needs a signed-in user', async () => {
+  const id = await post(await signUp('owner'))
+  const visitor = client()
+  assert.equal((await visitor('POST', `/properties/${id}/enquiries`, { message: 'Is it available?' })).status, 401)
+  assert.equal((await visitor('POST', `/properties/${id}/contact`)).status, 401)
+  assert.equal((await visitor('GET', `/properties/${id}/contact`)).status, 401)
+  assert.equal((await visitor('POST', `/properties/${id}/report`, { reason: 'fake' })).status, 401)
+  assert.equal((await leads()).length, 0)
+})
+
+test('an enquiry is saved once and the owner is emailed', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const id = await post(owner)
+  const buyer = await signUp('buyer', 'Meena')
+
+  const first = await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  assert.equal(first.status, 201)
+  assert.ok(first.body.enquiredAt)
+  assert.equal(first.body.contact, null) // sending an enquiry does not reveal the owner's number
+
+  let rows = await leads()
+  assert.equal(rows.length, 1)
+  assert.deepEqual(
+    [rows[0].owner_id, rows[0].buyer_id, rows[0].buyer_name, rows[0].message, rows[0].status, rows[0].property_title],
+    [owner.user.id, buyer.user.id, 'Meena Kumar', 'Is it still available?', 'new', 'Park view villa'],
+  )
+  assert.equal(testOutbox.length, 1)
+  assert.equal(testOutbox[0].to, owner.user.email)
+  assert.match(testOutbox[0].text, /Meena Kumar is interested[\s\S]*Is it still available\?[\s\S]*\+91 96/)
+  assert.match(testOutbox[0].text, new RegExp(buyer.user.email))
+
+  // The same message again (double click): nothing new is saved or sent
+  const again = await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  assert.equal(again.status, 200)
+  assert.equal(testOutbox.length, 1)
+
+  // A different message replaces the first one and the owner is told
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Can I visit on Sunday?', name: 'Meena S', phone: '98765 43210' })
+  rows = await leads()
+  assert.equal(rows.length, 1)
+  assert.deepEqual([rows[0].message, rows[0].buyer_name, rows[0].buyer_phone], ['Can I visit on Sunday?', 'Meena S', '98765 43210'])
+  assert.equal(testOutbox.length, 2)
+
+  const state = await buyer.api('GET', `/properties/${id}/contact`)
+  assert.equal(state.body.message, 'Can I visit on Sunday?')
+
+  const mine = await owner.api('GET', '/properties/mine')
+  assert.equal(mine.body.properties[0].enquiries, 1)
+  assert.equal(mine.body.stats.enquiries, 1)
+})
+
+test('enquiry input is checked', async () => {
+  const id = await post(await signUp('owner'))
+  const { api } = await signUp('buyer')
+  assert.equal((await api('POST', `/properties/${id}/enquiries`, {})).status, 400)
+  assert.equal((await api('POST', `/properties/${id}/enquiries`, { message: 'hi' })).status, 400)
+  assert.equal((await api('POST', `/properties/${id}/enquiries`, { message: 'x'.repeat(1001) })).status, 400)
+  assert.equal((await api('POST', `/properties/${id}/enquiries`, { message: 'Is it available?', phone: 'call me' })).status, 400)
+  assert.equal((await leads()).length, 0)
+})
+
+test('the phone number is shown only after the buyer asks for it', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const typed = await post(owner, { contactPhone: '98111 22233', contactName: 'Mr Sharma' })
+  const account = await post(owner, { title: 'Second villa' })
+  const buyer = await signUp('buyer')
+
+  assert.equal((await buyer.api('GET', `/properties/${typed}/contact`)).body.contact, null)
+  const publicPage = await buyer.api('GET', `/properties/${typed}`)
+  assert.ok(!JSON.stringify(publicPage.body).includes('98111'))
+
+  const shown = await buyer.api('POST', `/properties/${typed}/contact`, { via: 'phone' })
+  assert.deepEqual(shown.body.contact, { name: 'Mr Sharma', phone: '98111 22233', whatsappNumber: '919811122233' })
+  assert.deepEqual((await buyer.api('GET', `/properties/${typed}/contact`)).body.contact, shown.body.contact)
+
+  // No number typed on the listing: the owner's account number is used
+  const fromAccount = await buyer.api('POST', `/properties/${account}/contact`, { via: 'whatsapp' })
+  assert.equal(fromAccount.body.contact.name, 'Ravi')
+  assert.equal(fromAccount.body.contact.phone, `+91 ${owner.user.phone}`)
+  assert.equal(fromAccount.body.contact.whatsappNumber, `91${owner.user.phone}`)
+
+  const rows = await leads()
+  assert.equal(rows.length, 2)
+  assert.ok(rows[0].phone_viewed_at && !rows[0].whatsapp_at && !rows[0].enquired_at)
+  assert.ok(rows[1].whatsapp_at && !rows[1].phone_viewed_at)
+  assert.equal(testOutbox.length, 0)
+
+  // Viewing again, then enquiring, stays one lead
+  await buyer.api('POST', `/properties/${typed}/contact`, { via: 'whatsapp' })
+  await buyer.api('POST', `/properties/${typed}/enquiries`, { message: 'Please call me back' })
+  assert.equal((await leads()).length, 2)
+  assert.equal((await owner.api('GET', '/properties/mine')).body.stats.enquiries, 2)
+})
+
+test('own, hidden and unknown listings cannot be contacted', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  const buyer = await signUp('buyer')
+
+  for (const [method, path, body] of [['POST', 'enquiries', { message: 'Is it available?' }], ['POST', 'contact'], ['POST', 'report', { reason: 'fake' }]]) {
+    const own = await owner.api(method, `/properties/${id}/${path}`, body)
+    assert.equal(own.status, 400, path)
+    assert.equal(own.body.error.code, 'own_listing')
+  }
+  assert.equal((await owner.api('GET', `/properties/${id}/contact`)).body.own, true)
+
+  await pool.query(`UPDATE properties SET status = 'in_review'`)
+  assert.equal((await buyer.api('POST', `/properties/${id}/contact`)).status, 404)
+  assert.equal((await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it available?' })).status, 404)
+  await pool.query(`UPDATE properties SET status = 'live'`)
+  await pool.query(`UPDATE users SET status = 'suspended' WHERE id = $1`, [owner.user.id])
+  assert.equal((await buyer.api('POST', `/properties/${id}/contact`)).status, 404)
+  assert.equal((await buyer.api('POST', '/properties/not-an-id/contact')).status, 404)
+  assert.equal((await leads()).length, 0)
+})
+
+test('one account can contact only a few new listings a day', async () => {
+  const owner = await signUp('owner')
+  const ids = []
+  for (let i = 0; i < 4; i++) ids.push(await post(owner, { title: `Villa ${i}` }))
+  const buyer = await signUp('buyer')
+
+  assert.equal((await buyer.api('POST', `/properties/${ids[0]}/contact`)).status, 200)
+  assert.equal((await buyer.api('POST', `/properties/${ids[1]}/enquiries`, { message: 'Is it available?' })).status, 201)
+  assert.equal((await buyer.api('POST', `/properties/${ids[2]}/contact`)).status, 200)
+  const over = await buyer.api('POST', `/properties/${ids[3]}/contact`)
+  assert.equal(over.status, 429)
+  assert.equal(over.body.error.code, 'contact_limit')
+  assert.equal((await buyer.api('POST', `/properties/${ids[3]}/enquiries`, { message: 'Is it available?' })).status, 429)
+  // Listings already contacted still work
+  assert.equal((await buyer.api('POST', `/properties/${ids[0]}/enquiries`, { message: 'Is it available?' })).status, 201)
+
+  // The limit is per day
+  await pool.query(`UPDATE leads SET created_at = now() - interval '25 hours'`)
+  assert.equal((await buyer.api('POST', `/properties/${ids[3]}/contact`)).status, 200)
+})
+
+test('reports are saved once per user and listing', async () => {
+  const id = await post(await signUp('owner'))
+  const { api } = await signUp('buyer')
+  assert.equal((await api('POST', `/properties/${id}/report`, { reason: 'nonsense' })).status, 400)
+  assert.equal((await api('POST', `/properties/${id}/report`, { reason: 'fake', details: 'Photos are from another site' })).status, 201)
+  assert.equal((await api('POST', `/properties/${id}/report`, { reason: 'sold_or_rented' })).status, 201)
+  const { rows } = await pool.query('SELECT reason, details, status FROM property_reports')
+  assert.deepEqual(rows, [{ reason: 'sold_or_rented', details: null, status: 'open' }])
+})
+
+test('the owner keeps a lead after deleting the listing', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  const buyer = await signUp('buyer')
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it available?' })
+  assert.equal((await owner.api('DELETE', `/properties/${id}`)).status, 200)
+  const rows = await leads()
+  assert.deepEqual([rows.length, rows[0].property_id, rows[0].property_title], [1, null, 'Park view villa'])
+})

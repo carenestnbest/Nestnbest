@@ -76,7 +76,9 @@ const Signup = () => {
   const finishSignIn = (user) => {
     login(user)
     close()
-    if (user.role !== 'buyer') navigate(homeFor(user.role))
+    // Someone who signs in while looking at properties stays where they are
+    const browsing = /^\/(filter|property|land|commercial|industrial|pg|listing)(\/|$)/.test(window.location.pathname)
+    if (user.role !== 'buyer' && !browsing) navigate(homeFor(user.role))
   }
 
   const submitLogin = async (e) => {

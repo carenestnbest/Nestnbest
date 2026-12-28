@@ -168,3 +168,41 @@ test('pages, and strange input is ignored safely', async () => {
   const twice = await fetch(`${base}/properties?q=a&q=b&city=Noida&city=Delhi`)
   assert.equal(twice.status, 200)
 })
+
+test('detail page: lister without contact details, one view per visitor, own views not counted', async () => {
+  const id = await post({ title: 'Flat', contactName: 'Full Name', contactPhone: '9812345678' })
+  await goLive()
+  const get = async (headers) => (await (await fetch(`${base}/properties/${id}`, { headers })).json()).property
+  const p = await get()
+  assert.equal(p.lister.name, 'S') // first name only for a private owner
+  assert.equal(p.lister.role, 'owner')
+  assert.equal(p.contactName, undefined)
+  await get()
+  await get({ Cookie: cookie })
+  const { rows } = await pool.query('SELECT views FROM properties')
+  assert.equal(rows[0].views, 1)
+})
+
+test('similar listings: same kind, same city first, never the listing itself', async () => {
+  const id = await post({ title: 'main', locality: 'Sector 62' })
+  await post({ title: 'far', city: 'Greater Noida' })
+  await post({ title: 'near', locality: 'Sector 62', price: 300 })
+  await post({ title: 'same city', price: 81 })
+  await post({ title: 'rent', listingFor: 'rent' })
+  await post({ title: 'shop', category: 'commercial', subType: 'Showrooms' })
+  await goLive()
+  const { properties } = await (await fetch(`${base}/properties/${id}/similar`)).json()
+  assert.deepEqual(properties.map((p) => p.title), ['near', 'same city', 'far'])
+})
+
+test('experts are builders and consultants with live listings only', async () => {
+  await post({})
+  await goLive()
+  const get = async () => (await (await fetch(`${base}/properties/experts`)).json()).experts
+  assert.deepEqual(await get(), [])
+  await pool.query(`UPDATE users SET role = 'builder' WHERE id = $1`, [ownerId])
+  const experts = await get()
+  assert.equal(experts.length, 1)
+  assert.equal(experts[0].listings, 1)
+  assert.ok(!/98111|example\.com/.test(JSON.stringify(experts)))
+})
