@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Heart, MessageSquare, Clock, User, MapPin, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -9,6 +9,7 @@ import { propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
 import PropertyCard from '../components/PropertyCard'
+import VisitsList from '../components/VisitsList'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -16,6 +17,7 @@ const BLUE = '#1E88E5'
 const TABS = [
   { id: 'shortlist', label: 'Shortlist', icon: Heart },
   { id: 'enquiries', label: 'My enquiries', icon: MessageSquare },
+  { id: 'visits', label: 'My visits', icon: CalendarDays },
   { id: 'recent', label: 'Recently viewed', icon: Clock },
   { id: 'profile', label: 'Profile', icon: User },
 ]
@@ -407,6 +409,7 @@ const Account = () => {
 
         {tab === 'shortlist' && <ShortlistTab />}
         {tab === 'enquiries' && <EnquiriesTab />}
+        {tab === 'visits' && <VisitsList side="buyer" />}
         {tab === 'recent' && <RecentTab />}
         {tab === 'profile' && <ProfileTab />}
       </div>

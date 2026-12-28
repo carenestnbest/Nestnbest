@@ -14,6 +14,7 @@ import inboxRoutes from './routes/inbox.js'
 import accountRoutes from './routes/account.js'
 import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
+import visitRoutes from './routes/visits.js'
 import siteRoutes from './routes/site.js'
 import { UPLOAD_ROOT } from './services/storage.js'
 import { ApiError, errorHandler, notFound } from './middleware/errors.js'
@@ -87,6 +88,7 @@ app.use('/api/leads', inboxRoutes)
 app.use('/api/me', accountRoutes)
 app.use('/api/meta', metaRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api', visitRoutes)
 app.use('/api', messageRoutes)
 
 // Unknown API addresses answer in JSON; everything else may be a page of the website

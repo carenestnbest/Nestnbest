@@ -254,3 +254,19 @@ preview pictures use it. Restart the server after every new build. During develo
 - **Content security policy** allows scripts only from the site itself.
 - `npm audit` reports 0 known vulnerabilities in both folders (28 Dec 2026).
 
+## Visit booking (feature 9)
+
+All need a signed-in user. Dates and times are India time; visits are between 8:00 am and 8:00 pm, from one hour ahead up to 30 days ahead.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/properties/:id/visits` | buyer | `{ date: 'YYYY-MM-DD', time: 'HH:MM', note? }` asks to see a live listing. One open visit per buyer and listing; the buyer is added to the lister's leads |
+| `GET /api/properties/:id/visits/mine` | buyer | This user's open visit for the listing, or `null` |
+| `GET /api/visits/mine` | buyer | Visits this user asked for |
+| `GET /api/visits/received` | lister | Visits on this user's listings, with `waiting` = requests not yet answered |
+| `PATCH /api/visits/:id` | both | `{ action, note?, date?, time? }` |
+
+Actions: the lister can `confirm`, `propose` (another date and time), `decline` and, after the visit time, `complete`;
+the buyer can `accept` a proposed time and `cancel`. Both sides are emailed at each step. The buyer is shown the
+lister's phone number only once the visit is confirmed. A confirmed visit sets the lead to "Visit planned".
+

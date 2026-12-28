@@ -5,6 +5,7 @@ import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
 import LeadsInbox from '../components/LeadsInbox'
+import VisitsList from '../components/VisitsList'
 import {
   Home,
   Building2,
@@ -28,6 +29,7 @@ import {
   Star,
   Building,
   Factory,
+  CalendarDays,
 } from 'lucide-react'
 
 const NAVY = '#193C06'
@@ -90,7 +92,7 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = tabParam === 'leads' || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  const selectedTab = ['leads', 'visits'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -136,6 +138,14 @@ const Dashboard = () => {
   }
 
   const [viewing, setViewing] = useState(null)
+
+  // Visit requests still waiting for a reply, shown as a badge in the menu
+  const [waitingVisits, setWaitingVisits] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    api.get('/visits/received').then((res) => { if (!cancelled) setWaitingVisits(res.waiting) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   const changeStatus = async (property, action, question) => {
     if (!window.confirm(question)) return
@@ -240,6 +250,21 @@ const Dashboard = () => {
                 {stats.inquiries > 0 && (
                   <span className="ml-auto min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold text-white flex items-center justify-center" style={{ backgroundColor: BLUE }}>
                     {stats.inquiries}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => openTab('visits')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  selectedTab === 'visits' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <CalendarDays size={20} />
+                <span className="font-medium">Visits</span>
+                {waitingVisits > 0 && (
+                  <span className="ml-auto min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold text-white flex items-center justify-center" style={{ backgroundColor: BLUE }}>
+                    {waitingVisits}
                   </span>
                 )}
               </button>
@@ -361,7 +386,7 @@ const Dashboard = () => {
             </button>
           </div>
 
-          {selectedTab === 'leads' ? <LeadsInbox /> : (
+          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : (
             <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
