@@ -3,6 +3,7 @@ import helmet from 'helmet'
 import cors from 'cors'
 import cookieParser from 'cookie-parser'
 import compression from 'compression'
+import { rateLimit } from 'express-rate-limit'
 import config from './config.js'
 import pool from './db/pool.js'
 import authRoutes from './routes/auth.js'
@@ -15,7 +16,7 @@ import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
 import siteRoutes from './routes/site.js'
 import { UPLOAD_ROOT } from './services/storage.js'
-import { errorHandler, notFound } from './middleware/errors.js'
+import { ApiError, errorHandler, notFound } from './middleware/errors.js'
 
 const app = express()
 
@@ -49,6 +50,27 @@ app.use(compression())
 app.use(cors({ origin: config.clientUrls, credentials: true }))
 app.use(express.json({ limit: '1mb' }))
 app.use(cookieParser())
+
+// A change (anything that is not just reading) is accepted only when it comes from the website itself.
+// Browsers say where a request started in the Origin header, and another website cannot fake it.
+// This stops a malicious page from acting as a visitor who is signed in here.
+const ownOrigins = new Set([...config.clientUrls, config.appUrl].map((u) => u.replace(/\/$/, '')))
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next()
+  const origin = req.get('origin')
+  if (!origin || ownOrigins.has(origin) || origin === `${req.protocol}://${req.get('host')}`) return next()
+  throw new ApiError(403, 'This request did not come from the Nestnbest website.', 'bad_origin')
+})
+
+// A generous ceiling per address, so one computer cannot flood the server
+app.use('/api', rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 1500,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => config.env === 'test',
+  message: { error: { message: 'Too many requests. Please slow down and try again in a few minutes.', code: 'rate_limited' } },
+}))
 
 app.get('/api/health', async (req, res) => {
   await pool.query('SELECT 1')

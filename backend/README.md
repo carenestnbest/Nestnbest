@@ -240,3 +240,17 @@ Set `APP_URL` to the public address (for example `https://www.nestnbest.com`): t
 preview pictures use it. Restart the server after every new build. During development nothing changes: run
 `npm run dev` in both folders and open http://localhost:5173.
 
+## Security rules (4 Jan check)
+
+- **Request origin.** Any request that changes something (`POST`, `PUT`, `PATCH`, `DELETE`) is refused with 403 `bad_origin`
+  when its `Origin` header is another website. Allowed origins are `CLIENT_URLS`, `APP_URL` and the server's own address.
+- **Login cookie.** `httpOnly`, `secure` in production, `SameSite=Lax` (set `COOKIE_SAMESITE=none` only if the website and
+  API are on different domains).
+- **Password change or reset** signs out every other device (`users.sessions_valid_from`).
+- **Login throttle.** 10 wrong passwords for one email in 15 minutes lock that email's login for the rest of the window,
+  on top of the per-address limit. Changing the password and deleting the account are limited to 10 tries per 15 minutes.
+- **Flood limit.** 1500 API requests per address per 5 minutes.
+- **Posting limit.** `LISTINGS_PER_DAY` (default 20) new listings per account in 24 hours; admins are not limited.
+- **Content security policy** allows scripts only from the site itself.
+- `npm audit` reports 0 known vulnerabilities in both folders (28 Dec 2026).
+

@@ -48,6 +48,12 @@ const config = {
   // Folder of the built website (frontend: npm run build). When it exists, this server also serves the website.
   frontendDist: env.FRONTEND_DIST || fileURLToPath(new URL('../../frontend/dist', import.meta.url)),
 
+  // The login cookie is sent only on requests that start from the website itself ("lax").
+  // Use "none" only if the website and the API live on different domains.
+  cookieSameSite: ['lax', 'strict', 'none'].includes(env.COOKIE_SAMESITE) ? env.COOKIE_SAMESITE : 'lax',
+
+  // How many listings one account may post in 24 hours (admins are not limited)
+  listingsPerDay: Number(env.LISTINGS_PER_DAY || 20),
   // How many new listings one account may contact in 24 hours
   contactsPerDay: Number(env.CONTACTS_PER_DAY || 15),
 

@@ -218,6 +218,12 @@ const findOwnProperty = async (req) => {
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
 router.post('/', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+  if (req.user.role !== 'admin') {
+    const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])
+    if (recent.rows[0].count >= config.listingsPerDay) {
+      throw new ApiError(429, `You can post up to ${config.listingsPerDay} listings in 24 hours. Please try again tomorrow.`, 'listing_limit')
+    }
+  }
   const data = createSchema.parse(req.body)
   const row = toRow(data)
   row.owner_id = req.user.id

@@ -10,7 +10,8 @@ export const verifySession = (token) => jwt.verify(token, config.jwtSecret)
 export const sessionCookieOptions = () => ({
   httpOnly: true, // JavaScript in the browser cannot read it
   secure: config.isProduction,
-  sameSite: config.isProduction ? 'none' : 'lax',
+  // "none" is only accepted by browsers together with "secure" (https)
+  sameSite: config.cookieSameSite === 'none' && !config.isProduction ? 'lax' : config.cookieSameSite,
   maxAge: config.jwtExpiresDays * 24 * 60 * 60 * 1000,
   path: '/',
 })

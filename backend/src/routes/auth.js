@@ -27,6 +27,18 @@ const authLimiter = rateLimit({
   message: { error: { message: 'Too many attempts. Please try again in a few minutes.', code: 'rate_limited' } },
 })
 
+// Stops someone guessing one account's password from many addresses: 10 wrong tries per email in 15 minutes
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  skip: () => config.env === 'test' && process.env.TEST_LOGIN_LIMIT !== 'on',
+  keyGenerator: (req) => `login:${String(req.body?.email || '').trim().toLowerCase().slice(0, 200)}`,
+  message: { error: { message: 'Too many wrong passwords for this account. Please try again in 15 minutes or reset your password.', code: 'rate_limited' } },
+})
+
 /* ---------- Input rules ---------- */
 
 const email = z.string().trim().toLowerCase().pipe(z.email('Please enter a valid email address'))
@@ -157,7 +169,7 @@ router.post('/register', authLimiter, async (req, res) => {
 const DUMMY_HASH = bcrypt.hashSync(randomToken(), BCRYPT_ROUNDS)
 
 // POST /api/auth/login
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', authLimiter, loginLimiter, async (req, res) => {
   const data = loginSchema.parse(req.body)
   const { rows } = await query(`SELECT ${USER_COLUMNS}, password_hash FROM users WHERE email = $1`, [data.email])
   const user = rows[0]
@@ -229,7 +241,11 @@ router.post('/reset-password', authLimiter, async (req, res) => {
     if (rows.length === 0) {
       throw new ApiError(400, 'This reset link is invalid or has expired. Please request a new one.', 'reset_invalid')
     }
-    await client.query('UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2', [passwordHash, rows[0].user_id])
+    // Every device that was signed in is signed out
+    await client.query(
+      `UPDATE users SET password_hash = $1, updated_at = now(), sessions_valid_from = date_trunc('second', now()) WHERE id = $2`,
+      [passwordHash, rows[0].user_id],
+    )
     // Cancel any other open reset links for this user
     await client.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [rows[0].user_id])
   })

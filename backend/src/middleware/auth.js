@@ -32,9 +32,11 @@ const loadUser = async (req) => {
   } catch {
     return null
   }
-  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [payload.sub])
+  const { rows } = await query(`SELECT ${USER_COLUMNS}, sessions_valid_from FROM users WHERE id = $1`, [payload.sub])
   const user = rows[0]
   if (!user || user.status !== 'active') return null
+  // A login made before the password was last changed no longer counts
+  if (user.sessions_valid_from && payload.iat * 1000 < new Date(user.sessions_valid_from).getTime()) return null
   return user
 }
 

@@ -3,11 +3,13 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
+import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
-import { clearSessionCookie } from '../services/tokens.js'
+import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { loadImages, toCard } from './properties.js'
 
 const router = Router()
@@ -145,8 +147,19 @@ const checkPassword = async (userId, password) => {
   }
 }
 
-// POST /api/me/password  { currentPassword, newPassword }
-router.post('/password', async (req, res) => {
+// The current password is asked for here, so guessing it is slowed down
+const passwordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => config.env === 'test',
+  keyGenerator: (req) => `password:${req.user.id}`,
+  message: { error: { message: 'Too many attempts. Please try again in a few minutes.', code: 'rate_limited' } },
+})
+
+// POST /api/me/password  { currentPassword, newPassword } — other devices are signed out; this one stays signed in
+router.post('/password', passwordLimiter, async (req, res) => {
   const data = z
     .object({
       currentPassword: z.string().min(1, 'Please enter your current password'),
@@ -154,7 +167,11 @@ router.post('/password', async (req, res) => {
     })
     .parse(req.body)
   await checkPassword(req.user.id, data.currentPassword)
-  await query('UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2', [await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS), req.user.id])
+  await query(
+    `UPDATE users SET password_hash = $1, updated_at = now(), sessions_valid_from = date_trunc('second', now()) WHERE id = $2`,
+    [await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS), req.user.id],
+  )
+  setSessionCookie(res, req.user)
   // Any reset links emailed earlier stop working
   await query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [req.user.id])
   res.json({ message: 'Your password has been changed.' })
@@ -162,7 +179,7 @@ router.post('/password', async (req, res) => {
 
 // POST /api/me/delete  { password } — removes the account for good, with its listings,
 // photos, shortlist and enquiries. Team accounts are removed by an admin instead.
-router.post('/delete', async (req, res) => {
+router.post('/delete', passwordLimiter, async (req, res) => {
   const data = z.object({ password: z.string().min(1, 'Please enter your password') }).parse(req.body)
   if (STAFF_ROLES.includes(req.user.role)) {
     throw new ApiError(403, 'Team accounts cannot be deleted here. Please ask an admin.', 'forbidden')
