@@ -6,6 +6,7 @@ import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
 import LeadsInbox from '../components/LeadsInbox'
 import VisitsList from '../components/VisitsList'
+import ProjectsManager from '../components/ProjectsManager'
 import {
   Home,
   Building2,
@@ -92,7 +93,7 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = ['leads', 'visits'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  const selectedTab = ['leads', 'visits', 'projects'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -269,6 +270,18 @@ const Dashboard = () => {
                 )}
               </button>
 
+              {['builder', 'consultant', 'admin'].includes(user?.role) && (
+                <button
+                  onClick={() => openTab('projects')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                    selectedTab === 'projects' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  <Building size={20} />
+                  <span className="font-medium">Projects</span>
+                </button>
+              )}
+
               <div className="pt-4 pb-2">
                 <p className="px-4 text-xs font-semibold text-slate-400 uppercase tracking-wider">Property Type</p>
               </div>
@@ -386,7 +399,7 @@ const Dashboard = () => {
             </button>
           </div>
 
-          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : (
+          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : (
             <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">

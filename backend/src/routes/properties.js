@@ -124,6 +124,7 @@ export const toPublicProperty = (row, images = []) => ({
   builderName: row.builder_name, societyName: row.society_name, towerBlock: row.tower_block,
   floorNumber: row.floor_number, totalFloors: row.total_floors, reraId: row.rera_id,
   location: [row.locality, row.city].filter(Boolean).join(', ') || row.pincode,
+  projectId: row.project_id,
   bedrooms: row.bedrooms, bathrooms: row.bathrooms, balconies: row.balconies,
   furnishing: row.furnishing, facing: row.facing, possession: row.possession,
   ownershipType: row.ownership_type, constructionStatus: row.construction_status,
@@ -388,6 +389,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
+  // The project this listing belongs to, once that project is live
+  if (property.project_id) {
+    const project = (await query(`SELECT id, name FROM projects WHERE id = $1 AND status = 'live'`, [property.project_id])).rows[0]
+    result.project = project || null
+  }
   result.lister = {
     // Businesses are shown by full name, private owners by first name only
     name: ['builder', 'consultant'].includes(owner.role) ? `${owner.first_name} ${owner.last_name}` : owner.first_name,
@@ -491,7 +497,7 @@ const upload = multer({
 })
 
 // Turns multer's errors into clear messages
-const uploadImages = (req, res, next) => {
+export const uploadImages = (req, res, next) => {
   upload.array('images', 10)(req, res, (err) => {
     if (!err) return next()
     if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `Each photo must be ${config.maxImageSizeMb} MB or smaller.`, 'file_too_large'))

@@ -8,6 +8,7 @@ import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middlew
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
+import { findProject, loadProjectImages, toProject } from './projects.js'
 import { loadImages, toPublicProperty } from './properties.js'
 
 const router = Router()
@@ -61,7 +62,8 @@ router.get('/stats', async (req, res) => {
              (SELECT count(*)::int FROM contact_messages WHERE status = 'new') AS new_messages,
              (SELECT count(*)::int FROM newsletter_subscribers) AS subscribers,
              (SELECT count(*)::int FROM leads) AS leads,
-             (SELECT count(*)::int FROM property_reports WHERE status = 'open') AS open_reports`),
+             (SELECT count(*)::int FROM property_reports WHERE status = 'open') AS open_reports,
+             (SELECT count(*)::int FROM projects WHERE status = 'in_review') AS projects_in_review`),
   ])
   const byStatus = Object.fromEntries(PROPERTY_STATUSES.map((s) => [s, 0]))
   properties.rows.forEach((r) => { byStatus[r.status] = r.count })
@@ -75,6 +77,7 @@ router.get('/stats', async (req, res) => {
     messages: { new: inbox.rows[0].new_messages, subscribers: inbox.rows[0].subscribers },
     leads: { total: inbox.rows[0].leads },
     reports: { open: inbox.rows[0].open_reports },
+    projects: { inReview: inbox.rows[0].projects_in_review },
   })
 })
 
@@ -237,6 +240,61 @@ router.post('/properties/:id/delete', requireRole('admin'), async (req, res) => 
   await deletePropertyFolder(before.id).catch(() => {})
   tellOwner(before, reason, true)
   res.json({ message: 'Listing deleted.' })
+})
+
+/* ---------- Builder projects ---------- */
+
+// GET /api/admin/projects?status=in_review&page=1
+router.get('/projects', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['in_review', 'live', 'rejected', 'all']).default('in_review'), page: pageSchema }).parse(req.query)
+  const where = status === 'all' ? '' : 'WHERE p.status = $1'
+  const params = status === 'all' ? [] : [status]
+  const total = await query(`SELECT count(*)::int AS count FROM projects p ${where}`, params)
+  const { rows } = await query(
+    `SELECT p.*, u.first_name AS owner_first_name, u.last_name AS owner_last_name, u.email AS owner_email, u.role AS owner_role,
+            (SELECT count(*)::int FROM properties x WHERE x.project_id = p.id) AS listing_count
+     FROM projects p JOIN users u ON u.id = p.owner_id ${where}
+     ORDER BY ${status === 'in_review' ? 'p.updated_at ASC' : 'p.updated_at DESC'} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  const images = await loadProjectImages(rows.map((r) => r.id))
+  res.json({
+    projects: rows.map((r) => ({
+      ...toProject(r, images.get(r.id)),
+      owner: { name: `${r.owner_first_name} ${r.owner_last_name}`, email: r.owner_email, role: r.owner_role },
+    })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/projects/:id/decision  { action: 'approve' } | { action: 'reject' | 'take_down', reason }
+router.post('/projects/:id/decision', async (req, res) => {
+  const data = z
+    .discriminatedUnion('action', [
+      z.object({ action: z.literal('approve') }),
+      z.object({ action: z.enum(['reject', 'take_down']), reason: reasonSchema }),
+    ])
+    .parse(req.body)
+  const before = await findProject(req.params.id)
+  const from = data.action === 'take_down' ? 'live' : 'in_review'
+  if (before.status !== from) {
+    throw new ApiError(409, `This project is "${before.status.replace('_', ' ')}", so that is not possible.`, 'invalid_status_change')
+  }
+  const approved = data.action === 'approve'
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE projects SET status = $1, rejection_reason = $2, updated_at = now(),
+              published_at = CASE WHEN $1 = 'live' THEN now() ELSE published_at END WHERE id = $3`,
+      [approved ? 'live' : 'rejected', approved ? null : data.reason, before.id],
+    )
+    await logAction(client, { adminId: req.user.id, action: `project.${data.action}`, targetType: 'project', targetId: before.id, note: data.reason })
+  })
+  const owner = (await query('SELECT email, first_name FROM users WHERE id = $1', [before.owner_id])).rows[0]
+  sendListingDecision({ to: owner.email, name: owner.first_name, title: before.name, approved, reason: data.reason })
+    .catch((err) => console.error('Could not send the project decision email:', err.message))
+  res.json({ project: toProject(await findProject(before.id)) })
 })
 
 /* ---------- Reports from users ---------- */

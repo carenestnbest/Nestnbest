@@ -17,6 +17,9 @@ const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replac
 // Same address the website builds in frontend/src/lib/search.js (propertyLink)
 export const listingPath = (p) => `/${DETAIL_PATHS[p.category] || 'property'}/${slugOf(p.title) ? `${slugOf(p.title)}-` : ''}${p.id}`
 
+// Same address the website builds in frontend/src/lib/search.js (projectLink)
+export const projectPath = (p) => `/project/${slugOf(p.name) ? `${slugOf(p.name)}-` : ''}${p.id}`
+
 const xml = (text) => String(text).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c])
 const attr = (text) => String(text).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c])
 
@@ -27,7 +30,7 @@ router.get('/robots.txt', (req, res) => {
   )
 })
 
-const STATIC_PAGES = ['/', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/career', '/privacy', '/terms']
+const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/career', '/privacy', '/terms']
 
 // GET /sitemap.xml — the fixed pages and every live listing
 router.get('/sitemap.xml', async (req, res) => {
@@ -35,8 +38,13 @@ router.get('/sitemap.xml', async (req, res) => {
     `SELECT p.id, p.title, p.category, p.updated_at FROM properties p JOIN users u ON u.id = p.owner_id
      WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 45000`,
   )
+  const projects = await query(
+    `SELECT p.id, p.name, p.updated_at FROM projects p JOIN users u ON u.id = p.owner_id
+     WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 4000`,
+  )
   const urls = [
     ...STATIC_PAGES.map((page) => `<url><loc>${xml(site + page)}</loc></url>`),
+    ...projects.rows.map((p) => `<url><loc>${xml(site + projectPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
     ...rows.map((p) => `<url><loc>${xml(site + listingPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
   ]
   res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
@@ -98,6 +106,27 @@ export const listingMeta = async (id) => {
   }
 }
 
+// Title, description and photo for one live project; null when it cannot be shown
+export const projectMeta = async (id) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+  const { rows } = await query(
+    `SELECT p.id, p.name, p.builder_name, p.locality, p.city, p.unit_types, p.stage,
+            (SELECT url FROM project_images i WHERE i.project_id = p.id ORDER BY sort_order, created_at LIMIT 1) AS cover
+     FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'live' AND u.status = 'active'`,
+    [id],
+  )
+  const p = rows[0]
+  if (!p) return null
+  const place = [p.locality, p.city].filter(Boolean).join(', ')
+  return {
+    title: `${p.name} by ${p.builder_name}, ${place} | Nestnbest`,
+    description: `${p.name} is a ${p.stage.toLowerCase()} project by ${p.builder_name} in ${place}${p.unit_types ? ` with ${p.unit_types}` : ''}. See photos, prices, amenities and available units on Nestnbest.`,
+    image: p.cover ? site + p.cover : undefined,
+    url: site + projectPath(p),
+  }
+}
+
+const PROJECT = /^\/project\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password)(\/|$)/
 const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 
@@ -119,7 +148,15 @@ if (hasWebsite) {
     let tags
     let status = 200
     const listing = LISTING.exec(req.path)
-    if (listing) {
+    const project = PROJECT.exec(req.path)
+    if (project) {
+      const meta = await projectMeta(project[1])
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Project not found | Nestnbest', url, noindex: true })
+      }
+    } else if (listing) {
       const meta = await listingMeta(listing[2])
       if (meta) tags = headTags(meta)
       else {

@@ -15,6 +15,7 @@ import accountRoutes from './routes/account.js'
 import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
 import visitRoutes from './routes/visits.js'
+import projectRoutes from './routes/projects.js'
 import siteRoutes from './routes/site.js'
 import { UPLOAD_ROOT } from './services/storage.js'
 import { ApiError, errorHandler, notFound } from './middleware/errors.js'
@@ -85,6 +86,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/properties', propertyRoutes)
 app.use('/api/properties', leadRoutes)
 app.use('/api/leads', inboxRoutes)
+app.use('/api/projects', projectRoutes)
 app.use('/api/me', accountRoutes)
 app.use('/api/meta', metaRoutes)
 app.use('/api/admin', adminRoutes)

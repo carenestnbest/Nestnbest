@@ -316,3 +316,22 @@ nothing new sends nothing.
 contact details. It needs no login, so a comparison link (`/compare?ids=...`) can be shared. Listings that are no
 longer live are left out.
 
+## Builder projects (feature 14)
+
+A project page groups a builder's listings. Builders, consultants and admins create projects; like listings, a project
+is `in_review` until the team approves it, and editing a live project sends it back to review.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/projects?city=&stage=&q=&page=` | everyone | Live projects, newest first, with `listingCount` |
+| `GET /api/projects/:id` | everyone | A live project with its live listings; the lister and the team see any status |
+| `GET /api/projects/mine` | lister | Own projects, plus own listings (to attach) |
+| `POST /api/projects`, `PUT /api/projects/:id`, `DELETE /api/projects/:id` | lister | Create, edit (back to review), delete (listings are kept) |
+| `PUT /api/projects/:id/listings` | lister | `{ propertyIds }` sets exactly which of the lister's listings belong to the project |
+| `POST /api/projects/:id/images`, `DELETE /api/projects/:id/images/:imageId` | lister | Up to 12 photos, cleaned and resized like listing photos |
+| `GET /api/admin/projects?status=in_review` | admin, moderator | Review queue |
+| `POST /api/admin/projects/:id/decision` | admin, moderator | `{ action: 'approve' }`, or `{ action: 'reject' \| 'take_down', reason }` |
+
+Prices are stored in rupees (`price_min`, `price_max`). A listing shows `project: { id, name }` once its project is live.
+Project pages are in the sitemap and get their own title, description and preview picture.
+
