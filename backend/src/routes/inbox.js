@@ -1,0 +1,80 @@
+// The lister's leads inbox — SRS F7.7 and F7.8.
+// A lead is one buyer on one listing; the owner sets a status and keeps private notes.
+import { Router } from 'express'
+import { z } from 'zod'
+import { query } from '../db/pool.js'
+import { ApiError } from '../middleware/errors.js'
+import { requireAuth } from '../middleware/auth.js'
+
+const router = Router()
+router.use(requireAuth)
+
+const PAGE_SIZE = 20
+export const LEAD_STATUSES = ['new', 'contacted', 'visit_planned', 'closed', 'lost']
+
+const SELECT = `
+  SELECT l.*, b.email AS buyer_email,
+         p.category, p.listing_for, p.status AS property_status, p.title AS current_title
+  FROM leads l
+  JOIN users b ON b.id = l.buyer_id
+  LEFT JOIN properties p ON p.id = l.property_id`
+
+const toLead = (row) => ({
+  id: row.id,
+  status: row.status,
+  notes: row.notes || '',
+  message: row.message,
+  buyer: { name: row.buyer_name, phone: row.buyer_phone, email: row.buyer_email },
+  enquiredAt: row.enquired_at,
+  phoneViewedAt: row.phone_viewed_at,
+  whatsappAt: row.whatsapp_at,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  // null when the listing was deleted; the title is kept either way
+  property: row.property_id
+    ? { id: row.property_id, title: row.current_title, category: row.category, listingFor: row.listing_for, status: row.property_status }
+    : null,
+  propertyTitle: row.current_title || row.property_title,
+})
+
+// GET /api/leads?status=all&page=1 — my leads, the most recently active first
+router.get('/', async (req, res) => {
+  const { status, page } = z
+    .object({ status: z.enum([...LEAD_STATUSES, 'all']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1) })
+    .parse(req.query)
+
+  const byStatus = await query('SELECT status, count(*)::int AS count FROM leads WHERE owner_id = $1 GROUP BY status', [req.user.id])
+  const counts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]))
+  byStatus.rows.forEach((r) => { counts[r.status] = r.count })
+  counts.all = Object.values(counts).reduce((a, b) => a + b, 0)
+
+  const params = [req.user.id]
+  if (status !== 'all') params.push(status)
+  const { rows } = await query(
+    `${SELECT} WHERE l.owner_id = $1 ${status === 'all' ? '' : 'AND l.status = $2'}
+     ORDER BY l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE })
+})
+
+// PATCH /api/leads/:id  { status?, notes? }
+router.patch('/:id', async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Lead not found.', 'not_found')
+  const data = z
+    .object({ status: z.enum(LEAD_STATUSES).optional(), notes: z.string().trim().max(2000, 'Please keep notes under 2000 characters').optional() })
+    .refine((d) => d.status !== undefined || d.notes !== undefined, 'Nothing to change')
+    .parse(req.body)
+
+  // updated_at is left alone: it orders the inbox by what the buyer did last, not by the owner's own notes
+  const updated = await query(
+    `UPDATE leads SET status = coalesce($1, status), notes = coalesce($2, notes)
+     WHERE id = $3 AND owner_id = $4 RETURNING id`,
+    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id],
+  )
+  if (!updated.rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
+  const { rows } = await query(`${SELECT} WHERE l.id = $1`, [req.params.id])
+  res.json({ lead: toLead(rows[0]) })
+})
+
+export default router

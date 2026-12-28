@@ -52,6 +52,11 @@ const App = () => {
     return () => window.removeEventListener('scroll', handleScroll)
   }, [isHomePage, shouldShowNavFooter])
 
+  // A new page opens at its top, not where the last page was scrolled to
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
+
   return (
     <AuthProvider>
       <AppContextProvider>

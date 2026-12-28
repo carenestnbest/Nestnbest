@@ -105,6 +105,17 @@ All of these need a signed-in user. One account can contact 15 new listings in 2
 | POST | `/api/properties/:id/enquiries` | Send an enquiry (`message`, optional `name` and `phone`). The owner is emailed |
 | POST | `/api/properties/:id/report` | Report a listing (`reason`, optional `details`) |
 
+Leads inbox for listers, and the website's own forms:
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| GET | `/api/leads` | My leads, with counts by `status` (new, contacted, visit_planned, closed, lost) |
+| PATCH | `/api/leads/:id` | Change a lead's `status` or private `notes` |
+| POST | `/api/contact` | Contact page or job application (public, 10 per hour per visitor) |
+| POST | `/api/newsletter` | Newsletter sign-up (public) |
+| GET | `/api/admin/messages` | Contact messages for the team, by `status` (new, handled, all) |
+| POST | `/api/admin/messages/:id/status` | Mark a message handled or new |
+
 Photos must be JPG, PNG or WebP, up to 5 MB each, 10 per upload and 20 per listing.
 They are saved in `backend/uploads` and served from `/uploads/...`. Back this folder up;
 it is not part of git. To move to cloud storage later, only `src/services/storage.js` changes.

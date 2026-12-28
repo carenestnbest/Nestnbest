@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
+import LeadsInbox from '../components/LeadsInbox'
 import {
   Home,
   Building2,
@@ -82,7 +83,10 @@ const Dashboard = () => {
   const location = useLocation()
   const { user, logout } = useAuth()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [selectedTab, setSelectedTab] = useState('all')
+  // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const selectedTab = tabParam === 'leads' || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -114,6 +118,13 @@ const Dashboard = () => {
       cancelled = true
     }
   }, [])
+
+  // Opens a screen from the side menu; on phones the menu closes afterwards
+  const openTab = (id) => {
+    setParams(id === 'all' ? {} : { tab: id })
+    setSidebarOpen(false)
+    window.scrollTo(0, 0)
+  }
 
   const handleLogout = () => {
     logout()
@@ -205,13 +216,28 @@ const Dashboard = () => {
             {/* Sidebar Navigation */}
             <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
               <button
-                onClick={() => setSelectedTab('all')}
+                onClick={() => openTab('all')}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                   selectedTab === 'all' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
                 }`}
               >
                 <Building size={20} />
                 <span className="font-medium">All Properties</span>
+              </button>
+
+              <button
+                onClick={() => openTab('leads')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  selectedTab === 'leads' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Users size={20} />
+                <span className="font-medium">Leads</span>
+                {stats.inquiries > 0 && (
+                  <span className="ml-auto min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold text-white flex items-center justify-center" style={{ backgroundColor: BLUE }}>
+                    {stats.inquiries}
+                  </span>
+                )}
               </button>
 
               <div className="pt-4 pb-2">
@@ -223,7 +249,7 @@ const Dashboard = () => {
                 return (
                   <button
                     key={type.id}
-                    onClick={() => setSelectedTab(type.id)}
+                    onClick={() => openTab(type.id)}
                     className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                       selectedTab === type.id ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
                     }`}
@@ -320,17 +346,19 @@ const Dashboard = () => {
               <p className="text-2xl font-bold" style={{ color: BLUE }}>{stats.views.toLocaleString()}</p>
             </div>
 
-            <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+            <button type="button" onClick={() => openTab('leads')} className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm text-left transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5">
               <div className="flex items-center gap-3 mb-2">
                 <span className="w-10 h-10 rounded-lg flex items-center justify-center bg-purple-100">
                   <Users size={18} className="text-purple-600" />
                 </span>
-                <span className="text-slate-500 text-sm">Inquiries</span>
+                <span className="text-slate-500 text-sm">Leads</span>
               </div>
               <p className="text-2xl font-bold text-purple-600">{stats.inquiries}</p>
-            </div>
+            </button>
           </div>
 
+          {selectedTab === 'leads' ? <LeadsInbox /> : (
+            <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
@@ -502,6 +530,8 @@ const Dashboard = () => {
                 Add Your First Property
               </button>
             </div>
+          )}
+            </>
           )}
 
           {viewing && (

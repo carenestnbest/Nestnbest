@@ -320,7 +320,7 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
 
 /* ---------- Tabs ---------- */
 
-const OverviewTab = ({ goToListings, canSeeUsers, goToUsers }) => {
+const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages }) => {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
 
@@ -360,6 +360,19 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers }) => {
         </button>
       )}
 
+      {stats.messages.new > 0 && (
+        <button
+          onClick={goToMessages}
+          className="w-full flex items-center justify-between gap-4 px-5 py-4 mb-6 rounded-2xl border border-blue-200 bg-blue-50 text-[#1565C0] text-left hover:shadow-md transition-all duration-200"
+        >
+          <span className="flex items-center gap-3 text-sm font-medium">
+            <Mail size={18} className="flex-shrink-0" />
+            {stats.messages.new} new {stats.messages.new === 1 ? 'message' : 'messages'} from the contact page.
+          </span>
+          <span className="text-sm font-semibold flex items-center gap-1 flex-shrink-0">Read now <ChevronRight size={16} /></span>
+        </button>
+      )}
+
       <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Listings</h2>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard icon={Clock} label="In review" value={s.in_review} iconBg="bg-amber-100" iconColor="text-amber-600" valueClass="text-amber-600" onClick={() => goToListings('in_review')} />
@@ -374,6 +387,13 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers }) => {
         <StatCard icon={Search} label="Buyers" value={r.buyer} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
         <StatCard icon={Home} label="Owners" value={r.owner} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
         <StatCard icon={Building} label="Builders and consultants" value={r.builder + r.consultant} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
+      </div>
+
+      <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 mt-8">Activity</h2>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard icon={Phone} label="Buyer leads" value={stats.leads.total} iconBg="bg-purple-100" iconColor="text-purple-600" valueClass="text-purple-600" />
+        <StatCard icon={Mail} label="New messages" value={stats.messages.new} iconBg="bg-blue-50" iconColor="text-[#1E88E5]" valueClass="text-[#1E88E5]" onClick={goToMessages} />
+        <StatCard icon={Users} label="Newsletter sign-ups" value={stats.messages.subscribers} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
       </div>
     </>
   )
@@ -660,6 +680,104 @@ const UsersTab = ({ currentUserId }) => {
   )
 }
 
+const MessagesTab = () => {
+  const [status, setStatus] = useState('new')
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get(`/admin/messages?status=${status}&page=${page}`)
+      .then((res) => { if (!cancelled) { setResult(res); setError('') } })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [status, page, reloadKey])
+
+  const mark = async (message, next) => {
+    try {
+      await api.post(`/admin/messages/${message.id}/status`, { status: next })
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Messages</h1>
+        <p className="text-slate-500 mt-1">Sent from the contact page and job applications</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[['new', 'New'], ['handled', 'Handled'], ['all', 'All']].map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => { setStatus(id); setPage(1) }}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200"
+            style={{ backgroundColor: status === id ? NAVY : '#fff', color: status === id ? '#fff' : '#334155', border: `1px solid ${status === id ? NAVY : '#E2E8F0'}` }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <div className="space-y-4">
+        {result?.messages.map((m) => (
+          <div key={m.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className={`px-3 py-1 rounded-full text-xs font-semibold ${m.kind === 'job' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-[#1E88E5]'}`}>
+                    {m.kind === 'job' ? 'Job application' : 'Contact'}
+                  </span>
+                  <span className="text-sm font-semibold text-slate-700">{m.subject}</span>
+                </div>
+                <h3 className="font-bold text-lg" style={{ color: NAVY }}>{m.name}</h3>
+              </div>
+              <span className="text-xs text-slate-400 whitespace-nowrap">{formatDate(m.createdAt)}</span>
+            </div>
+            <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">{m.message}</p>
+            <div className="flex flex-wrap items-center gap-2 mt-4">
+              <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                <Mail size={14} />{m.email}
+              </a>
+              {m.phone && (
+                <a href={`tel:${m.phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <Phone size={14} />{m.phone}
+                </a>
+              )}
+              <button
+                onClick={() => mark(m, m.status === 'new' ? 'handled' : 'new')}
+                className="sm:ml-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
+                style={m.status === 'new' ? { backgroundColor: NAVY, color: '#fff' } : { border: '1px solid #E2E8F0', color: '#334155' }}
+              >
+                <CheckCircle2 size={15} />
+                {m.status === 'new' ? 'Mark as handled' : 'Mark as new'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {result && result.messages.length === 0 && !error && (
+        <div className="text-center py-16">
+          <Mail size={64} className="mx-auto text-slate-300 mb-4" />
+          <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'new' ? 'No new messages' : 'No messages'}</h3>
+          <p className="text-slate-400">Messages from the contact page appear here.</p>
+        </div>
+      )}
+
+      {result && <Pager page={result.page} pageSize={result.pageSize} total={result.total} onChange={setPage} />}
+    </>
+  )
+}
+
 /* ---------- Page ---------- */
 
 const Admin = () => {
@@ -673,6 +791,7 @@ const Admin = () => {
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'listings', label: 'Listings', icon: Building },
+    { id: 'messages', label: 'Messages', icon: Mail },
     ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }] : []),
   ]
 
@@ -778,10 +897,12 @@ const Admin = () => {
             <OverviewTab
               canSeeUsers={isAdmin}
               goToUsers={() => openTab('users')}
+              goToMessages={() => openTab('messages')}
               goToListings={(status) => { setListingStatus(status); openTab('listings') }}
             />
           )}
           {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} />}
+          {tab === 'messages' && <MessagesTab />}
           {tab === 'users' && isAdmin && <UsersTab currentUserId={user.id} />}
         </main>
       </div>

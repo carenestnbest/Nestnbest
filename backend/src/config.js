@@ -40,6 +40,9 @@ const config = {
 
   resetTokenTtlMinutes: 30,
 
+  // Where a copy of each contact-page message is emailed. Empty = admin panel only.
+  contactEmail: env.CONTACT_EMAIL || '',
+
   // How many new listings one account may contact in 24 hours
   contactsPerDay: Number(env.CONTACTS_PER_DAY || 15),
 

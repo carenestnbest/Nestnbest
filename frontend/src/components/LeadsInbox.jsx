@@ -1,0 +1,249 @@
+import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check } from 'lucide-react'
+import api from '../lib/api'
+import { propertyLink } from '../lib/search'
+
+const NAVY = '#193C06'
+const BLUE = '#1E88E5'
+
+const STATUSES = [
+  { id: 'new', label: 'New', className: 'bg-blue-50 text-[#1E88E5] border-blue-200' },
+  { id: 'contacted', label: 'Contacted', className: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { id: 'visit_planned', label: 'Visit planned', className: 'bg-purple-50 text-purple-700 border-purple-200' },
+  { id: 'closed', label: 'Deal closed', className: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { id: 'lost', label: 'Not interested', className: 'bg-slate-100 text-slate-600 border-slate-200' },
+]
+
+const when = (date) => {
+  const d = new Date(date)
+  const today = new Date().toDateString() === d.toDateString()
+  return today
+    ? `Today, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
+    : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+// A 10-digit number is taken as Indian for the WhatsApp link
+const whatsappNumber = (phone) => {
+  const digits = (phone || '').replace(/\D/g, '')
+  return digits.length === 10 ? `91${digits}` : digits
+}
+
+const Lead = ({ lead, onChange }) => {
+  const [notes, setNotes] = useState(lead.notes)
+  const [saving, setSaving] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
+
+  const save = async (change, what) => {
+    setSaving(what)
+    setError('')
+    try {
+      const { lead: updated } = await api.patch(`/leads/${lead.id}`, change)
+      onChange(updated, what === 'status')
+      if (what === 'notes') {
+        setSaved(true)
+        setTimeout(() => setSaved(false), 2000)
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving('')
+    }
+  }
+
+  const status = STATUSES.find((s) => s.id === lead.status)
+  const { buyer } = lead
+  const ways = [
+    lead.enquiredAt && [Send, 'Sent an enquiry'],
+    lead.phoneViewedAt && [Eye, 'Viewed your number'],
+    lead.whatsappAt && [MessageCircle, 'Opened WhatsApp'],
+  ].filter(Boolean)
+  const action = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors'
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{buyer.name}</h3>
+          <p className="text-sm text-slate-500 mt-0.5 break-words">
+            About{' '}
+            {lead.property ? (
+              <Link to={propertyLink(lead.property)} className="font-medium hover:underline" style={{ color: BLUE }}>{lead.propertyTitle}</Link>
+            ) : (
+              <span className="font-medium text-slate-700">{lead.propertyTitle} (listing deleted)</span>
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 flex-shrink-0">
+          <span className="text-xs text-slate-400 whitespace-nowrap">{when(lead.updatedAt)}</span>
+          <select
+            value={lead.status}
+            onChange={(e) => save({ status: e.target.value }, 'status')}
+            disabled={saving === 'status'}
+            aria-label={`Status of ${buyer.name}`}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer focus:outline-none ${status.className}`}
+          >
+            {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mt-3">
+        {ways.map(([Icon, label]) => (
+          <span key={label} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+            <Icon size={11} />
+            {label}
+          </span>
+        ))}
+      </div>
+
+      {lead.message && (
+        <p className="mt-4 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">“{lead.message}”</p>
+      )}
+
+      <div className="flex flex-wrap gap-2 mt-4">
+        {buyer.phone && (
+          <a href={`tel:${buyer.phone.replace(/[^\d+]/g, '')}`} className={action}>
+            <Phone size={14} />
+            {buyer.phone}
+          </a>
+        )}
+        {buyer.phone && (
+          <a href={`https://wa.me/${whatsappNumber(buyer.phone)}`} target="_blank" rel="noopener noreferrer" className={action}>
+            <MessageCircle size={14} />
+            WhatsApp
+          </a>
+        )}
+        <a href={`mailto:${buyer.email}`} className={`${action} min-w-0`}>
+          <Mail size={14} className="flex-shrink-0" />
+          <span className="truncate">{buyer.email}</span>
+        </a>
+      </div>
+
+      <div className="mt-4 pt-4 border-t border-slate-100">
+        <label className="block text-xs font-semibold text-slate-500 mb-1.5" htmlFor={`notes-${lead.id}`}>Your notes (only you can see these)</label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <textarea
+            id={`notes-${lead.id}`}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={2}
+            maxLength={2000}
+            placeholder="E.g. Called on Monday, wants to visit this weekend"
+            className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-700 placeholder-slate-400 focus:outline-none focus:border-[#1E88E5]"
+          />
+          <button
+            type="button"
+            onClick={() => save({ notes }, 'notes')}
+            disabled={saving === 'notes' || notes.trim() === lead.notes}
+            className="self-start inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-sm font-semibold disabled:opacity-40"
+            style={{ backgroundColor: NAVY }}
+          >
+            {saved ? <><Check size={14} />Saved</> : saving === 'notes' ? 'Saving...' : 'Save'}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-red-600 mt-2">
+            <AlertCircle size={13} />
+            {error}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Everyone who contacted the lister about their listings, for follow-up
+const LeadsInbox = () => {
+  const [status, setStatus] = useState('all')
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get(`/leads?status=${status}&page=${page}`)
+      .then((res) => { if (!cancelled) { setData(res); setError('') } })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [status, page, reload])
+
+  const onChange = (updated, statusChanged) => {
+    setData((current) => ({ ...current, leads: current.leads.map((l) => (l.id === updated.id ? updated : l)) }))
+    if (statusChanged) setReload((n) => n + 1) // refresh the counts on the filter buttons
+  }
+
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
+  const filters = [{ id: 'all', label: 'All' }, ...STATUSES]
+
+  return (
+    <div>
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
+        <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        {filters.map((f) => (
+          <button
+            key={f.id}
+            onClick={() => { setStatus(f.id); setPage(1) }}
+            aria-pressed={status === f.id}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200"
+            style={{
+              backgroundColor: status === f.id ? NAVY : '#fff',
+              color: status === f.id ? '#fff' : '#334155',
+              border: `1px solid ${status === f.id ? NAVY : '#E2E8F0'}`,
+            }}
+          >
+            {f.label}{data ? ` (${data.counts[f.id]})` : ''}
+          </button>
+        ))}
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 px-5 py-4 mb-6 rounded-2xl border border-red-200 bg-red-50 text-red-700 text-sm font-medium">
+          <AlertCircle size={16} className="flex-shrink-0 mt-0.5" />
+          Could not load your leads: {error}
+        </div>
+      )}
+
+      {!data && !error && <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />}
+
+      <div className="space-y-4">
+        {data?.leads.map((lead) => <Lead key={lead.id} lead={lead} onChange={onChange} />)}
+      </div>
+
+      {data && data.leads.length === 0 && (
+        <div className="text-center py-16">
+          <Users size={64} className="mx-auto text-slate-300 mb-4" />
+          <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'all' ? 'No leads yet' : 'No leads with this status'}</h3>
+          <p className="text-slate-400 max-w-md mx-auto">
+            {status === 'all' ? 'When a buyer sends an enquiry or asks for your number on a live listing, they appear here.' : 'Choose another status above.'}
+          </p>
+        </div>
+      )}
+
+      {pages > 1 && (
+        <div className="flex items-center justify-between mt-6">
+          <p className="text-sm text-slate-500">Page {page} of {pages}</p>
+          <div className="flex gap-2">
+            <button onClick={() => setPage(page - 1)} disabled={page <= 1} className="flex items-center gap-1 px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+              <ChevronLeft size={16} />
+              Previous
+            </button>
+            <button onClick={() => setPage(page + 1)} disabled={page >= pages} className="flex items-center gap-1 px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+              Next
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default LeadsInbox

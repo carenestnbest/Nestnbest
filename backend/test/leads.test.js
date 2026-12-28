@@ -60,7 +60,7 @@ after(async () => {
   await pool.end()
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE users, properties, property_images, admin_actions, leads, property_reports CASCADE')
+  await pool.query('TRUNCATE users, properties, property_images, admin_actions, leads, property_reports, contact_messages, newsletter_subscribers CASCADE')
   testOutbox.length = 0
 })
 
@@ -219,4 +219,88 @@ test('the owner keeps a lead after deleting the listing', async () => {
   assert.equal((await owner.api('DELETE', `/properties/${id}`)).status, 200)
   const rows = await leads()
   assert.deepEqual([rows.length, rows[0].property_id, rows[0].property_title], [1, null, 'Park view villa'])
+})
+
+test('the owner sees leads in an inbox and follows them up', async () => {
+  const owner = await signUp('owner')
+  const other = await signUp('owner')
+  const a = await post(owner, { title: 'Villa A' })
+  const b = await post(owner, { title: 'Villa B' })
+  await post(other, { title: 'Not mine' })
+  const meena = await signUp('buyer', 'Meena')
+  const arun = await signUp('buyer', 'Arun')
+
+  await meena.api('POST', `/properties/${a}/enquiries`, { message: 'Is it still available?' })
+  await arun.api('POST', `/properties/${b}/contact`, { via: 'whatsapp' })
+  await pool.query(`UPDATE leads SET updated_at = now() - interval '1 hour' WHERE buyer_id = $1`, [meena.user.id])
+
+  assert.equal((await client()('GET', '/leads')).status, 401)
+  assert.equal((await other.api('GET', '/leads')).body.total, 0)
+
+  const inbox = await owner.api('GET', '/leads')
+  assert.equal(inbox.body.total, 2)
+  assert.deepEqual(inbox.body.counts, { new: 2, contacted: 0, visit_planned: 0, closed: 0, lost: 0, all: 2 })
+  const [first, second] = inbox.body.leads
+  assert.deepEqual([first.buyer.name, first.propertyTitle, first.message, Boolean(first.whatsappAt)], ['Arun Kumar', 'Villa B', null, true])
+  assert.deepEqual([second.buyer.name, second.buyer.email, second.message], ['Meena Kumar', meena.user.email, 'Is it still available?'])
+  assert.equal(second.property.category, 'residential')
+  assert.ok(!JSON.stringify(inbox.body).includes('password'))
+
+  // Follow-up: status and notes
+  const changed = await owner.api('PATCH', `/leads/${second.id}`, { status: 'visit_planned', notes: 'Visit on Sunday 11 am' })
+  assert.deepEqual([changed.body.lead.status, changed.body.lead.notes], ['visit_planned', 'Visit on Sunday 11 am'])
+  const notesOnly = await owner.api('PATCH', `/leads/${second.id}`, { notes: '' })
+  assert.deepEqual([notesOnly.body.lead.status, notesOnly.body.lead.notes], ['visit_planned', ''])
+  assert.equal((await owner.api('GET', '/leads?status=visit_planned')).body.leads.length, 1)
+  assert.equal((await owner.api('GET', '/leads?status=new')).body.total, 1)
+
+  // Guard rails
+  assert.equal((await owner.api('PATCH', `/leads/${second.id}`, { status: 'won' })).status, 400)
+  assert.equal((await owner.api('PATCH', `/leads/${second.id}`, {})).status, 400)
+  assert.equal((await other.api('PATCH', `/leads/${second.id}`, { status: 'lost' })).status, 404)
+  assert.equal((await meena.api('PATCH', `/leads/${second.id}`, { status: 'lost' })).status, 404)
+  assert.equal((await owner.api('PATCH', '/leads/not-an-id', { status: 'lost' })).status, 404)
+
+  // A buyer who writes again comes back to the top, and the owner's follow-up is kept
+  await meena.api('POST', `/properties/${a}/enquiries`, { message: 'Can we make it Saturday?' })
+  const after = (await owner.api('GET', '/leads')).body.leads[0]
+  assert.deepEqual([after.buyer.name, after.message, after.status], ['Meena Kumar', 'Can we make it Saturday?', 'visit_planned'])
+
+  // A deleted listing leaves the lead in the inbox
+  await owner.api('DELETE', `/properties/${a}`)
+  const kept = (await owner.api('GET', '/leads')).body.leads.find((l) => l.buyer.name === 'Meena Kumar')
+  assert.deepEqual([kept.property, kept.propertyTitle], [null, 'Villa A'])
+})
+
+test('contact page, job applications and newsletter are saved for the team', async () => {
+  const visitor = client()
+  const message = { subject: 'Buy a Property', name: 'Asha Rao', email: 'Asha@Example.com', phone: '98765 43210', message: 'Please call me about flats in Sector 150.' }
+  assert.equal((await visitor('POST', '/contact', message)).status, 201)
+  assert.equal((await visitor('POST', '/contact', { ...message, kind: 'job', subject: 'Sales Manager', phone: '' })).status, 201)
+  assert.equal((await visitor('POST', '/contact', { ...message, email: 'nope' })).status, 400)
+  assert.equal((await visitor('POST', '/contact', { ...message, message: 'hi' })).status, 400)
+  assert.equal((await visitor('POST', '/contact', { ...message, kind: 'spam' })).status, 400)
+
+  assert.equal((await visitor('POST', '/newsletter', { email: 'Asha@Example.com' })).status, 201)
+  assert.equal((await visitor('POST', '/newsletter', { email: 'asha@example.com' })).status, 201)
+  assert.equal((await visitor('POST', '/newsletter', { email: 'nope' })).status, 400)
+  assert.deepEqual((await pool.query('SELECT email FROM newsletter_subscribers')).rows, [{ email: 'asha@example.com' }])
+
+  // Only the team can read them
+  const buyer = await signUp('buyer')
+  assert.equal((await visitor('GET', '/admin/messages')).status, 401)
+  assert.equal((await buyer.api('GET', '/admin/messages')).status, 403)
+  await pool.query(`UPDATE users SET role = 'moderator' WHERE id = $1`, [buyer.user.id])
+
+  const list = await buyer.api('GET', '/admin/messages')
+  assert.equal(list.body.total, 2)
+  assert.deepEqual(list.body.messages.map((m) => [m.kind, m.subject, m.email, m.phone]).sort(), [['contact', 'Buy a Property', 'asha@example.com', '98765 43210'], ['job', 'Sales Manager', 'asha@example.com', null]])
+  const stats = await buyer.api('GET', '/admin/stats')
+  assert.deepEqual(stats.body.messages, { new: 2, subscribers: 1 })
+
+  const id = list.body.messages[0].id
+  assert.equal((await buyer.api('POST', `/admin/messages/${id}/status`, { status: 'handled' })).body.message.status, 'handled')
+  assert.equal((await buyer.api('GET', '/admin/messages')).body.total, 1)
+  assert.equal((await buyer.api('GET', '/admin/messages?status=all')).body.total, 2)
+  assert.equal((await buyer.api('POST', '/admin/messages/not-an-id/status', { status: 'handled' })).status, 404)
 })

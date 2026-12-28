@@ -49,12 +49,16 @@ const PROPERTY_WITH_OWNER = `
 
 // GET /api/admin/stats
 router.get('/stats', async (req, res) => {
-  const [properties, users, today] = await Promise.all([
+  const [properties, users, today, inbox] = await Promise.all([
     query('SELECT status, count(*)::int AS count FROM properties GROUP BY status'),
     query('SELECT role, count(*)::int AS count FROM users GROUP BY role'),
     query(`SELECT
              (SELECT count(*)::int FROM users WHERE created_at >= date_trunc('day', now())) AS new_users,
              (SELECT count(*)::int FROM properties WHERE created_at >= date_trunc('day', now())) AS new_properties`),
+    query(`SELECT
+             (SELECT count(*)::int FROM contact_messages WHERE status = 'new') AS new_messages,
+             (SELECT count(*)::int FROM newsletter_subscribers) AS subscribers,
+             (SELECT count(*)::int FROM leads) AS leads`),
   ])
   const byStatus = Object.fromEntries(PROPERTY_STATUSES.map((s) => [s, 0]))
   properties.rows.forEach((r) => { byStatus[r.status] = r.count })
@@ -65,6 +69,8 @@ router.get('/stats', async (req, res) => {
     properties: { total: Object.values(byStatus).reduce((a, b) => a + b, 0), byStatus },
     users: { total: Object.values(byRole).reduce((a, b) => a + b, 0), byRole },
     today: { newUsers: today.rows[0].new_users, newProperties: today.rows[0].new_properties },
+    messages: { new: inbox.rows[0].new_messages, subscribers: inbox.rows[0].subscribers },
+    leads: { total: inbox.rows[0].leads },
   })
 })
 
@@ -178,6 +184,31 @@ router.post('/properties/:id/reject', (req, res) => {
     .object({ reason: z.string().trim().min(5, 'Please give a reason of at least 5 characters, so the owner knows what to fix').max(500) })
     .parse(req.body)
   return decide(req, res, { approved: false, reason })
+})
+
+/* ---------- Messages from the contact page ---------- */
+
+// GET /api/admin/messages?status=new&page=1
+router.get('/messages', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['new', 'handled', 'all']).default('new'), page: pageSchema }).parse(req.query)
+  const where = status === 'all' ? '' : 'WHERE status = $1'
+  const params = status === 'all' ? [] : [status]
+  const total = await query(`SELECT count(*)::int AS count FROM contact_messages ${where}`, params)
+  const { rows } = await query(
+    `SELECT id, kind, subject, name, email, phone, message, status, created_at AS "createdAt"
+     FROM contact_messages ${where} ORDER BY created_at DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  res.json({ messages: rows, page, pageSize: PAGE_SIZE, total: total.rows[0].count })
+})
+
+// POST /api/admin/messages/:id/status  { status: 'new' | 'handled' }
+router.post('/messages/:id/status', async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Message not found.', 'not_found')
+  const { status } = z.object({ status: z.enum(['new', 'handled']) }).parse(req.body)
+  const { rows } = await query('UPDATE contact_messages SET status = $1 WHERE id = $2 RETURNING id, status', [status, req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'Message not found.', 'not_found')
+  res.json({ message: rows[0] })
 })
 
 /* ---------- Users (admins only) ---------- */
