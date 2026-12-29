@@ -417,3 +417,12 @@ Each account keeps its latest 200.
 - `GET /api/areas` (launch cities with the localities that have live listings), `GET /api/areas/:city`, `GET /api/areas/:city/:locality`.
 - Counts and listings come from the same search as the search page. A locality is now matched as whole words everywhere, so "Sector 6" no longer also finds "Sector 62".
 - `/sitemap.xml` lists a city or locality page only when it has a live listing; an empty one is marked noindex.
+
+## Two-step login (29 Dec)
+
+- Optional for every account, meant for admins and moderators. After the password, sign-in asks for a 6-digit code from an authenticator app (TOTP, RFC 6238), or one of eight one-time backup codes.
+- Migration `021_two_step.sql`; new package `qrcode` (run `npm install` in `backend`).
+- `POST /api/auth/login` answers `{ twoStep: true, ticket }` instead of signing in; `POST /api/auth/login/two-step { ticket, code }` finishes it. The ticket lasts 5 minutes.
+- Settings: `GET /api/me/two-step`, `POST /api/me/two-step/setup`, `/enable { code }`, `/disable { password, code }`.
+- The key is stored encrypted (with a key derived from `JWT_SECRET`, so changing `JWT_SECRET` means everyone sets two-step login up again); backup codes are stored as hashes. A code cannot be used twice; five wrong codes lock the second step for 15 minutes.
+- Lost phone and backup codes: another admin clicks Reset in Admin → Users (`POST /api/admin/users/:id/two-step-off`, logged), or on the server run `npm run two-step-off -- person@example.com`.

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react'
+import { signIn } from '../lib/signIn'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api from '../lib/api'
@@ -418,10 +419,7 @@ const Auth = () => {
 
     setLoading(true)
     try {
-      const { user } = await api.post('/auth/login', {
-        email: loginData.email,
-        password: loginData.password,
-      })
+      const { user } = await signIn(loginData.email, loginData.password)
       login(user)
       navigate(redirectFor(user))
     } catch (err) {

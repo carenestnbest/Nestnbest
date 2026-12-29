@@ -11,6 +11,7 @@ import propertyRoutes from './routes/properties.js'
 import adminRoutes from './routes/admin.js'
 import blogRoutes, { adminBlogRouter } from './routes/blog.js'
 import areaRoutes from './routes/areas.js'
+import twoStepRoutes from './routes/twoStep.js'
 import leadRoutes from './routes/leads.js'
 import inboxRoutes from './routes/inbox.js'
 import accountRoutes from './routes/account.js'
@@ -89,6 +90,7 @@ app.use('/api/properties', propertyRoutes)
 app.use('/api/properties', leadRoutes)
 app.use('/api/leads', inboxRoutes)
 app.use('/api/projects', projectRoutes)
+app.use('/api/me/two-step', twoStepRoutes)
 app.use('/api/me', accountRoutes)
 app.use('/api/meta', metaRoutes)
 app.use('/api/blog', blogRoutes)

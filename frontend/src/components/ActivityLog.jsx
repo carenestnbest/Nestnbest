@@ -18,6 +18,7 @@ const LABELS = {
   'user.activate': ['Reactivated a user', 'good'],
   'user.role': ['Changed a user’s role', 'plain'],
   'user.delete': ['Deleted a user', 'bad'],
+  'user.two_step_off': ['Turned off a user’s two-step login', 'plain'],
   'blog.publish': ['Published an article', 'good'],
   'blog.unpublish': ['Unpublished an article', 'plain'],
   'blog.delete': ['Deleted an article', 'bad'],

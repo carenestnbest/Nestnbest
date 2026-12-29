@@ -718,6 +718,20 @@ const UsersTab = ({ currentUserId }) => {
     }
   }
 
+  // For someone who lost their phone and their backup codes
+  const resetTwoStep = async (user) => {
+    if (!window.confirm(`Turn off two-step login for ${user.name}? They will sign in with only their password until they set it up again. Do this only if you are sure it is really them asking.`)) return
+    setBusyId(user.id)
+    try {
+      await api.post(`/admin/users/${user.id}/two-step-off`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const deleteUser = async (user) => {
     const reason = window.prompt(`Delete ${user.name} for good? Their ${user.listingCount} listing(s), photos, enquiries and visits are deleted too, and this cannot be undone. To only block them, use Suspend.\n\nWrite the reason (kept in the admin record):`)
     if (reason === null) return
@@ -817,6 +831,14 @@ const UsersTab = ({ currentUserId }) => {
                     <span className={`px-3 py-1 rounded-full text-xs font-semibold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
                       {u.status === 'active' ? 'Active' : 'Suspended'}
                     </span>
+                    {u.twoStep && (
+                      <span className="flex items-center gap-1.5 mt-1.5 text-xs text-slate-500 whitespace-nowrap">
+                        <ShieldCheck size={13} className="text-emerald-600" /> Two-step on
+                        {u.id !== currentUserId && (
+                          <button onClick={() => resetTwoStep(u)} disabled={busyId === u.id} className="font-semibold text-[#1E88E5] hover:underline disabled:opacity-50">Reset</button>
+                        )}
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-4 text-right whitespace-nowrap">
                     {u.id === currentUserId ? (

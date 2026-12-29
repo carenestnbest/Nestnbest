@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import TwoStepBox from '../components/TwoStepBox'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
@@ -499,6 +500,10 @@ const ProfileTab = () => {
             {profile.note}
           </div>
         </form>
+      </Card>
+
+      <Card title="Two-step login" text="After your password, signing in also asks for a 6-digit code from an app on your phone. A stolen password alone can then not open your account.">
+        <TwoStepBox onChange={(on) => login({ ...user, twoStep: on })} />
       </Card>
 
       <Card title="Change password">

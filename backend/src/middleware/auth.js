@@ -4,7 +4,7 @@ import { verifySession } from '../services/tokens.js'
 import { ApiError } from './errors.js'
 
 export const USER_COLUMNS = `id, first_name, middle_name, last_name, email, country_code, phone,
-  role, status, email_verified, phone_verified, avatar_url, created_at`
+  role, status, email_verified, phone_verified, avatar_url, created_at, totp_enabled_at`
 
 // Shape of the user object sent to the frontend
 export const toPublicUser = (row) => ({
@@ -21,6 +21,8 @@ export const toPublicUser = (row) => ({
   phoneVerified: row.phone_verified,
   avatar: row.avatar_url,
   createdAt: row.created_at,
+  // Whether sign-in asks for a code from an authenticator app
+  twoStep: Boolean(row.totp_enabled_at),
 })
 
 const loadUser = async (req) => {

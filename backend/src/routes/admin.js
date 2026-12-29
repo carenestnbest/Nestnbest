@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 import { checkPriceDrop } from '../services/priceDrops.js'
+import { turnOff } from '../services/twoStep.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
@@ -653,6 +654,19 @@ const findChangeableUser = async (req) => {
   if (rows[0].role === 'admin') throw new ApiError(403, 'Another admin account cannot be changed from the panel.', 'cannot_change_admin')
   return rows[0]
 }
+
+// POST /api/admin/users/:id/two-step-off — for a person who lost their phone and their backup codes
+router.post('/users/:id/two-step-off', requireRole('admin'), async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'User not found.', 'not_found')
+  // Your own two-step login is switched off from your account, where your password and a code are asked
+  if (req.params.id === req.user.id) throw new ApiError(400, 'Turn off your own two-step login from Account → Profile.', 'own_account')
+  const { rows } = await query('SELECT id, email, totp_enabled_at FROM users WHERE id = $1', [req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'User not found.', 'not_found')
+  if (!rows[0].totp_enabled_at) throw new ApiError(409, 'Two-step login is not on for this user.', 'two_step_off')
+  await turnOff(rows[0].id)
+  await logAction({ query }, { adminId: req.user.id, action: 'user.two_step_off', targetType: 'user', targetId: rows[0].id })
+  res.json({ ok: true })
+})
 
 // POST /api/admin/users/:id/role  { role } — for example, make someone a moderator. Takes effect at once.
 router.post('/users/:id/role', requireRole('admin'), async (req, res) => {
