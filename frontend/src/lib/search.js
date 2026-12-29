@@ -309,6 +309,12 @@ export const propertyLink = (p) => {
 }
 export const idFromLink = (text) => (text || '').slice(-36)
 
+// /project/green-meadows-<id>
+export const projectLink = (p) => {
+  const words = p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+  return `/project/${words ? `${words}-` : ''}${p.id}`
+}
+
 export const areaText = (p) => {
   const area = p.builtUpArea || p.superArea
   return area ? `${area.toLocaleString('en-IN')} ${p.areaUnit}` : ''

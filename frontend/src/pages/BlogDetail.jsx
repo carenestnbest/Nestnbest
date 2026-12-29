@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -10,7 +10,8 @@ import {
   CheckCircle2,
   Phone,
 } from 'lucide-react'
-import { getPostBySlug, getRelatedPosts } from '../data/blog'
+import api from '../lib/api'
+import { toView } from '../lib/blog'
 import { setSeo } from '../lib/seo'
 
 const NAVY = '#193C06'
@@ -34,7 +35,7 @@ const RelatedCard = ({ post }) => (
     className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300 group flex flex-col"
   >
     <div className="relative h-40 overflow-hidden">
-      <img src={post.image} alt={post.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+      <img src={post.thumb} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
       <div className="absolute top-3 left-3">
         <CategoryBadge label={post.category} />
       </div>
@@ -59,12 +60,31 @@ const RelatedCard = ({ post }) => (
 
 const BlogDetail = () => {
   const { slug } = useParams()
-  const post = getPostBySlug(slug)
+  // undefined while loading, null when there is no such article
+  const [post, setPost] = useState(undefined)
+  const [related, setRelated] = useState([])
 
   useEffect(() => {
-    if (post) setSeo({ title: post.title, description: post.excerpt || post.description })
-    else setSeo({ title: 'Article Not Found', noindex: true })
+    let live = true
+    setPost(undefined)
+    api.get(`/blog/${encodeURIComponent(slug)}`)
+      .then((res) => {
+        if (!live) return
+        setPost(toView(res.post))
+        setRelated(res.related.map(toView))
+      })
+      .catch(() => live && setPost(null))
+    return () => { live = false }
+  }, [slug])
+
+  useEffect(() => {
+    if (post) setSeo({ title: post.title, description: post.excerpt })
+    else if (post === null) setSeo({ title: 'Article Not Found', noindex: true })
   }, [post])
+
+  if (post === undefined) {
+    return <div className="w-full min-h-screen bg-white pt-20"><div className="h-[320px] sm:h-[400px] bg-slate-100 animate-pulse" aria-label="Loading article" /></div>
+  }
 
   if (!post) {
     return (
@@ -81,8 +101,6 @@ const BlogDetail = () => {
       </div>
     )
   }
-
-  const related = getRelatedPosts(post)
 
   const handleShare = () => {
     if (navigator.share) {
@@ -148,24 +166,23 @@ const BlogDetail = () => {
             <p className="text-lg text-slate-600 leading-relaxed pb-6 mb-8 border-b border-slate-100">{post.excerpt}</p>
 
             <div className="space-y-8">
-              {post.content.map((section) => (
-                <section key={section.heading}>
-                  <h2 className="text-xl sm:text-2xl font-bold mb-4" style={{ color: NAVY }}>{section.heading}</h2>
+              {post.content.map((section, i) => (
+                <section key={i}>
+                  {section.heading && <h2 className="text-xl sm:text-2xl font-bold mb-4" style={{ color: NAVY }}>{section.heading}</h2>}
                   <div className="space-y-4">
-                    {section.paragraphs.map((text) => (
-                      <p key={text.slice(0, 40)} className="text-slate-600 leading-relaxed">{text}</p>
-                    ))}
+                    {section.blocks.map((block, n) => (block.type === 'paragraph' ? (
+                      <p key={n} className="text-slate-600 leading-relaxed">{block.text}</p>
+                    ) : (
+                      <ul key={n} className="space-y-3">
+                        {block.points.map((point, k) => (
+                          <li key={k} className="flex items-start gap-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100">
+                            <CheckCircle2 size={17} className="flex-shrink-0 mt-0.5" style={{ color: BLUE }} />
+                            <span className="text-sm text-slate-700 leading-relaxed">{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )))}
                   </div>
-                  {section.points && (
-                    <ul className="mt-5 space-y-3">
-                      {section.points.map((point) => (
-                        <li key={point.slice(0, 40)} className="flex items-start gap-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100">
-                          <CheckCircle2 size={17} className="flex-shrink-0 mt-0.5" style={{ color: BLUE }} />
-                          <span className="text-sm text-slate-700 leading-relaxed">{point}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
                 </section>
               ))}
             </div>
@@ -189,8 +206,8 @@ const BlogDetail = () => {
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
                 <h3 className="font-bold text-base mb-4" style={{ color: NAVY }}>In this article</h3>
                 <ol className="space-y-3">
-                  {post.content.map((section, i) => (
-                    <li key={section.heading} className="flex items-start gap-3 text-sm text-slate-600">
+                  {post.content.filter((section) => section.heading).map((section, i) => (
+                    <li key={i} className="flex items-start gap-3 text-sm text-slate-600">
                       <span className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0 text-[11px] font-bold" style={{ backgroundColor: 'rgba(30,136,229,0.1)', color: BLUE }}>
                         {i + 1}
                       </span>

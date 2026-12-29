@@ -4,7 +4,7 @@
 
 export const PAGE_SIZE = 12
 
-const TYPES = {
+export const TYPES = {
   buy: `p.category = 'residential' AND p.listing_for = 'sale'`,
   rent: `p.category = 'residential' AND p.listing_for = 'rent'`,
   pg: `p.category = 'pg'`,
@@ -39,6 +39,14 @@ const CITY_NAMES = {
 }
 const NOIDA_EXTENSION = /noida\s+ext(ensio?n)?\b\.?|g(reate)?r\.?\s+noida\s+west/i
 const NOIDA_EXTENSION_NAMES = ['%noida ext%', '%greater noida west%', '%gr noida west%', '%gr. noida west%']
+
+// A locality is matched as whole words, so "Sector 6" does not also find "Sector 62"
+export const localityPattern = (name) => {
+  if (NOIDA_EXTENSION.test(name)) return 'noida ext|greater noida west|gr\\.? noida west'
+  const text = name.trim().replace(/\s+/g, ' ')
+  const safe = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')
+  return `${/^\w/.test(text) ? '\\m' : ''}${safe}${/\w$/.test(text) ? '\\M' : ''}`
+}
 
 const TEXT = `concat_ws(' ', p.title, p.sub_type, p.locality, p.neighbourhood, p.city, p.district,
   p.pincode, p.project_name, p.society_name, p.builder_name)`
@@ -120,8 +128,7 @@ export const buildSearch = (input) => {
   }
   const localities = listOf(input.locality)
   if (localities.length) {
-    const patterns = localities.flatMap((l) => (NOIDA_EXTENSION.test(l) ? NOIDA_EXTENSION_NAMES : [`%${likeSafe(l)}%`]))
-    where.push(`concat_ws(' ', p.locality, p.neighbourhood, p.city) ILIKE ANY(${add(patterns)})`)
+    where.push(`concat_ws(' ', p.locality, p.neighbourhood, p.city) ~* ANY(${add(localities.map(localityPattern))})`)
   }
 
   // Free text: every word must appear somewhere in the title or address

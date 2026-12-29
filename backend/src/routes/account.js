@@ -11,6 +11,8 @@ import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { loadImages, toCard } from './properties.js'
+import { cleanQuery, countNew } from '../services/savedSearches.js'
+import { createOtp, verifyOtp } from '../services/otp.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -84,8 +86,12 @@ router.get('/enquiries', async (req, res) => {
   const { rows } = await query(
     `SELECT l.id AS lead_id, l.property_title, l.message, l.enquired_at, l.phone_viewed_at, l.whatsapp_at,
             l.created_at AS lead_created_at, l.updated_at AS lead_updated_at,
-            (p.id IS NOT NULL AND ${AVAILABLE}) AS available, p.*
+            (p.id IS NOT NULL AND ${AVAILABLE}) AS available, p.*,
+            l.project_id AS lead_project_id, pr.name AS lead_project_name, pr.locality AS lead_project_locality, pr.city AS lead_project_city,
+            (pr.status = 'live' AND pu.status = 'active') AS lead_project_available,
+            (SELECT coalesce(thumb_url, url) FROM project_images i WHERE i.project_id = pr.id ORDER BY sort_order, created_at LIMIT 1) AS lead_project_cover
      FROM leads l LEFT JOIN properties p ON p.id = l.property_id LEFT JOIN users u ON u.id = p.owner_id
+          LEFT JOIN projects pr ON pr.id = l.project_id LEFT JOIN users pu ON pu.id = pr.owner_id
      WHERE l.buyer_id = $1 ORDER BY l.updated_at DESC LIMIT 100`,
     [req.user.id],
   )
@@ -100,8 +106,12 @@ router.get('/enquiries', async (req, res) => {
       whatsappAt: r.whatsapp_at,
       createdAt: r.lead_created_at,
       updatedAt: r.lead_updated_at,
-      available: r.available,
+      available: r.available || r.lead_project_available === true,
       property: r.available ? toCard(r, images.get(r.id)) : null,
+      // set instead of property when the enquiry was about a builder project as a whole
+      project: r.lead_project_available
+        ? { id: r.lead_project_id, name: r.lead_project_name, location: [r.lead_project_locality, r.lead_project_city].filter(Boolean).join(', '), coverThumb: r.lead_project_cover }
+        : null,
     })),
   })
 })
@@ -123,6 +133,103 @@ router.delete('/recent', async (req, res) => {
   res.json({ message: 'History cleared.' })
 })
 
+/* ---------- Notifications (the bell) ---------- */
+
+// GET /api/me/notifications?page=1 — newest first, with how many are still unread
+router.get('/notifications', async (req, res) => {
+  const page = /^[1-9]\d{0,2}$/.test(req.query.page || '') ? Number(req.query.page) : 1
+  const size = 20
+  const [list, counts] = await Promise.all([
+    query(
+      `SELECT id, title, body, link, read_at, created_at FROM notifications WHERE user_id = $1
+       ORDER BY created_at DESC, id LIMIT ${size} OFFSET ${(page - 1) * size}`,
+      [req.user.id],
+    ),
+    query('SELECT count(*)::int AS total, count(*) FILTER (WHERE read_at IS NULL)::int AS unread FROM notifications WHERE user_id = $1', [req.user.id]),
+  ])
+  res.json({
+    notifications: list.rows.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, read: n.read_at !== null, createdAt: n.created_at })),
+    unread: counts.rows[0].unread,
+    total: counts.rows[0].total,
+    page,
+    pageSize: size,
+  })
+})
+
+// POST /api/me/notifications/read  { ids: [...] } or { all: true }
+router.post('/notifications/read', async (req, res) => {
+  const data = z.object({ ids: z.array(z.uuid()).max(100).optional(), all: z.boolean().optional() }).parse(req.body || {})
+  if (data.all) await query('UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL', [req.user.id])
+  else if (data.ids?.length) await query('UPDATE notifications SET read_at = now() WHERE user_id = $1 AND id = ANY($2) AND read_at IS NULL', [req.user.id, data.ids])
+  const { rows } = await query('SELECT count(*)::int AS unread FROM notifications WHERE user_id = $1 AND read_at IS NULL', [req.user.id])
+  res.json({ unread: rows[0].unread })
+})
+
+/* ---------- Saved searches ---------- */
+
+const SEARCH_LIMIT = 20
+const toSearch = (row, newCount = 0) => ({
+  id: row.id, name: row.name, query: row.query, alerts: row.alerts, newCount, createdAt: row.created_at,
+})
+const findSearch = async (req) => {
+  const id = z.uuid().safeParse(req.params.id)
+  const { rows } = id.success ? await query('SELECT * FROM saved_searches WHERE id = $1 AND user_id = $2', [id.data, req.user.id]) : { rows: [] }
+  if (!rows[0]) throw new ApiError(404, 'Saved search not found.', 'not_found')
+  return rows[0]
+}
+
+// GET /api/me/searches — with how many listings were added to each since it was last opened
+router.get('/searches', async (req, res) => {
+  const { rows } = await query('SELECT * FROM saved_searches WHERE user_id = $1 ORDER BY created_at DESC', [req.user.id])
+  res.json({ searches: await Promise.all(rows.map(async (row) => toSearch(row, await countNew(row.query, row.last_seen_at)))) })
+})
+
+// POST /api/me/searches  { name, query } — query is the search page address after the "?"
+router.post('/searches', async (req, res) => {
+  const data = z
+    .object({ name: z.string().trim().min(1, 'Please give this search a name').max(120), query: z.string().max(1500) })
+    .parse(req.body)
+  const saved = cleanQuery(data.query)
+  if (!saved) throw new ApiError(400, 'Choose at least one filter before saving the search.', 'empty_search')
+  const count = await query('SELECT count(*)::int AS count FROM saved_searches WHERE user_id = $1', [req.user.id])
+  if (count.rows[0].count >= SEARCH_LIMIT) {
+    throw new ApiError(409, `You can save up to ${SEARCH_LIMIT} searches. Delete one to add another.`, 'search_limit')
+  }
+  const { rows } = await query(
+    `INSERT INTO saved_searches (user_id, name, query) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, query) DO UPDATE SET name = EXCLUDED.name RETURNING *, (xmax = 0) AS created`,
+    [req.user.id, data.name, saved],
+  )
+  res.status(rows[0].created ? 201 : 200).json({ search: toSearch(rows[0]) })
+})
+
+// PATCH /api/me/searches/:id  { name?, alerts? }
+router.patch('/searches/:id', async (req, res) => {
+  const before = await findSearch(req)
+  const data = z.object({ name: z.string().trim().min(1).max(120), alerts: z.boolean() }).partial().parse(req.body)
+  const { rows } = await query(
+    // Switching alerts on starts from now, so old listings are not emailed
+    `UPDATE saved_searches SET name = $1, alerts = $2, last_alert_at = CASE WHEN $2 AND NOT alerts THEN now() ELSE last_alert_at END
+     WHERE id = $3 RETURNING *`,
+    [data.name ?? before.name, data.alerts ?? before.alerts, before.id],
+  )
+  res.json({ search: toSearch(rows[0], await countNew(rows[0].query, rows[0].last_seen_at)) })
+})
+
+// POST /api/me/searches/:id/seen — the person opened the results, so nothing is "new" any more
+router.post('/searches/:id/seen', async (req, res) => {
+  const before = await findSearch(req)
+  await query('UPDATE saved_searches SET last_seen_at = now() WHERE id = $1', [before.id])
+  res.json({ search: toSearch(before, 0) })
+})
+
+// DELETE /api/me/searches/:id
+router.delete('/searches/:id', async (req, res) => {
+  const before = await findSearch(req)
+  await query('DELETE FROM saved_searches WHERE id = $1', [before.id])
+  res.json({ message: 'Saved search deleted.' })
+})
+
 /* ---------- Profile, password, delete account ---------- */
 
 const name = (label, min = 1) => z.string().trim().min(min, `${label} is required`).max(60)
@@ -140,14 +247,7 @@ router.patch('/profile', async (req, res) => {
   res.json({ user: toPublicUser(rows[0]) })
 })
 
-const checkPassword = async (userId, password) => {
-  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [userId])
-  if (!(await bcrypt.compare(password, rows[0].password_hash))) {
-    throw new ApiError(400, 'Your current password is not correct.', 'wrong_password')
-  }
-}
-
-// The current password is asked for here, so guessing it is slowed down
+// Passwords and one-time codes are asked for below, so guessing them is slowed down
 const passwordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -157,6 +257,44 @@ const passwordLimiter = rateLimit({
   keyGenerator: (req) => `password:${req.user.id}`,
   message: { error: { message: 'Too many attempts. Please try again in a few minutes.', code: 'rate_limited' } },
 })
+
+/* Verifying the account's own email or phone after sign-up */
+
+const channelSchema = z.object({ channel: z.enum(['email', 'phone'], { message: 'Choose email or phone' }) })
+// What the code is sent to, and the column that records it as verified
+const verifyTarget = (user, channel) => {
+  if (channel === 'email') return { target: user.email, column: 'email_verified', done: user.email_verified }
+  if (!user.phone) throw new ApiError(400, 'There is no phone number on this account.', 'no_phone')
+  return { target: `${user.country_code}${user.phone}`, column: 'phone_verified', done: user.phone_verified }
+}
+
+// POST /api/me/verify/send  { channel: 'email' | 'phone' } — sends a 6-digit code to the account's own email or phone
+router.post('/verify/send', passwordLimiter, async (req, res) => {
+  const { channel } = channelSchema.parse(req.body)
+  const { target, done } = verifyTarget(req.user, channel)
+  if (done) throw new ApiError(409, `Your ${channel} is already verified.`, 'already_verified')
+  const code = await createOtp({ target, channel: channel === 'phone' ? 'sms' : 'email', purpose: 'verify' })
+  res.json({
+    message: channel === 'email' ? 'A code has been sent to your email.' : 'A code has been sent to your phone.',
+    ...(config.otpDevMode ? { devCode: code } : {}),
+  })
+})
+
+// POST /api/me/verify  { channel, code }
+router.post('/verify', passwordLimiter, async (req, res) => {
+  const { channel, code } = channelSchema.extend({ code: z.string().trim().regex(/^\d{6}$/, 'Please enter the 6-digit code') }).parse(req.body)
+  const { target, column } = verifyTarget(req.user, channel)
+  await verifyOtp({ target, purpose: 'verify', code })
+  const { rows } = await query(`UPDATE users SET ${column} = true, updated_at = now() WHERE id = $1 RETURNING ${USER_COLUMNS}`, [req.user.id])
+  res.json({ user: toPublicUser(rows[0]) })
+})
+
+const checkPassword = async (userId, password) => {
+  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [userId])
+  if (!(await bcrypt.compare(password, rows[0].password_hash))) {
+    throw new ApiError(400, 'Your current password is not correct.', 'wrong_password')
+  }
+}
 
 // POST /api/me/password  { currentPassword, newPassword } — other devices are signed out; this one stays signed in
 router.post('/password', passwordLimiter, async (req, res) => {

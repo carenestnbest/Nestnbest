@@ -239,3 +239,40 @@ test('a listing expires after 60 days and the owner renews it', async () => {
   assert.equal((await makeClient()('GET', `/properties/${old.id}`)).status, 200)
   assert.equal(await expireListings(), 0)
 })
+
+test('an admin changes a user\'s role and deletes a user; not themselves, not another admin', async () => {
+  const admin = await signUp('admin')
+  const otherAdmin = await signUp('admin')
+  const mod = await signUp('moderator')
+  const owner = await signUp('owner')
+  const listing = await live(owner, { title: 'Lake villa' })
+
+  // Only admins manage users
+  assert.equal((await mod.api('POST', `/admin/users/${owner.user.id}/role`, { role: 'builder' })).status, 403)
+  assert.equal((await mod.api('POST', `/admin/users/${owner.user.id}/delete`, { reason: 'Spam account' })).status, 403)
+
+  // Promote a buyer to moderator: it works on their very next request
+  const person = await signUp('buyer')
+  assert.equal((await person.api('GET', '/admin/stats')).status, 403)
+  const changed = await admin.api('POST', `/admin/users/${person.user.id}/role`, { role: 'moderator' })
+  assert.equal(changed.body.user.role, 'moderator')
+  assert.equal((await person.api('GET', '/admin/stats')).status, 200)
+  assert.equal((await admin.api('POST', `/admin/users/${person.user.id}/role`, { role: 'king' })).status, 400)
+  const log = await pool.query(`SELECT note FROM admin_actions WHERE action = 'user.role'`)
+  assert.equal(log.rows[0].note, 'buyer -> moderator')
+
+  for (const path of ['role', 'delete']) {
+    const body = path === 'role' ? { role: 'buyer' } : { reason: 'Testing the guard' }
+    assert.equal((await admin.api('POST', `/admin/users/${admin.user.id}/${path}`, body)).status, 400, `own account: ${path}`)
+    assert.equal((await admin.api('POST', `/admin/users/${otherAdmin.user.id}/${path}`, body)).status, 403, `another admin: ${path}`)
+  }
+
+  // Deleting needs a reason and takes the listings with it
+  assert.equal((await admin.api('POST', `/admin/users/${owner.user.id}/delete`, {})).status, 400)
+  assert.equal((await admin.api('POST', `/admin/users/${owner.user.id}/delete`, { reason: 'Fake listings, asked to stop twice' })).status, 200)
+  assert.equal((await owner.api('GET', '/auth/me')).status, 401)
+  assert.equal((await makeClient()('GET', `/properties/${listing.id}`)).status, 404)
+  assert.equal((await admin.api('POST', `/admin/users/${owner.user.id}/delete`, { reason: 'Already gone' })).status, 404)
+  const deleted = await pool.query(`SELECT note FROM admin_actions WHERE action = 'user.delete'`)
+  assert.equal(deleted.rows[0].note, `${owner.user.email}: Fake listings, asked to stop twice`)
+})

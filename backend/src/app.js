@@ -9,11 +9,16 @@ import pool from './db/pool.js'
 import authRoutes from './routes/auth.js'
 import propertyRoutes from './routes/properties.js'
 import adminRoutes from './routes/admin.js'
+import blogRoutes, { adminBlogRouter } from './routes/blog.js'
+import areaRoutes from './routes/areas.js'
+import twoStepRoutes from './routes/twoStep.js'
 import leadRoutes from './routes/leads.js'
 import inboxRoutes from './routes/inbox.js'
 import accountRoutes from './routes/account.js'
 import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
+import visitRoutes from './routes/visits.js'
+import projectRoutes from './routes/projects.js'
 import siteRoutes from './routes/site.js'
 import { UPLOAD_ROOT } from './services/storage.js'
 import { ApiError, errorHandler, notFound } from './middleware/errors.js'
@@ -84,9 +89,15 @@ app.use('/api/auth', authRoutes)
 app.use('/api/properties', propertyRoutes)
 app.use('/api/properties', leadRoutes)
 app.use('/api/leads', inboxRoutes)
+app.use('/api/projects', projectRoutes)
+app.use('/api/me/two-step', twoStepRoutes)
 app.use('/api/me', accountRoutes)
 app.use('/api/meta', metaRoutes)
+app.use('/api/blog', blogRoutes)
+app.use('/api/areas', areaRoutes)
+app.use('/api/admin/blog', adminBlogRouter)
 app.use('/api/admin', adminRoutes)
+app.use('/api', visitRoutes)
 app.use('/api', messageRoutes)
 
 // Unknown API addresses answer in JSON; everything else may be a page of the website

@@ -4,7 +4,11 @@ import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
+import ListingStats from '../components/ListingStats'
 import LeadsInbox from '../components/LeadsInbox'
+import VisitsList from '../components/VisitsList'
+import ProjectsManager from '../components/ProjectsManager'
+import NotificationBell from '../components/NotificationBell'
 import {
   Home,
   Building2,
@@ -28,6 +32,7 @@ import {
   Star,
   Building,
   Factory,
+  CalendarDays,
 } from 'lucide-react'
 
 const NAVY = '#193C06'
@@ -76,7 +81,7 @@ const toCard = (p) => ({
   views: p.views,
   inquiries: p.enquiries || 0, // buyers who sent an enquiry or opened the phone number
   postedDate: new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
-  image: fileUrl(p.coverImage),
+  image: fileUrl(p.coverThumb || p.coverImage),
 })
 
 // Whole days until a live listing expires; null when it has no expiry date
@@ -90,7 +95,7 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = tabParam === 'leads' || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  const selectedTab = ['leads', 'visits', 'projects'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -136,6 +141,14 @@ const Dashboard = () => {
   }
 
   const [viewing, setViewing] = useState(null)
+
+  // Visit requests still waiting for a reply, shown as a badge in the menu
+  const [waitingVisits, setWaitingVisits] = useState(0)
+  useEffect(() => {
+    let cancelled = false
+    api.get('/visits/received').then((res) => { if (!cancelled) setWaitingVisits(res.waiting) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
 
   const changeStatus = async (property, action, question) => {
     if (!window.confirm(question)) return
@@ -189,7 +202,10 @@ const Dashboard = () => {
           </button>
           <h1 className="text-xl font-bold" style={{ color: NAVY }}>Dashboard</h1>
         </div>
-        <img src={user?.avatar} alt={user?.name} className="w-10 h-10 rounded-full" />
+        <div className="flex items-center gap-3">
+          <NotificationBell />
+          <img src={user?.avatar} alt={user?.name} className="w-10 h-10 rounded-full" />
+        </div>
       </div>
 
       <div className="flex">
@@ -243,6 +259,33 @@ const Dashboard = () => {
                   </span>
                 )}
               </button>
+
+              <button
+                onClick={() => openTab('visits')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  selectedTab === 'visits' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <CalendarDays size={20} />
+                <span className="font-medium">Visits</span>
+                {waitingVisits > 0 && (
+                  <span className="ml-auto min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-bold text-white flex items-center justify-center" style={{ backgroundColor: BLUE }}>
+                    {waitingVisits}
+                  </span>
+                )}
+              </button>
+
+              {['builder', 'consultant', 'admin'].includes(user?.role) && (
+                <button
+                  onClick={() => openTab('projects')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                    selectedTab === 'projects' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  <Building size={20} />
+                  <span className="font-medium">Projects</span>
+                </button>
+              )}
 
               <div className="pt-4 pb-2">
                 <p className="px-4 text-xs font-semibold text-slate-400 uppercase tracking-wider">Property Type</p>
@@ -298,6 +341,7 @@ const Dashboard = () => {
 
         {/* Main Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 min-h-screen">
+          <div className="hidden lg:flex justify-end -mt-2 mb-2"><NotificationBell /></div>
           {/* Stats Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
             <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
@@ -361,7 +405,7 @@ const Dashboard = () => {
             </button>
           </div>
 
-          {selectedTab === 'leads' ? <LeadsInbox /> : (
+          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : (
             <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -451,7 +495,12 @@ const Dashboard = () => {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-2 mb-4 pt-4 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setViewing(property.full)}
+                      title="See the last 30 days"
+                      className="grid grid-cols-3 gap-2 w-full mb-4 pt-4 border-t border-slate-100 rounded-b-lg hover:bg-slate-50 transition-colors"
+                    >
                       <div className="text-center">
                         <p className="text-lg font-bold" style={{ color: BLUE }}>{property.views}</p>
                         <p className="text-xs text-slate-400">Views</p>
@@ -466,7 +515,7 @@ const Dashboard = () => {
                         </p>
                         <p className="text-xs text-slate-400">Status</p>
                       </div>
-                    </div>
+                    </button>
 
                     {property.apiStatus === 'live' && (
                       <button
@@ -575,6 +624,7 @@ const Dashboard = () => {
                   </button>
                 </div>
                 <div className="p-6 space-y-6">
+                  <ListingStats propertyId={viewing.id} />
                   <ListingDetails property={viewing} />
                 </div>
               </div>

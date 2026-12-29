@@ -209,3 +209,38 @@ test('admin lists, searches, suspends and reactivates users', async () => {
   assert.deepEqual(log.rows.map((r) => r.action), ['user.suspend', 'user.activate'])
   assert.equal(log.rows[0].note, 'Fake listings')
 })
+
+test('the activity log lists what staff did, newest first, for admins only', async () => {
+  const owner = await signUp('owner')
+  const mod = await signUp('moderator')
+  const admin = await signUp('admin')
+  const kept = await post(owner, { title: 'Garden villa' })
+  const removed = await post(owner, { title: 'Old flat' })
+
+  await mod.api('POST', `/admin/properties/${kept.id}/approve`)
+  await mod.api('POST', `/admin/properties/${removed.id}/reject`, { reason: 'Photos are missing' })
+  await admin.api('POST', `/admin/users/${owner.user.id}/status`, { status: 'suspended', reason: 'Spam listings' })
+  await fetch(base + '/admin/users/export.csv') // not signed in: nothing is logged
+  await pool.query('DELETE FROM properties WHERE id = $1', [removed.id])
+
+  assert.equal((await mod.api('GET', '/admin/activity')).status, 403)
+  assert.equal((await owner.api('GET', '/admin/activity')).status, 401) // suspended: signed out
+
+  const all = await admin.api('GET', '/admin/activity')
+  assert.equal(all.status, 200)
+  assert.equal(all.body.total, 3)
+  assert.deepEqual(all.body.actions.map((a) => a.action), ['user.suspend', 'property.reject', 'property.approve'])
+  const [suspend, reject, approve] = all.body.actions
+  assert.equal(suspend.by.role, 'admin')
+  assert.match(suspend.targetName, /^Test owner \(owner\d+@example\.com\)$/)
+  assert.equal(suspend.note, 'Spam listings')
+  assert.equal(reject.targetName, null) // the listing no longer exists
+  assert.equal(reject.note, 'Photos are missing')
+  assert.equal(approve.targetName, 'Garden villa')
+  assert.equal(approve.by.name, 'Test moderator')
+
+  const listings = await admin.api('GET', '/admin/activity?group=listings')
+  assert.equal(listings.body.total, 2)
+  assert.equal((await admin.api('GET', '/admin/activity?group=downloads')).body.total, 0)
+  assert.equal((await admin.api('GET', '/admin/activity?group=nonsense')).status, 400)
+})

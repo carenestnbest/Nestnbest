@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import DownloadButton from './DownloadButton'
 import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check } from 'lucide-react'
 import api from '../lib/api'
-import { propertyLink } from '../lib/search'
+import { projectLink, propertyLink } from '../lib/search'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -68,7 +69,12 @@ const Lead = ({ lead, onChange }) => {
           <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{buyer.name}</h3>
           <p className="text-sm text-slate-500 mt-0.5 break-words">
             About{' '}
-            {lead.property ? (
+            {lead.project ? (
+              <>
+                <Link to={projectLink(lead.project)} className="font-medium hover:underline" style={{ color: BLUE }}>{lead.propertyTitle}</Link>
+                <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 align-middle">PROJECT</span>
+              </>
+            ) : lead.property ? (
               <Link to={propertyLink(lead.property)} className="font-medium hover:underline" style={{ color: BLUE }}>{lead.propertyTitle}</Link>
             ) : (
               <span className="font-medium text-slate-700">{lead.propertyTitle} (listing deleted)</span>
@@ -181,9 +187,14 @@ const LeadsInbox = () => {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
-        <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
+          <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+        </div>
+        {data?.counts.all > 0 && (
+          <DownloadButton path={`/leads/export.csv${status === 'all' ? '' : `?status=${status}`}`} />
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2 mb-6">

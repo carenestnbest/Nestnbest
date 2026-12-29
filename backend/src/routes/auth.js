@@ -10,6 +10,7 @@ import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { createOtp, verifyOtp, wasRecentlyVerified } from '../services/otp.js'
 import { sendPasswordReset } from '../services/notifier.js'
 import { clearSessionCookie, randomToken, setSessionCookie, sha256 } from '../services/tokens.js'
+import { checkSecondStep, readTicket, signTicket } from '../services/twoStep.js'
 
 const router = Router()
 
@@ -181,6 +182,31 @@ router.post('/login', authLimiter, loginLimiter, async (req, res) => {
   if (user.status !== 'active') {
     throw new ApiError(403, 'This account has been suspended. Please contact support.', 'account_suspended')
   }
+
+  // With two-step login the password alone does not sign anyone in: the website gets a pass
+  // that is good for 5 minutes and must come back together with a code from the phone.
+  if (user.totp_enabled_at) {
+    return res.json({ twoStep: true, ticket: signTicket(user.id) })
+  }
+
+  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id])
+  setSessionCookie(res, user)
+  res.json({ user: toPublicUser(user) })
+})
+
+// POST /api/auth/login/two-step { ticket, code } — the second step: a code from the app, or a backup code
+router.post('/login/two-step', authLimiter, async (req, res) => {
+  const data = z.object({ ticket: z.string().min(20).max(1000), code: z.string().trim().min(6, 'Please enter the 6-digit code').max(20) }).parse(req.body)
+  const userId = readTicket(data.ticket)
+  if (!userId) throw new ApiError(401, 'That took too long. Please sign in again with your password.', 'two_step_expired')
+
+  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [userId])
+  const user = rows[0]
+  if (!user || !user.totp_enabled_at) throw new ApiError(401, 'Please sign in again with your password.', 'two_step_expired')
+  if (user.status !== 'active') {
+    throw new ApiError(403, 'This account has been suspended. Please contact support.', 'account_suspended')
+  }
+  await checkSecondStep(user.id, data.code)
 
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id])
   setSessionCookie(res, user)

@@ -58,7 +58,7 @@ const LINK_COLUMNS = [
       ['About Us', '/about'],
       ['Careers', '/career'],
       ['Blog & Insights', '/blog'],
-      ['Press & Media', '/contact'],
+      ['Help & FAQ', '/help'],
       ['Contact Us', '/contact'],
     ],
   },
@@ -70,6 +70,7 @@ const LINK_COLUMNS = [
       ['Plots & Land', '/filter?type=land'],
       ['PG / Co-Living', '/filter?type=pg'],
       ['Industrial Properties', '/filter?type=industrial'],
+      ['New Projects', '/projects'],
     ],
   },
   {

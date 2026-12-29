@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { menuLink } from '../lib/search'
 import { useLocations } from '../lib/locations'
+import NotificationBell from './NotificationBell'
 import { AppContext } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import assets from '../assets/assets'
@@ -585,6 +586,8 @@ const Navbar = ({ showNavbar = true }) => {
                 <Headphones size={16} />
               </Link>
 
+              <NotificationBell />
+
               <div className="relative" ref={userTriggerRef}>
                 <button
                   onClick={() => {
@@ -728,7 +731,8 @@ const Navbar = ({ showNavbar = true }) => {
             </div>
 
             {/* Mobile Menu Button */}
-            <div className="lg:hidden">
+            <div className="lg:hidden flex items-center gap-2">
+              <NotificationBell />
               <button
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
                 className="text-gray-700 p-2 rounded-lg hover:bg-gray-200 transition-all duration-300"

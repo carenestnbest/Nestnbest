@@ -1,4 +1,5 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
+import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
 import Navbar from './components/Navbar'
@@ -15,12 +16,17 @@ import { useRouteSeo } from './lib/seo'
 
 // Pages most visitors never open are downloaded only when needed, so the first page loads faster
 const Account = lazy(() => import('./pages/Account'))
+const Compare = lazy(() => import('./pages/Compare'))
+const Projects = lazy(() => import('./pages/Projects'))
+const ProjectPage = lazy(() => import('./pages/ProjectPage'))
 const About = lazy(() => import('./pages/About'))
 const Contact = lazy(() => import('./pages/Contact'))
 const Career = lazy(() => import('./pages/Career'))
 const Blog = lazy(() => import('./pages/Blog'))
 const Auth = lazy(() => import('./pages/Auth'))
 const Insight = lazy(() => import('./pages/Insight'))
+const Help = lazy(() => import('./pages/Help'))
+const Area = lazy(() => import('./pages/Area'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const PostProperty = lazy(() => import('./pages/PostProperty'))
 const BlogDetail = lazy(() => import('./pages/BlogDetail'))
@@ -74,6 +80,7 @@ const App = () => {
       <AppContextProvider>
         <ShortlistProvider>
         <div>
+          <TwoStepPrompt />
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}
           <main>
@@ -95,8 +102,14 @@ const App = () => {
               <Route path="/auth" element={<Auth />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />
+              <Route path="/help" element={<Help />} />
+              <Route path="/property-in/:city" element={<Area />} />
+              <Route path="/property-in/:city/:locality" element={<Area />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
               <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
+              <Route path="/projects" element={<Projects />} />
+              <Route path="/project/:id" element={<ProjectPage />} />
+              <Route path="/compare" element={<Compare />} />
               <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
               <Route path="/admin" element={<ProtectedRoute roles={STAFF_ROLES}><Admin /></ProtectedRoute>} />
               <Route path="/privacy" element={<Legal type="privacy" />} />

@@ -33,11 +33,12 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
-import { TYPES, areaText, formatMoney, idFromLink, propertyLink } from '../lib/search'
+import { TYPES, areaText, formatMoney, idFromLink, projectLink, propertyLink } from '../lib/search'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
 import ContactPanel from '../components/ContactPanel'
 import HeartButton from '../components/HeartButton'
+import VisitPanel from '../components/VisitPanel'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -271,6 +272,7 @@ const PropertyPage = () => {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500 mt-3">
                 <span className="flex items-center gap-1.5"><MapPin size={14} />{p.location}{p.pincode && p.location !== p.pincode ? ` - ${p.pincode}` : ''}</span>
                 {p.builderName && <span className="flex items-center gap-1.5"><Building2 size={14} />{p.builderName}</span>}
+                {p.project && <Link to={projectLink(p.project)} className="flex items-center gap-1.5 font-semibold hover:underline" style={{ color: BLUE }}><Building2 size={14} />Part of {p.project.name}</Link>}
                 {p.reraId && <span className="flex items-center gap-1.5"><ShieldCheck size={14} />RERA: {p.reraId}</span>}
               </div>
             </div>
@@ -361,6 +363,7 @@ const PropertyPage = () => {
           {/* Sidebar */}
           <aside className="space-y-6">
             {p.status === 'live' && <ContactPanel key={p.id} property={p} listedBy={listedBy} />}
+            {p.status === 'live' && <VisitPanel key={`visit-${p.id}`} property={p} />}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
               <h2 className="font-bold text-base mb-4" style={{ color: NAVY }}>Listed by</h2>
               <div className="flex items-center gap-3">

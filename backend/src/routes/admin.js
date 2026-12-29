@@ -5,9 +5,13 @@ import { z } from 'zod'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
+import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
+import { checkPriceDrop } from '../services/priceDrops.js'
+import { turnOff } from '../services/twoStep.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
+import { findProject, loadProjectImages, toProject } from './projects.js'
 import { loadImages, toPublicProperty } from './properties.js'
 
 const router = Router()
@@ -61,7 +65,8 @@ router.get('/stats', async (req, res) => {
              (SELECT count(*)::int FROM contact_messages WHERE status = 'new') AS new_messages,
              (SELECT count(*)::int FROM newsletter_subscribers) AS subscribers,
              (SELECT count(*)::int FROM leads) AS leads,
-             (SELECT count(*)::int FROM property_reports WHERE status = 'open') AS open_reports`),
+             (SELECT count(*)::int FROM property_reports WHERE status = 'open') AS open_reports,
+             (SELECT count(*)::int FROM projects WHERE status = 'in_review') AS projects_in_review`),
   ])
   const byStatus = Object.fromEntries(PROPERTY_STATUSES.map((s) => [s, 0]))
   properties.rows.forEach((r) => { byStatus[r.status] = r.count })
@@ -75,10 +80,115 @@ router.get('/stats', async (req, res) => {
     messages: { new: inbox.rows[0].new_messages, subscribers: inbox.rows[0].subscribers },
     leads: { total: inbox.rows[0].leads },
     reports: { open: inbox.rows[0].open_reports },
+    projects: { inReview: inbox.rows[0].projects_in_review },
   })
 })
 
 /* ---------- Listings ---------- */
+
+// ---------------------------------------------------------------------------
+// Files for Excel. Admin only, because they hold phone numbers and emails; each download is logged.
+// ---------------------------------------------------------------------------
+// Activity log: who did what in the admin panel (F16.10). Admin only.
+// ---------------------------------------------------------------------------
+const ACTIVITY_GROUPS = {
+  listings: "a.target_type = 'property'",
+  projects: "a.target_type = 'project'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%'",
+  blog: "a.target_type = 'blog'",
+  downloads: "a.action LIKE 'export.%'",
+}
+
+// GET /api/admin/activity?group=all&page=1
+router.get('/activity', requireRole('admin'), async (req, res) => {
+  const { group, page } = z
+    .object({ group: z.enum(['all', ...Object.keys(ACTIVITY_GROUPS)]).default('all'), page: pageSchema })
+    .parse(req.query)
+  const whereSql = group === 'all' ? '' : `WHERE ${ACTIVITY_GROUPS[group]}`
+  const total = await query(`SELECT count(*)::int AS count FROM admin_actions a ${whereSql}`)
+  // The name of the thing acted on is looked up now; it is empty when that thing has since been deleted
+  const { rows } = await query(
+    `SELECT a.id, a.action, a.target_type, a.note, a.created_at,
+            s.first_name AS staff_first_name, s.last_name AS staff_last_name, s.role AS staff_role,
+            CASE a.target_type
+              WHEN 'property' THEN (SELECT title FROM properties WHERE id = a.target_id)
+              WHEN 'project' THEN (SELECT name FROM projects WHERE id = a.target_id)
+              WHEN 'blog' THEN (SELECT title FROM blog_posts WHERE id = a.target_id)
+              WHEN 'user' THEN (SELECT first_name || ' ' || last_name || ' (' || email || ')' FROM users WHERE id = a.target_id)
+            END AS target_name
+     FROM admin_actions a LEFT JOIN users s ON s.id = a.admin_id
+     ${whereSql} ORDER BY a.created_at DESC, a.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+  )
+  res.json({
+    actions: rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      targetType: r.target_type,
+      // A download is about the whole list, not about one person
+      targetName: r.action.startsWith('export.') ? null : r.target_name,
+      note: r.note,
+      at: r.created_at,
+      by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
+    })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// ---------------------------------------------------------------------------
+const yesNo = (value) => (value ? 'Yes' : 'No')
+const fullName = (r, prefix = '') => [r[`${prefix}first_name`], r[`${prefix}last_name`]].filter(Boolean).join(' ')
+
+// GET /api/admin/users/export.csv
+router.get('/users/export.csv', requireRole('admin'), async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.*, (SELECT count(*)::int FROM properties p WHERE p.owner_id = u.id) AS listing_count
+     FROM users u ORDER BY u.created_at DESC LIMIT ${EXPORT_LIMIT}`,
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'export.users', targetType: 'user', targetId: req.user.id, note: `${rows.length} rows` })
+  sendCsv(res, 'users', [
+    { title: 'Name', value: (r) => fullName(r) },
+    { title: 'Email', value: (r) => r.email },
+    { title: 'Phone', value: (r) => plainPhone(r.country_code, r.phone) },
+    { title: 'Role', value: (r) => r.role },
+    { title: 'Status', value: (r) => r.status },
+    { title: 'Email verified', value: (r) => yesNo(r.email_verified) },
+    { title: 'Phone verified', value: (r) => yesNo(r.phone_verified) },
+    { title: 'Listings', value: (r) => r.listing_count },
+    { title: 'Joined', value: (r) => r.created_at },
+    { title: 'Last login', value: (r) => r.last_login_at },
+  ], rows)
+})
+
+// GET /api/admin/properties/export.csv
+router.get('/properties/export.csv', requireRole('admin'), async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, u.first_name AS owner_first_name, u.last_name AS owner_last_name, u.email AS owner_email,
+            u.country_code AS owner_country_code, u.phone AS owner_phone,
+            (SELECT count(*)::int FROM leads l WHERE l.property_id = p.id) AS lead_count
+     FROM properties p JOIN users u ON u.id = p.owner_id ORDER BY p.created_at DESC LIMIT ${EXPORT_LIMIT}`,
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'export.properties', targetType: 'user', targetId: req.user.id, note: `${rows.length} rows` })
+  sendCsv(res, 'listings', [
+    { title: 'Title', value: (r) => r.title },
+    { title: 'Status', value: (r) => r.status },
+    { title: 'For', value: (r) => r.listing_for },
+    { title: 'Category', value: (r) => r.category },
+    { title: 'Type', value: (r) => r.sub_type },
+    { title: 'City', value: (r) => r.city },
+    { title: 'Locality', value: (r) => r.locality },
+    { title: 'PIN code', value: (r) => r.pincode },
+    { title: 'Price (Rs)', value: (r) => Math.round(Number(r.price_amount)) },
+    { title: 'Views', value: (r) => r.views },
+    { title: 'Leads', value: (r) => r.lead_count },
+    { title: 'Owner', value: (r) => fullName(r, 'owner_') },
+    { title: 'Owner email', value: (r) => r.owner_email },
+    { title: 'Owner phone', value: (r) => plainPhone(r.owner_country_code, r.owner_phone) },
+    { title: 'Posted', value: (r) => r.created_at },
+    { title: 'Went live', value: (r) => r.published_at },
+  ], rows)
+})
 
 // GET /api/admin/properties?status=in_review&search=&page=1
 router.get('/properties', async (req, res) => {
@@ -173,6 +283,8 @@ const decide = async (req, res, { approved, reason }) => {
   // Tell the owner. A failed email must not undo the decision.
   sendListingDecision({ to: before.owner_email, name: before.owner_first_name, title: before.title, approved, reason })
     .catch((err) => console.error('Could not send listing decision email:', err.message))
+  // Live again, perhaps at a lower price: tell the buyers who saved it
+  if (approved) checkPriceDrop(before.id).catch((err) => console.error('Could not check for a price drop:', err.message))
 
   const row = await findPropertyWithOwner(updated.id)
   const images = await loadImages([row.id])
@@ -237,6 +349,61 @@ router.post('/properties/:id/delete', requireRole('admin'), async (req, res) => 
   await deletePropertyFolder(before.id).catch(() => {})
   tellOwner(before, reason, true)
   res.json({ message: 'Listing deleted.' })
+})
+
+/* ---------- Builder projects ---------- */
+
+// GET /api/admin/projects?status=in_review&page=1
+router.get('/projects', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['in_review', 'live', 'rejected', 'all']).default('in_review'), page: pageSchema }).parse(req.query)
+  const where = status === 'all' ? '' : 'WHERE p.status = $1'
+  const params = status === 'all' ? [] : [status]
+  const total = await query(`SELECT count(*)::int AS count FROM projects p ${where}`, params)
+  const { rows } = await query(
+    `SELECT p.*, u.first_name AS owner_first_name, u.last_name AS owner_last_name, u.email AS owner_email, u.role AS owner_role,
+            (SELECT count(*)::int FROM properties x WHERE x.project_id = p.id) AS listing_count
+     FROM projects p JOIN users u ON u.id = p.owner_id ${where}
+     ORDER BY ${status === 'in_review' ? 'p.updated_at ASC' : 'p.updated_at DESC'} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    params,
+  )
+  const images = await loadProjectImages(rows.map((r) => r.id))
+  res.json({
+    projects: rows.map((r) => ({
+      ...toProject(r, images.get(r.id)),
+      owner: { name: `${r.owner_first_name} ${r.owner_last_name}`, email: r.owner_email, role: r.owner_role },
+    })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/projects/:id/decision  { action: 'approve' } | { action: 'reject' | 'take_down', reason }
+router.post('/projects/:id/decision', async (req, res) => {
+  const data = z
+    .discriminatedUnion('action', [
+      z.object({ action: z.literal('approve') }),
+      z.object({ action: z.enum(['reject', 'take_down']), reason: reasonSchema }),
+    ])
+    .parse(req.body)
+  const before = await findProject(req.params.id)
+  const from = data.action === 'take_down' ? 'live' : 'in_review'
+  if (before.status !== from) {
+    throw new ApiError(409, `This project is "${before.status.replace('_', ' ')}", so that is not possible.`, 'invalid_status_change')
+  }
+  const approved = data.action === 'approve'
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE projects SET status = $1, rejection_reason = $2, updated_at = now(),
+              published_at = CASE WHEN $1 = 'live' THEN now() ELSE published_at END WHERE id = $3`,
+      [approved ? 'live' : 'rejected', approved ? null : data.reason, before.id],
+    )
+    await logAction(client, { adminId: req.user.id, action: `project.${data.action}`, targetType: 'project', targetId: before.id, note: data.reason })
+  })
+  const owner = (await query('SELECT email, first_name FROM users WHERE id = $1', [before.owner_id])).rows[0]
+  sendListingDecision({ to: owner.email, name: owner.first_name, title: before.name, approved, reason: data.reason, link: '/dashboard?tab=projects' })
+    .catch((err) => console.error('Could not send the project decision email:', err.message))
+  res.json({ project: toProject(await findProject(before.id)) })
 })
 
 /* ---------- Reports from users ---------- */
@@ -476,6 +643,55 @@ router.post('/users/:id/status', requireRole('admin'), async (req, res) => {
   })
 
   res.json({ user: { ...toPublicUser(user), status: user.status } })
+})
+
+// The account an admin is about to change: never their own, never another admin's
+const findChangeableUser = async (req) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'User not found.', 'not_found')
+  if (req.params.id === req.user.id) throw new ApiError(400, 'You cannot change your own account here.', 'cannot_change_self')
+  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'User not found.', 'not_found')
+  if (rows[0].role === 'admin') throw new ApiError(403, 'Another admin account cannot be changed from the panel.', 'cannot_change_admin')
+  return rows[0]
+}
+
+// POST /api/admin/users/:id/two-step-off — for a person who lost their phone and their backup codes
+router.post('/users/:id/two-step-off', requireRole('admin'), async (req, res) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'User not found.', 'not_found')
+  // Your own two-step login is switched off from your account, where your password and a code are asked
+  if (req.params.id === req.user.id) throw new ApiError(400, 'Turn off your own two-step login from Account → Profile.', 'own_account')
+  const { rows } = await query('SELECT id, email, totp_enabled_at FROM users WHERE id = $1', [req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'User not found.', 'not_found')
+  if (!rows[0].totp_enabled_at) throw new ApiError(409, 'Two-step login is not on for this user.', 'two_step_off')
+  await turnOff(rows[0].id)
+  await logAction({ query }, { adminId: req.user.id, action: 'user.two_step_off', targetType: 'user', targetId: rows[0].id })
+  res.json({ ok: true })
+})
+
+// POST /api/admin/users/:id/role  { role } — for example, make someone a moderator. Takes effect at once.
+router.post('/users/:id/role', requireRole('admin'), async (req, res) => {
+  const { role } = z.object({ role: z.enum(USER_ROLES, { message: 'Please choose a role' }) }).parse(req.body)
+  const before = await findChangeableUser(req)
+  const user = await withTransaction(async (client) => {
+    const { rows } = await client.query(`UPDATE users SET role = $1, updated_at = now() WHERE id = $2 RETURNING ${USER_COLUMNS}`, [role, before.id])
+    await logAction(client, { adminId: req.user.id, action: 'user.role', targetType: 'user', targetId: before.id, note: `${before.role} -> ${role}` })
+    return rows[0]
+  })
+  res.json({ user: { ...toPublicUser(user), status: user.status } })
+})
+
+// POST /api/admin/users/:id/delete  { reason } — removes the account for good, with its listings, photos,
+// projects, shortlist, enquiries and visits. Suspending is the gentler choice and can be undone.
+router.post('/users/:id/delete', requireRole('admin'), async (req, res) => {
+  const { reason } = z.object({ reason: reasonSchema }).parse(req.body)
+  const before = await findChangeableUser(req)
+  const folders = await query('SELECT id FROM properties WHERE owner_id = $1 UNION SELECT id FROM projects WHERE owner_id = $1', [before.id])
+  await withTransaction(async (client) => {
+    await client.query('DELETE FROM users WHERE id = $1', [before.id])
+    await logAction(client, { adminId: req.user.id, action: 'user.delete', targetType: 'user', targetId: before.id, note: `${before.email}: ${reason}` })
+  })
+  await Promise.all(folders.rows.map((r) => deletePropertyFolder(r.id).catch(() => {})))
+  res.json({ message: 'User deleted.' })
 })
 
 export default router

@@ -254,3 +254,175 @@ preview pictures use it. Restart the server after every new build. During develo
 - **Content security policy** allows scripts only from the site itself.
 - `npm audit` reports 0 known vulnerabilities in both folders (28 Dec 2026).
 
+## Visit booking (feature 9)
+
+All need a signed-in user. Dates and times are India time; visits are between 8:00 am and 8:00 pm, from one hour ahead up to 30 days ahead.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `POST /api/properties/:id/visits` | buyer | `{ date: 'YYYY-MM-DD', time: 'HH:MM', note? }` asks to see a live listing. One open visit per buyer and listing; the buyer is added to the lister's leads |
+| `GET /api/properties/:id/visits/mine` | buyer | This user's open visit for the listing, or `null` |
+| `GET /api/visits/mine` | buyer | Visits this user asked for |
+| `GET /api/visits/received` | lister | Visits on this user's listings, with `waiting` = requests not yet answered |
+| `PATCH /api/visits/:id` | both | `{ action, note?, date?, time? }` |
+
+Actions: the lister can `confirm`, `propose` (another date and time), `decline` and, after the visit time, `complete`;
+the buyer can `accept` a proposed time and `cancel`. Both sides are emailed at each step. The buyer is shown the
+lister's phone number only once the visit is confirmed. A confirmed visit sets the lead to "Visit planned".
+
+## Photo processing (feature 10)
+
+Every uploaded photo is redrawn with `sharp` before it is saved:
+
+- the hidden camera data (GPS position, phone model, date) is removed
+- it is turned upright, shrunk to at most 1920 px on its longer side, and saved as JPG
+- a small copy (at most 640 px) is saved beside it as `<name>-s.jpg` for cards; the API returns it as `thumbUrl` and
+  cards use it as `coverImage`
+- a file that is not a real JPG, PNG or WebP image, or is damaged, is refused
+
+Photos uploaded before this was added are cleaned with `npm run reprocess-photos` (safe to run again).
+
+## PIN code lookup (feature 11)
+
+`GET /api/meta/pincode/201301` returns `{ pincode, city, district, state, localities }` for the post-property form.
+
+- PIN codes of the launch area are stored in the `pincodes` table (migration 012) and answered at once.
+- Any other PIN code is asked from India Post's public service (`api.postalpincode.in`) once, with a 5-second limit,
+  and then remembered in the same table.
+- India Post knows districts, not cities. The district is used as the city, Delhi's districts become "Delhi", and for
+  Gautam Buddha Nagar PIN codes that are not in our list the city is left empty for the owner to type.
+- 400 `invalid_pincode`, 404 `pincode_not_found`, 503 `lookup_unavailable` (the form then asks the owner to type).
+- To correct or add a PIN code: `INSERT INTO pincodes (pincode, city, district, state, source) VALUES (...)`.
+
+## Saved searches and alerts (feature 12)
+
+All need a signed-in user. A search is saved as the search page's address after the `?`, without `page` and `sort`.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/searches` | Saved searches with `newCount` = live listings added since the search was last opened |
+| `POST /api/me/searches` | `{ name, query }` saves a search (up to 20); the same search again only renames it |
+| `PATCH /api/me/searches/:id` | `{ name?, alerts? }` |
+| `POST /api/me/searches/:id/seen` | Resets `newCount` |
+| `DELETE /api/me/searches/:id` | Removes it |
+
+**Alerts.** The server checks at start-up and every hour. For each search with alerts on that was not emailed in the
+last 24 hours, it emails the listings added since the last email (five titles and a link to the rest). A day with
+nothing new sends nothing.
+
+## Compare properties (feature 13)
+
+`GET /api/properties/compare?ids=<id>,<id>,<id>` returns up to three live listings in full, in the order asked, without
+contact details. It needs no login, so a comparison link (`/compare?ids=...`) can be shared. Listings that are no
+longer live are left out.
+
+## Builder projects (feature 14)
+
+A project page groups a builder's listings. Builders, consultants and admins create projects; like listings, a project
+is `in_review` until the team approves it, and editing a live project sends it back to review.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/projects?city=&stage=&q=&page=` | everyone | Live projects, newest first, with `listingCount` |
+| `GET /api/projects/:id` | everyone | A live project with its live listings; the lister and the team see any status |
+| `GET /api/projects/mine` | lister | Own projects, plus own listings (to attach) |
+| `POST /api/projects`, `PUT /api/projects/:id`, `DELETE /api/projects/:id` | lister | Create, edit (back to review), delete (listings are kept) |
+| `PUT /api/projects/:id/listings` | lister | `{ propertyIds }` sets exactly which of the lister's listings belong to the project |
+| `POST /api/projects/:id/images`, `DELETE /api/projects/:id/images/:imageId` | lister | Up to 12 photos, cleaned and resized like listing photos |
+| `GET /api/admin/projects?status=in_review` | admin, moderator | Review queue |
+| `POST /api/admin/projects/:id/decision` | admin, moderator | `{ action: 'approve' }`, or `{ action: 'reject' \| 'take_down', reason }` |
+
+Prices are stored in rupees (`price_min`, `price_max`). A listing shows `project: { id, name }` once its project is live.
+Project pages are in the sitemap and get their own title, description and preview picture.
+
+## Project enquiries and user management (29 Dec)
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/projects/:id/enquiry` | signed-in user | Whether this user already asked about the project |
+| `POST /api/projects/:id/enquiries` | signed-in user | `{ message, name?, phone? }` creates or changes a lead for the builder. Counts toward `CONTACTS_PER_DAY` |
+| `POST /api/admin/users/:id/role` | admin | `{ role }` changes a user's role at once |
+| `POST /api/admin/users/:id/delete` | admin | `{ reason }` deletes a user with their listings, projects and photos |
+
+A project lead has `project_id` set and `property_id` empty; `GET /api/leads` returns it with `project: { id, name, status }`.
+An admin cannot change or delete their own account or another admin's.
+
+## Verifying after sign-up, reminders (29 Dec)
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /api/me/verify/send` | `{ channel: 'email' \| 'phone' }` sends a 6-digit code to the account's own email or phone |
+| `POST /api/me/verify` | `{ channel, code }` marks that email or phone as verified |
+
+**`REQUIRE_VERIFIED=true`** (off by default) makes posting a listing, creating a project, enquiring, viewing a phone
+number and booking a visit answer 403 `verification_required` until the account has a verified email or phone.
+Team accounts are never blocked. Switch it on only once SMTP is set, or users cannot receive their code.
+
+**Reminders** (checked at start-up and every hour, `src/services/reminders.js`):
+
+- three days before a live listing expires, one email to the lister per publish period
+- within 24 hours before a confirmed visit, one email each to the buyer and the lister; moving the visit re-arms it
+
+## In-app notifications (29 Dec)
+
+Every alert that is emailed is also saved for the bell in the site header, so people see it even while real email is
+not set up. `sendEmail({ ..., notify: { link, title?, body? } })` in `src/services/notifier.js` saves the notification
+for the account that owns the email address. One-time codes and password reset links are never saved as notifications.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/notifications?page=1` | Latest notifications (20 a page) with `unread` and `total` |
+| `POST /api/me/notifications/read` | `{ ids: [...] }` or `{ all: true }`; returns the new `unread` count |
+
+Notified events: new enquiry (listing or project), every visit step and the visit reminder, listing and project
+approved / not approved / taken down / removed / expired / expiring soon, and new matches for a saved search.
+Each account keeps its latest 200.
+
+
+## Listing statistics (29 Dec)
+
+- Migration `018_listing_stats.sql` adds `property_daily_views` (one row per listing per India-time day). `properties.views` is still the all-time total.
+- `GET /api/properties/:id/stats` (owner of the listing, or staff) returns the last 30 days: `days[{date, views, contacts}]`, `totals {views, contacts, enquiries, phoneViews, whatsapp, visits, shortlisted, allTimeViews}` and `countedSince`.
+- Daily counting starts when this update is installed, so earlier views appear only in the all-time total.
+
+## Downloads for Excel (29 Dec)
+
+- `GET /api/leads/export.csv?status=` — the signed-in lister's own leads.
+- `GET /api/admin/users/export.csv` and `GET /api/admin/properties/export.csv` — admin role only; each download is written to `admin_actions` (`export.users`, `export.properties`).
+- Files are CSV with a byte-order mark (opens in Excel), at most 5000 rows, dates in India time. Cells that start with `= + - @` get a leading apostrophe so Excel never runs them as formulas. No password data is included.
+
+## Blog (29 Dec)
+
+- Migration `019_blog.sql` adds `blog_posts`. Cover photos are saved under `uploads/blog/<id>/` in two sizes.
+- Public: `GET /api/blog?category=&search=&page=` and `GET /api/blog/:slug` (published articles only).
+- Admin panel (admin and moderator): `GET/POST /api/admin/blog`, `GET/PATCH /api/admin/blog/:id`, `POST /api/admin/blog/:id/status`, `POST /api/admin/blog/:id/cover`; `DELETE /api/admin/blog/:id` is admin only.
+- An article needs a cover photo to be published. Its address (`/blog/<slug>`) is fixed once it has been published.
+- Article text is plain text: `## ` starts a heading, `- ` a bullet point, an empty line a new paragraph. It is never treated as HTML.
+- Published articles are in `/sitemap.xml` and get their own title, description and share image.
+
+## Activity log (29 Dec)
+
+- `GET /api/admin/activity?group=all|listings|projects|users|blog|downloads&page=` — admin role only. Reads `admin_actions`, newest first, with the staff member's name and the name of the listing, project, user or article (empty when it has since been deleted).
+- Publishing, unpublishing and deleting a blog article are now logged too (`blog.publish`, `blog.unpublish`, `blog.delete`).
+
+## Price-drop alerts (29 Dec)
+
+- Migration `020_price_drops.sql` adds `properties.shown_price`: the price buyers last saw while the listing was live.
+- `services/priceDrops.js` `checkPriceDrop(id)` runs when a listing is approved and when the team edits a live listing. If the price is at least 1% lower than `shown_price`, everyone who has the listing in their shortlist (except its owner) gets an email and a bell notification.
+- Changing a listing between sale and rent clears `shown_price`, so a rent is never compared with a sale price.
+
+## Area pages (29 Dec)
+
+- Pages `/property-in/<city>` and `/property-in/<city>/<locality>` for the cities and localities in the admin panel's Cities tab.
+- `GET /api/areas` (launch cities with the localities that have live listings), `GET /api/areas/:city`, `GET /api/areas/:city/:locality`.
+- Counts and listings come from the same search as the search page. A locality is now matched as whole words everywhere, so "Sector 6" no longer also finds "Sector 62".
+- `/sitemap.xml` lists a city or locality page only when it has a live listing; an empty one is marked noindex.
+
+## Two-step login (29 Dec)
+
+- Optional for every account, meant for admins and moderators. After the password, sign-in asks for a 6-digit code from an authenticator app (TOTP, RFC 6238), or one of eight one-time backup codes.
+- Migration `021_two_step.sql`; new package `qrcode` (run `npm install` in `backend`).
+- `POST /api/auth/login` answers `{ twoStep: true, ticket }` instead of signing in; `POST /api/auth/login/two-step { ticket, code }` finishes it. The ticket lasts 5 minutes.
+- Settings: `GET /api/me/two-step`, `POST /api/me/two-step/setup`, `/enable { code }`, `/disable { password, code }`.
+- The key is stored encrypted (with a key derived from `JWT_SECRET`, so changing `JWT_SECRET` means everyone sets two-step login up again); backup codes are stored as hashes. A code cannot be used twice; five wrong codes lock the second step for 15 minutes.
+- Lost phone and backup codes: another admin clicks Reset in Admin → Users (`POST /api/admin/users/:id/two-step-off`, logged), or on the server run `npm run two-step-off -- person@example.com`.

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import ListingDetails from '../components/ListingDetails'
 import { loadLocations } from '../lib/locations'
-import { propertyLink } from '../lib/search'
+import { projectLink, propertyLink } from '../lib/search'
 import {
   LayoutDashboard,
   Building,
@@ -34,7 +34,13 @@ import {
   EyeOff,
   Plus,
   ExternalLink,
+  Landmark,
+  FileText,
+  History,
 } from 'lucide-react'
+import DownloadButton from '../components/DownloadButton'
+import BlogManager from '../components/BlogManager'
+import ActivityLog from '../components/ActivityLog'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -411,7 +417,7 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
 
 /* ---------- Tabs ---------- */
 
-const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToReports }) => {
+const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToReports, goToProjects }) => {
   const [stats, setStats] = useState(null)
   const [error, setError] = useState('')
 
@@ -446,6 +452,19 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToR
           <span className="flex items-center gap-3 text-sm font-medium">
             <Clock size={18} className="flex-shrink-0" />
             {s.in_review} {s.in_review === 1 ? 'listing is' : 'listings are'} waiting for review.
+          </span>
+          <span className="text-sm font-semibold flex items-center gap-1 flex-shrink-0">Review now <ChevronRight size={16} /></span>
+        </button>
+      )}
+
+      {stats.projects.inReview > 0 && (
+        <button
+          onClick={goToProjects}
+          className="w-full flex items-center justify-between gap-4 px-5 py-4 mb-6 rounded-2xl border border-amber-200 bg-amber-50 text-amber-800 text-left hover:shadow-md transition-all duration-200"
+        >
+          <span className="flex items-center gap-3 text-sm font-medium">
+            <Landmark size={18} className="flex-shrink-0" />
+            {stats.projects.inReview} {stats.projects.inReview === 1 ? 'project is' : 'projects are'} waiting for review.
           </span>
           <span className="text-sm font-semibold flex items-center gap-1 flex-shrink-0">Review now <ChevronRight size={16} /></span>
         </button>
@@ -504,7 +523,7 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToR
   )
 }
 
-const ListingsTab = ({ status, setStatus }) => {
+const ListingsTab = ({ status, setStatus, canExport }) => {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState(null)
@@ -529,9 +548,12 @@ const ListingsTab = ({ status, setStatus }) => {
 
   return (
     <>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Listings</h1>
-        <p className="text-slate-500 mt-1">Review new listings and approve or reject them</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Listings</h1>
+          <p className="text-slate-500 mt-1">Review new listings and approve or reject them</p>
+        </div>
+        {canExport && <DownloadButton path="/admin/properties/export.csv" />}
       </div>
 
       <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-6">
@@ -576,7 +598,7 @@ const ListingsTab = ({ status, setStatus }) => {
           <div key={p.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden hover:shadow-lg transition-all duration-300 flex flex-col sm:flex-row">
             <div className="sm:w-52 h-40 sm:h-auto flex-shrink-0 bg-slate-100">
               {p.coverImage ? (
-                <img src={fileUrl(p.coverImage)} alt={p.title} className="w-full h-full object-cover" />
+                <img src={fileUrl(p.coverThumb || p.coverImage)} loading="lazy" alt={p.title} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full min-h-[8rem] flex flex-col items-center justify-center text-slate-400">
                   <ImageOff size={28} />
@@ -682,11 +704,57 @@ const UsersTab = ({ currentUserId }) => {
     }
   }
 
+  const changeRole = async (user, newRole) => {
+    if (!window.confirm(`Change ${user.name} from ${user.role} to ${newRole}?${['admin', 'moderator'].includes(newRole) ? ` As ${newRole} they can use this admin panel.` : ''}`)) return
+    setBusyId(user.id)
+    setError('')
+    try {
+      await api.post(`/admin/users/${user.id}/role`, { role: newRole })
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // For someone who lost their phone and their backup codes
+  const resetTwoStep = async (user) => {
+    if (!window.confirm(`Turn off two-step login for ${user.name}? They will sign in with only their password until they set it up again. Do this only if you are sure it is really them asking.`)) return
+    setBusyId(user.id)
+    try {
+      await api.post(`/admin/users/${user.id}/two-step-off`)
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const deleteUser = async (user) => {
+    const reason = window.prompt(`Delete ${user.name} for good? Their ${user.listingCount} listing(s), photos, enquiries and visits are deleted too, and this cannot be undone. To only block them, use Suspend.\n\nWrite the reason (kept in the admin record):`)
+    if (reason === null) return
+    setBusyId(user.id)
+    setError('')
+    try {
+      await api.post(`/admin/users/${user.id}/delete`, { reason })
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Users</h1>
-        <p className="text-slate-500 mt-1">Everyone registered on Nestnbest</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Users</h1>
+          <p className="text-slate-500 mt-1">Everyone registered on Nestnbest</p>
+        </div>
+        <DownloadButton path="/admin/users/export.csv" />
       </div>
 
       <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-6">
@@ -738,7 +806,19 @@ const UsersTab = ({ currentUserId }) => {
                       {u.emailVerified && <ShieldCheck size={13} className="text-emerald-600" />}
                     </p>
                   </td>
-                  <td className="px-5 py-4 capitalize text-slate-600">{u.role}</td>
+                  <td className="px-5 py-4 capitalize text-slate-600">
+                    {u.id === currentUserId || isStaffAdmin ? u.role : (
+                      <select
+                        value={u.role}
+                        onChange={(e) => changeRole(u, e.target.value)}
+                        disabled={busyId === u.id}
+                        aria-label={`Role of ${u.name}`}
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-sm capitalize outline-none focus:border-[#1E88E5]"
+                      >
+                        {ROLE_FILTERS.filter((r) => r !== 'all').map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    )}
+                  </td>
                   <td className="px-5 py-4 text-slate-600 whitespace-nowrap">
                     <span className="flex items-center gap-1.5">
                       {u.phone ? `${u.countryCode || ''} ${u.phone}` : '—'}
@@ -751,8 +831,16 @@ const UsersTab = ({ currentUserId }) => {
                     <span className={`px-3 py-1 rounded-full text-xs font-semibold ${u.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
                       {u.status === 'active' ? 'Active' : 'Suspended'}
                     </span>
+                    {u.twoStep && (
+                      <span className="flex items-center gap-1.5 mt-1.5 text-xs text-slate-500 whitespace-nowrap">
+                        <ShieldCheck size={13} className="text-emerald-600" /> Two-step on
+                        {u.id !== currentUserId && (
+                          <button onClick={() => resetTwoStep(u)} disabled={busyId === u.id} className="font-semibold text-[#1E88E5] hover:underline disabled:opacity-50">Reset</button>
+                        )}
+                      </span>
+                    )}
                   </td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="px-5 py-4 text-right whitespace-nowrap">
                     {u.id === currentUserId ? (
                       <span className="text-xs text-slate-400">You</span>
                     ) : isStaffAdmin ? (
@@ -767,6 +855,17 @@ const UsersTab = ({ currentUserId }) => {
                       >
                         {u.status === 'active' ? <UserX size={15} /> : <UserCheck size={15} />}
                         {u.status === 'active' ? 'Suspend' : 'Reactivate'}
+                      </button>
+                    )}
+                    {u.id !== currentUserId && !isStaffAdmin && (
+                      <button
+                        onClick={() => deleteUser(u)}
+                        disabled={busyId === u.id}
+                        aria-label={`Delete ${u.name}`}
+                        title="Delete this user for good"
+                        className="inline-flex items-center ml-2 px-3 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 align-middle"
+                      >
+                        <Trash2 size={15} />
                       </button>
                     )}
                   </td>
@@ -875,6 +974,152 @@ const MessagesTab = () => {
           <Mail size={64} className="mx-auto text-slate-300 mb-4" />
           <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'new' ? 'No new messages' : 'No messages'}</h3>
           <p className="text-slate-400">Messages from the contact page appear here.</p>
+        </div>
+      )}
+
+      {result && <Pager page={result.page} pageSize={result.pageSize} total={result.total} onChange={setPage} />}
+    </>
+  )
+}
+
+const ProjectsTab = () => {
+  const [status, setStatus] = useState('in_review')
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [asking, setAsking] = useState(null) // { id, action } while the reason is written
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get(`/admin/projects?status=${status}&page=${page}`)
+      .then((res) => { if (!cancelled) { setResult(res); setError('') } })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [status, page, reloadKey])
+
+  const decide = async (project, action) => {
+    if (action !== 'approve' && reason.trim().length < 5) {
+      setError('Please write a reason. It is emailed to the builder.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      await api.post(`/admin/projects/${project.id}/decision`, action === 'approve' ? { action } : { action, reason: reason.trim() })
+      setNotice(action === 'approve' ? `"${project.name}" was approved and is now live.` : `"${project.name}" is off the site and the builder was told why.`)
+      setAsking(null)
+      setReason('')
+      setReloadKey((k) => k + 1)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-6">
+        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Projects</h1>
+        <p className="text-slate-500 mt-1">Project pages created by builders and consultants</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        {[['in_review', 'In review'], ['live', 'Live'], ['rejected', 'Rejected'], ['all', 'All']].map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => { setStatus(id); setPage(1); setNotice('') }}
+            className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200"
+            style={{ backgroundColor: status === id ? NAVY : '#fff', color: status === id ? '#fff' : '#334155', border: `1px solid ${status === id ? NAVY : '#E2E8F0'}` }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {notice && (
+        <div role="status" className="flex items-center gap-2 px-5 py-4 mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm font-medium">
+          <CheckCircle2 size={16} className="flex-shrink-0" />
+          {notice}
+        </div>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <div className="space-y-4">
+        {result?.projects.map((p) => (
+          <div key={p.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row gap-5">
+              <div className="w-full sm:w-48 h-36 rounded-xl overflow-hidden bg-slate-100 flex-shrink-0 flex items-center justify-center text-slate-400">
+                {p.coverThumb ? <img src={fileUrl(p.coverThumb)} alt={p.name} loading="lazy" className="w-full h-full object-cover" /> : <ImageOff size={26} />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{p.name}</h3>
+                  <StatusBadge status={p.status} />
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">{p.stage}</span>
+                </div>
+                <p className="text-sm text-slate-600 mt-1">by {p.builderName} · {p.location} · {p.priceDisplay}</p>
+                <p className="text-sm text-slate-500 mt-1">
+                  {[p.unitTypes, p.possession && `Possession ${p.possession}`, p.reraId ? `RERA ${p.reraId}` : 'No RERA number', `${p.images.length} photos`, `${p.listingCount} listings attached`].filter(Boolean).join(' · ')}
+                </p>
+                {p.description && <p className="text-sm text-slate-500 mt-2 line-clamp-3 break-words">{p.description}</p>}
+                {p.status === 'rejected' && p.rejectionReason && <p className="text-sm text-red-700 mt-2"><span className="font-semibold">Reason given:</span> {p.rejectionReason}</p>}
+                <p className="text-xs text-slate-400 mt-2">Created by {p.owner.name} ({p.owner.role}, {p.owner.email}) · updated {formatDate(p.updatedAt)}</p>
+              </div>
+            </div>
+
+            {asking?.id === p.id ? (
+              <div className="mt-4 pt-4 border-t border-slate-100 space-y-3">
+                <p className="text-sm font-semibold text-slate-700">{asking.action === 'reject' ? 'Why is this project rejected?' : 'Why is this project taken down?'} The builder sees this.</p>
+                <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} placeholder="Write the reason" className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 outline-none focus:border-[#1E88E5]" />
+                <div className="flex flex-wrap justify-end gap-3">
+                  <button onClick={() => { setAsking(null); setError('') }} disabled={busy} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">Back</button>
+                  <button onClick={() => decide(p, asking.action)} disabled={busy} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60">
+                    <XCircle size={15} />
+                    {asking.action === 'reject' ? 'Reject project' : 'Take down'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
+                <a href={projectLink(p)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  <ExternalLink size={15} />
+                  Open page
+                </a>
+                {p.status === 'in_review' && (
+                  <>
+                    <button onClick={() => { setAsking({ id: p.id, action: 'reject' }); setReason(''); setError('') }} className="sm:ml-auto flex items-center gap-1.5 px-4 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-50">
+                      <XCircle size={15} />
+                      Reject
+                    </button>
+                    <button onClick={() => decide(p, 'approve')} disabled={busy} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-sm font-semibold bg-[#193C06] hover:bg-[#0f2604] disabled:opacity-60">
+                      <CheckCircle2 size={15} />
+                      Approve and publish
+                    </button>
+                  </>
+                )}
+                {p.status === 'live' && (
+                  <button onClick={() => { setAsking({ id: p.id, action: 'take_down' }); setReason(''); setError('') }} className="sm:ml-auto flex items-center gap-1.5 px-4 py-2 rounded-lg border border-amber-200 text-amber-700 text-sm font-semibold hover:bg-amber-50">
+                    <EyeOff size={15} />
+                    Take down
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {result && result.projects.length === 0 && !error && (
+        <div className="text-center py-16">
+          <Landmark size={64} className="mx-auto text-slate-300 mb-4" />
+          <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'in_review' ? 'No projects waiting for review' : 'No projects here'}</h3>
+          <p className="text-slate-400">When a builder creates a project page, it appears here for approval.</p>
         </div>
       )}
 
@@ -1192,9 +1437,11 @@ const Admin = () => {
   const tabs = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'listings', label: 'Listings', icon: Building },
+    { id: 'projects', label: 'Projects', icon: Landmark },
     { id: 'reports', label: 'Reports', icon: Flag },
     { id: 'messages', label: 'Messages', icon: Mail },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }] : []),
+    { id: 'blog', label: 'Blog', icon: FileText },
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1303,13 +1550,17 @@ const Admin = () => {
               goToUsers={() => openTab('users')}
               goToMessages={() => openTab('messages')}
               goToReports={() => openTab('reports')}
+              goToProjects={() => openTab('projects')}
               goToListings={(status) => { setListingStatus(status); openTab('listings') }}
             />
           )}
-          {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} />}
+          {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} canExport={isAdmin} />}
+          {tab === 'projects' && <ProjectsTab />}
           {tab === 'reports' && <ReportsTab />}
           {tab === 'messages' && <MessagesTab />}
+          {tab === 'blog' && <BlogManager canDelete={isAdmin} />}
           {tab === 'cities' && isAdmin && <CitiesTab />}
+          {tab === 'activity' && isAdmin && <ActivityLog />}
           {tab === 'users' && isAdmin && <UsersTab currentUserId={user.id} />}
         </main>
       </div>

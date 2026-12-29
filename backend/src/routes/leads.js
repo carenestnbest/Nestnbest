@@ -5,16 +5,16 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { requireAuth } from '../middleware/auth.js'
+import { requireAuth, requireVerified } from '../middleware/auth.js'
 import { sendNewEnquiry } from '../services/notifier.js'
 import { findProperty } from './properties.js'
 
 const router = Router()
 
-const OWNER_COLUMNS = 'id, status, role, first_name, last_name, email, country_code, phone'
+export const OWNER_COLUMNS = 'id, status, role, first_name, last_name, email, country_code, phone'
 
 // A listing other people can contact: live, owned by an active account, and not the user's own
-const findContactable = async (req) => {
+export const findContactable = async (req) => {
   const property = await findProperty(req.params.id)
   const owner = (await query(`SELECT ${OWNER_COLUMNS} FROM users WHERE id = $1`, [property.owner_id])).rows[0]
   if (property.status !== 'live' || owner.status !== 'active') throw new ApiError(404, 'Property not found.', 'not_found')
@@ -23,7 +23,7 @@ const findContactable = async (req) => {
 }
 
 // The phone number buyers are given: the one typed on the listing, else the account's
-const contactOf = (property, owner) => {
+export const contactOf = (property, owner) => {
   const typed = (property.contact_phone || '').trim()
   let digits = typed.replace(/\D/g, '')
   if (digits.length === 10) digits = `91${digits}`
@@ -35,15 +35,15 @@ const contactOf = (property, owner) => {
   return { name: property.contact_name || (business ? `${owner.first_name} ${owner.last_name}` : owner.first_name), ...contact }
 }
 
-const buyerName = (user) => [user.first_name, user.last_name].filter(Boolean).join(' ')
-const buyerPhone = (user) => (user.phone ? `${user.country_code || ''} ${user.phone}`.trim() : null)
+export const buyerName = (user) => [user.first_name, user.last_name].filter(Boolean).join(' ')
+export const buyerPhone = (user) => (user.phone ? `${user.country_code || ''} ${user.phone}`.trim() : null)
 
-const findLead = async (propertyId, buyerId) =>
+export const findLead = async (propertyId, buyerId) =>
   (await query('SELECT * FROM leads WHERE property_id = $1 AND buyer_id = $2', [propertyId, buyerId])).rows[0]
 
 // Stops one account from collecting the contact details of many listings in a day (F7.11).
 // Getting in touch again with a listing already contacted is always allowed.
-const checkDailyLimit = async (user, existingLead) => {
+export const checkDailyLimit = async (user, existingLead) => {
   if (existingLead) return
   const { rows } = await query(
     `SELECT count(*)::int AS count FROM leads WHERE buyer_id = $1 AND created_at > now() - interval '24 hours'`,
@@ -71,7 +71,7 @@ router.get('/:id/contact', requireAuth, async (req, res) => {
 })
 
 // POST /api/properties/:id/contact  { via: 'phone' | 'whatsapp' } — shows the owner's number and records it as a lead
-router.post('/:id/contact', requireAuth, async (req, res) => {
+router.post('/:id/contact', requireAuth, requireVerified, async (req, res) => {
   const { via } = z.object({ via: z.enum(['phone', 'whatsapp']).default('phone') }).parse(req.body || {})
   const { property, owner } = await findContactable(req)
   const contact = contactOf(property, owner)
@@ -90,7 +90,7 @@ router.post('/:id/contact', requireAuth, async (req, res) => {
   res.json(toState(rows[0], property, owner))
 })
 
-const enquirySchema = z.object({
+export const enquirySchema = z.object({
   message: z.string().trim().min(5, 'Please write a short message').max(1000, 'Please keep the message under 1000 characters'),
   name: z.string().trim().min(2, 'Please enter your name').max(120).optional(),
   phone: z
@@ -102,7 +102,7 @@ const enquirySchema = z.object({
 
 // POST /api/properties/:id/enquiries  { message, name?, phone? }
 // Sending again changes the saved enquiry instead of adding a second one.
-router.post('/:id/enquiries', requireAuth, async (req, res) => {
+router.post('/:id/enquiries', requireAuth, requireVerified, async (req, res) => {
   const data = enquirySchema.parse(req.body)
   const { property, owner } = await findContactable(req)
   const before = await findLead(property.id, req.user.id)

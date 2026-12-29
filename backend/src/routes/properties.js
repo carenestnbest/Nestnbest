@@ -5,10 +5,11 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
+import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
+import { checkPriceDrop } from '../services/priceDrops.js'
 
 const router = Router()
 
@@ -124,6 +125,7 @@ export const toPublicProperty = (row, images = []) => ({
   builderName: row.builder_name, societyName: row.society_name, towerBlock: row.tower_block,
   floorNumber: row.floor_number, totalFloors: row.total_floors, reraId: row.rera_id,
   location: [row.locality, row.city].filter(Boolean).join(', ') || row.pincode,
+  projectId: row.project_id,
   bedrooms: row.bedrooms, bathrooms: row.bathrooms, balconies: row.balconies,
   furnishing: row.furnishing, facing: row.facing, possession: row.possession,
   ownershipType: row.ownership_type, constructionStatus: row.construction_status,
@@ -151,8 +153,10 @@ export const toPublicProperty = (row, images = []) => ({
   publishedAt: row.published_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  images: images.map((img) => ({ id: img.id, category: img.category, url: img.url })),
+  // thumbUrl is the small copy for cards; photos uploaded before it existed use the large one
+  images: images.map((img) => ({ id: img.id, category: img.category, url: img.url, thumbUrl: img.thumb_url || img.url })),
   coverImage: images[0]?.url || null,
+  coverThumb: images[0]?.thumb_url || images[0]?.url || null,
 })
 
 // Database column for each input field
@@ -186,7 +190,7 @@ const toRow = (data) => {
 export const loadImages = async (propertyIds) => {
   if (propertyIds.length === 0) return new Map()
   const { rows } = await query(
-    `SELECT id, property_id, category, url FROM property_images
+    `SELECT id, property_id, category, url, thumb_url FROM property_images
      WHERE property_id = ANY($1) ORDER BY sort_order, created_at`,
     [propertyIds],
   )
@@ -217,7 +221,7 @@ const findOwnProperty = async (req) => {
 /* ---------- Routes ---------- */
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
-router.post('/', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+router.post('/', requireAuth, requireRole(...LISTER_ROLES), requireVerified, async (req, res) => {
   if (req.user.role !== 'admin') {
     const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])
     if (recent.rows[0].count >= config.listingsPerDay) {
@@ -273,7 +277,7 @@ export const toCard = (row, images = []) => {
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),
-    publishedAt: p.publishedAt || p.createdAt, photoCount: images.length, coverImage: p.coverImage,
+    publishedAt: p.publishedAt || p.createdAt, photoCount: images.length, coverImage: p.coverThumb,
   }
 }
 
@@ -291,6 +295,27 @@ router.get('/', async (req, res) => {
     page: search.page,
     pageSize: PAGE_SIZE,
   })
+})
+
+// What the public may see of a listing: no contact details, owner, moderation notes or view count
+const PRIVATE_FIELDS = ['contactName', 'contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason', 'views', 'expiresAt']
+
+// GET /api/properties/compare?ids=a,b,c — up to 3 live listings in full, in the order asked, for the compare page
+router.get('/compare', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').split(','))].filter((id) => uuidSchema.safeParse(id).success).slice(0, 3)
+  if (ids.length === 0) return res.json({ properties: [] })
+  const { rows } = await query(
+    `SELECT p.* FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.id = ANY($1) AND p.status = 'live' AND u.status = 'active'`,
+    [ids],
+  )
+  const images = await loadImages(rows.map((r) => r.id))
+  const properties = ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean).map((row) => {
+    const p = toPublicProperty(row, images.get(row.id))
+    for (const key of PRIVATE_FIELDS) delete p[key]
+    return { ...p, photoCount: p.images.length, images: undefined }
+  })
+  res.json({ properties })
 })
 
 // GET /api/properties/cities — cities that have live listings, with how many
@@ -322,6 +347,55 @@ router.get('/experts', async (req, res) => {
 })
 
 // GET /api/properties/:id/similar — up to 3 live listings of the same kind, nearest in place and price
+// Today's date in India, whatever time zone the server runs in
+const TODAY_IST = "(now() AT TIME ZONE 'Asia/Kolkata')::date"
+const istDay = (column) => `(${column} AT TIME ZONE 'Asia/Kolkata')::date`
+const STATS_DAYS = 30
+
+// GET /api/properties/:id/stats — the last 30 days of one listing, for its owner (or staff)
+router.get('/:id/stats', requireAuth, async (req, res) => {
+  const property = await findProperty(req.params.id)
+  if (property.owner_id !== req.user.id && !STAFF_ROLES.includes(req.user.role)) {
+    throw new ApiError(404, 'Property not found.', 'not_found')
+  }
+  const from = `${TODAY_IST} - ${STATS_DAYS - 1}`
+  const { rows: days } = await query(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+            COALESCE(v.views, 0)::int AS views,
+            (SELECT count(*)::int FROM leads l WHERE l.property_id = $1 AND ${istDay('l.created_at')} = d.day) AS contacts
+       FROM (SELECT generate_series(${from}, ${TODAY_IST}, interval '1 day')::date AS day) d
+       LEFT JOIN property_daily_views v ON v.property_id = $1 AND v.day = d.day
+      ORDER BY d.day`,
+    [property.id],
+  )
+  const within = (column) => `count(*) FILTER (WHERE ${istDay(column)} >= ${from})::int`
+  const { rows: [leads] } = await query(
+    `SELECT ${within('created_at')} AS contacts, ${within('enquired_at')} AS enquiries,
+            ${within('phone_viewed_at')} AS "phoneViews", ${within('whatsapp_at')} AS whatsapp
+       FROM leads WHERE property_id = $1`,
+    [property.id],
+  )
+  const { rows: [visits] } = await query(`SELECT ${within('created_at')} AS count FROM visits WHERE property_id = $1`, [property.id])
+  const { rows: [saved] } = await query('SELECT count(*)::int AS count FROM shortlists WHERE property_id = $1', [property.id])
+  const { rows: [since] } = await query(`SELECT to_char(min(day), 'YYYY-MM-DD') AS day FROM property_daily_views WHERE property_id = $1`, [property.id])
+
+  res.json({
+    stats: {
+      period: STATS_DAYS,
+      days,
+      totals: {
+        views: days.reduce((sum, d) => sum + d.views, 0),
+        ...leads,
+        visits: visits.count,
+        shortlisted: saved.count, // buyers who have it saved right now
+        allTimeViews: property.views,
+      },
+      // Daily counting began with this update; null until the first view is counted
+      countedSince: since.day,
+    },
+  })
+})
+
 router.get('/:id/similar', async (req, res) => {
   const property = await findProperty(req.params.id)
   if (property.status !== 'live') return res.json({ properties: [] })
@@ -348,7 +422,15 @@ router.get('/:id', optionalAuth, async (req, res) => {
     if (property.status !== 'live' || owner.status !== 'active') {
       throw new ApiError(404, 'Property not found.', 'not_found')
     }
-    if (isNewView(property.id, req.ip)) await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
+    if (isNewView(property.id, req.ip)) {
+      await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
+      // The same view, counted against today's date for the owner's statistics
+      await query(
+        `INSERT INTO property_daily_views (property_id, day, views) VALUES ($1, ${TODAY_IST}, 1)
+         ON CONFLICT (property_id, day) DO UPDATE SET views = property_daily_views.views + 1`,
+        [property.id],
+      )
+    }
     // Remembered for the buyer's "Recently viewed" list; only the latest 30 are kept
     if (req.user) {
       await query(
@@ -365,6 +447,11 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
+  // The project this listing belongs to, once that project is live
+  if (property.project_id) {
+    const project = (await query(`SELECT id, name FROM projects WHERE id = $1 AND status = 'live'`, [property.project_id])).rows[0]
+    result.project = project || null
+  }
   result.lister = {
     // Businesses are shown by full name, private owners by first name only
     name: ['builder', 'consultant'].includes(owner.role) ? `${owner.first_name} ${owner.last_name}` : owner.first_name,
@@ -394,6 +481,8 @@ router.put('/:id', requireAuth, async (req, res) => {
     row.status = data.saveAsDraft ? 'draft' : 'in_review'
     row.rejection_reason = null
   }
+  // A sale price and a monthly rent cannot be compared, so the remembered price is forgotten
+  if (row.listing_for !== property.listing_for) row.shown_price = null
 
   const columns = Object.keys(row)
   const { rows } = await query(
@@ -406,6 +495,8 @@ router.put('/:id', requireAuth, async (req, res) => {
       `INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'property.edit', 'property', $2, NULL)`,
       [req.user.id, property.id],
     )
+    // The listing stayed live, so a lower price is announced straight away
+    checkPriceDrop(property.id).catch((err) => console.error('Could not check for a price drop:', err.message))
   }
   const images = await loadImages([property.id])
   res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
@@ -468,7 +559,7 @@ const upload = multer({
 })
 
 // Turns multer's errors into clear messages
-const uploadImages = (req, res, next) => {
+export const uploadImages = (req, res, next) => {
   upload.array('images', 10)(req, res, (err) => {
     if (!err) return next()
     if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `Each photo must be ${config.maxImageSizeMb} MB or smaller.`, 'file_too_large'))
@@ -493,18 +584,19 @@ router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
   const saved = []
   try {
     for (const file of files) {
-      const url = await savePropertyImage(property.id, file.buffer)
-      if (!url) throw new ApiError(400, 'Only JPG, PNG or WebP photos can be uploaded.', 'invalid_image')
-      saved.push(url)
+      const image = await savePropertyImage(property.id, file.buffer)
+      if (!image) throw new ApiError(400, 'Only JPG, PNG or WebP photos can be uploaded. One of the files is not a photo or is damaged.', 'invalid_image')
+      saved.push(image)
     }
     const images = await withTransaction(async (client) => {
       const rows = []
       let order = existing.rows[0].last
-      for (const url of saved) {
+      for (const image of saved) {
         order += 1
         const result = await client.query(
-          'INSERT INTO property_images (property_id, category, url, sort_order) VALUES ($1, $2, $3, $4) RETURNING id, category, url',
-          [property.id, category, url, order],
+          `INSERT INTO property_images (property_id, category, url, thumb_url, sort_order) VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, category, url, thumb_url AS "thumbUrl"`,
+          [property.id, category, image.url, image.thumbUrl, order],
         )
         rows.push(result.rows[0])
       }
@@ -514,7 +606,7 @@ router.post('/:id/images', requireAuth, uploadImages, async (req, res) => {
     res.status(201).json({ images })
   } catch (err) {
     // Do not leave half-uploaded files behind
-    await Promise.all(saved.map((url) => deleteFile(url)))
+    await Promise.all(saved.flatMap((image) => [deleteFile(image.url), deleteFile(image.thumbUrl)]))
     throw err
   }
 })
@@ -524,10 +616,10 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   const property = await findOwnProperty(req)
   checkPhotosEditable(property)
   if (!uuidSchema.safeParse(req.params.imageId).success) throw new ApiError(404, 'Photo not found.', 'not_found')
-  const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url', [req.params.imageId, property.id])
+  const { rows } = await query('DELETE FROM property_images WHERE id = $1 AND property_id = $2 RETURNING url, thumb_url', [req.params.imageId, property.id])
   if (!rows[0]) throw new ApiError(404, 'Photo not found.', 'not_found')
   await reviewAgainIfLive({ query }, property, req.user)
-  await deleteFile(rows[0].url)
+  await Promise.all([deleteFile(rows[0].url), deleteFile(rows[0].thumb_url)])
   res.json({ message: 'Photo deleted.' })
 })
 

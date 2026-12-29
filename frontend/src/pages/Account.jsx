@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react'
+import TwoStepBox from '../components/TwoStepBox'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Heart, MessageSquare, Clock, User, MapPin, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
-import { propertyLink } from '../lib/search'
+import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
 import PropertyCard from '../components/PropertyCard'
+import VisitsList from '../components/VisitsList'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -16,6 +18,8 @@ const BLUE = '#1E88E5'
 const TABS = [
   { id: 'shortlist', label: 'Shortlist', icon: Heart },
   { id: 'enquiries', label: 'My enquiries', icon: MessageSquare },
+  { id: 'visits', label: 'My visits', icon: CalendarDays },
+  { id: 'searches', label: 'Saved searches', icon: Bell },
   { id: 'recent', label: 'Recently viewed', icon: Clock },
   { id: 'profile', label: 'Profile', icon: User },
 ]
@@ -66,22 +70,57 @@ const useList = (path, key = 0) => {
 const ShortlistTab = () => {
   const { data, error } = useList('/me/shortlist')
   const { isSaved, toggle } = useShortlist()
+  const navigate = useNavigate()
+  // Up to three properties ticked for the side-by-side comparison
+  const [picked, setPicked] = useState([])
+  const pick = (id) => setPicked((current) => (current.includes(id) ? current.filter((x) => x !== id) : current.length < 3 ? [...current, id] : current))
   if (error) return <ErrorNote>Could not load your shortlist: {error}</ErrorNote>
   if (!data) return <Loading />
 
   // A listing un-hearted on this screen disappears at once
   const saved = data.properties.filter((p) => isSaved(p.id))
   if (saved.length === 0) {
-    return <Empty icon={Heart} title="No saved properties yet" text="Tap the heart on any property to keep it here and compare later." />
+    return <Empty icon={Heart} title="No saved properties yet" text="Tap the heart on any property to keep it here, compare later, and hear from us if its price comes down." />
   }
   const open = saved.filter((p) => p.available)
   const closed = saved.filter((p) => !p.available)
+  const chosen = picked.filter((id) => open.some((p) => p.id === id))
 
   return (
     <>
       {open.length > 0 && (
+        <p className="flex items-center gap-2 mb-5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-600">
+          <Bell size={16} className="flex-shrink-0 text-[#1E88E5]" />
+          We will tell you if the price of a property you saved comes down.
+        </p>
+      )}
+      {open.length > 0 && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {open.map((p) => <PropertyCard key={p.id} property={p} />)}
+          {open.map((p) => (
+            <div key={p.id} className="flex flex-col">
+              <div className="flex-1"><PropertyCard property={p} /></div>
+              {open.length > 1 && (
+                <label className={`flex items-center gap-2 mt-3 px-4 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer transition-colors ${chosen.includes(p.id) ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 bg-white text-slate-600'} ${!chosen.includes(p.id) && chosen.length >= 3 ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                  <input type="checkbox" checked={chosen.includes(p.id)} disabled={!chosen.includes(p.id) && chosen.length >= 3} onChange={() => pick(p.id)} className="w-4 h-4 accent-[#193C06]" />
+                  Compare
+                </label>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {chosen.length > 0 && (
+        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-slate-900 text-white shadow-xl">
+          <p className="text-sm font-medium">
+            {chosen.length} of 3 selected{chosen.length < 2 ? '. Tick one more to compare.' : ''}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setPicked([])} className="px-4 py-2 rounded-lg border border-white/30 text-sm font-semibold hover:bg-white/10">Clear</button>
+            <button onClick={() => navigate(`/compare?ids=${chosen.join(',')}`)} disabled={chosen.length < 2} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-slate-900 text-sm font-semibold disabled:opacity-40">
+              <Scale size={15} />
+              Compare
+            </button>
+          </div>
         </div>
       )}
       {closed.length > 0 && (
@@ -120,7 +159,8 @@ const EnquiriesTab = () => {
   return (
     <div className="space-y-4">
       {data.enquiries.map((e) => {
-        const p = e.property
+        // An enquiry is about a listing or about a builder project as a whole
+        const p = e.property || (e.project && { ...e.project, coverImage: e.project.coverThumb, isProject: true })
         const ways = [
           e.enquiredAt && [Send, `Enquiry sent ${day(e.enquiredAt)}`],
           e.phoneViewedAt && [Eye, `Number viewed ${day(e.phoneViewedAt)}`],
@@ -135,7 +175,7 @@ const EnquiriesTab = () => {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                 <div className="min-w-0">
                   {p ? (
-                    <Link to={propertyLink(p)} className="font-bold text-lg hover:underline break-words" style={{ color: NAVY }}>{e.propertyTitle}</Link>
+                    <Link to={p.isProject ? projectLink(p) : propertyLink(p)} className="font-bold text-lg hover:underline break-words" style={{ color: NAVY }}>{e.propertyTitle}</Link>
                   ) : (
                     <p className="font-bold text-lg text-slate-500 break-words">{e.propertyTitle}</p>
                   )}
@@ -145,7 +185,8 @@ const EnquiriesTab = () => {
                     <p className="text-sm text-slate-400 mt-1">No longer available: sold, rented or taken down</p>
                   )}
                 </div>
-                {p && <p className="font-bold whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</p>}
+                {p?.priceDisplay && <p className="font-bold whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</p>}
+                {p?.isProject && <span className="self-start px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">PROJECT</span>}
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
                 {ways.map(([Icon, label]) => (
@@ -160,6 +201,96 @@ const EnquiriesTab = () => {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/* ---------- Saved searches ---------- */
+
+const SearchesTab = () => {
+  const navigate = useNavigate()
+  const [searches, setSearches] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    api.get('/me/searches')
+      .then((res) => { if (!cancelled) setSearches(res.searches) })
+      .catch((err) => { if (!cancelled) setError(err.message) })
+    return () => { cancelled = true }
+  }, [])
+
+  const attempt = async (send) => {
+    setError('')
+    try {
+      await send()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+  // Opening the results clears the "new" count
+  const open = (search) => attempt(async () => {
+    await api.post(`/me/searches/${search.id}/seen`).catch(() => {})
+    navigate(`/filter?${search.query}`)
+  })
+  // The tick changes at once and goes back if the server refuses
+  const setAlerts = (search, alerts) => {
+    const show = (value) => setSearches((current) => current.map((s) => (s.id === search.id ? { ...s, alerts: value } : s)))
+    show(alerts)
+    setError('')
+    api.patch(`/me/searches/${search.id}`, { alerts }).catch((err) => {
+      show(!alerts)
+      setError(err.message)
+    })
+  }
+  const rename = (search) => attempt(async () => {
+    const name = window.prompt('Name for this saved search:', search.name)
+    if (name === null || !name.trim() || name.trim() === search.name) return
+    const { search: updated } = await api.patch(`/me/searches/${search.id}`, { name: name.trim().slice(0, 120) })
+    setSearches((current) => current.map((s) => (s.id === updated.id ? updated : s)))
+  })
+  const remove = (search) => attempt(async () => {
+    if (!window.confirm(`Delete the saved search "${search.name}"?`)) return
+    await api.delete(`/me/searches/${search.id}`)
+    setSearches((current) => current.filter((s) => s.id !== search.id))
+  })
+
+  if (!searches && error) return <ErrorNote>Could not load your saved searches: {error}</ErrorNote>
+  if (!searches) return <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />
+  if (searches.length === 0) {
+    return <Empty icon={Bell} title="No saved searches yet" text={'Search for properties, then use "Save this search". We will email you when new ones match.'} />
+  }
+
+  return (
+    <div className="space-y-4 max-w-4xl">
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {searches.map((search) => (
+        <div key={search.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{search.name}</h3>
+              <button onClick={() => rename(search)} aria-label={`Rename ${search.name}`} title="Rename" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <Pencil size={14} />
+              </button>
+              {search.newCount > 0 && <span className="px-2.5 py-1 rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: BLUE }}>{search.newCount} new</span>}
+            </div>
+            <p className="text-sm text-slate-400 mt-0.5">Saved on {day(search.createdAt)}</p>
+            <label className="inline-flex items-center gap-2 mt-3 text-sm text-slate-600 cursor-pointer">
+              <input type="checkbox" checked={search.alerts} onChange={(e) => setAlerts(search, e.target.checked)} className="w-4 h-4 accent-[#193C06]" />
+              Email me when new properties match (at most once a day)
+            </label>
+          </div>
+          <div className="flex gap-2 flex-shrink-0">
+            <button onClick={() => open(search)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>
+              View results
+              <ArrowRight size={15} />
+            </button>
+            <button onClick={() => remove(search)} aria-label={`Delete ${search.name}`} className="px-3 py-2.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50">
+              <Trash2 size={15} />
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
@@ -236,6 +367,69 @@ const Verified = ({ yes }) => (
   yes ? <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><ShieldCheck size={12} />Verified</span> : null
 )
 
+// Under an email or phone that is not verified yet: sends a 6-digit code and checks it.
+// It sits inside the profile form, so its buttons are plain buttons and Enter is handled here.
+const VerifyBox = ({ channel, onVerified }) => {
+  const [step, setStep] = useState('idle') // idle -> sent
+  const [code, setCode] = useState('')
+  const [hint, setHint] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const run = async (work) => {
+    setBusy(true)
+    setError('')
+    try {
+      await work()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const send = () => run(async () => {
+    const res = await api.post('/me/verify/send', { channel })
+    // While real email and SMS are not set up, the server shows the code here
+    setHint(res.devCode ? `Test mode: your code is ${res.devCode}` : res.message)
+    setCode('')
+    setStep('sent')
+  })
+  const check = () => run(async () => {
+    onVerified((await api.post('/me/verify', { channel, code })).user)
+  })
+
+  return (
+    <div className="mt-2">
+      {step === 'idle' ? (
+        <button type="button" onClick={send} disabled={busy} className="text-xs font-semibold underline disabled:opacity-50" style={{ color: BLUE }}>
+          {busy ? 'Sending...' : `Not verified. Verify this ${channel}`}
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-500">{hint}</p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (code.length === 6) check() } }}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label={`6-digit code for your ${channel}`}
+              placeholder="6-digit code"
+              className="w-36 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:border-[#1E88E5]"
+            />
+            <button type="button" onClick={check} disabled={busy || code.length !== 6} className="px-4 py-2 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
+              {busy ? 'Checking...' : 'Verify'}
+            </button>
+            <button type="button" onClick={send} disabled={busy} className="px-3 py-2 text-xs font-semibold text-slate-500 underline disabled:opacity-50">Send a new code</button>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-red-600 mt-1.5"><AlertCircle size={13} />{error}</p>}
+    </div>
+  )
+}
+
 const ProfileTab = () => {
   const { user, login, logout } = useAuth()
   const navigate = useNavigate()
@@ -288,14 +482,16 @@ const ProfileTab = () => {
             <div>
               <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-email">Email</label><Verified yes={user.emailVerified} /></div>
               <input id="acc-email" className={inputClass} value={user.email} disabled />
+              {!user.emailVerified && <VerifyBox channel="email" onVerified={login} />}
             </div>
             <div>
               <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-phone">Phone</label><Verified yes={user.phoneVerified} /></div>
               <input id="acc-phone" className={inputClass} value={[user.countryCode, user.phone].filter(Boolean).join(' ')} disabled />
+              {!user.phoneVerified && user.phone && <VerifyBox channel="phone" onVerified={login} />}
             </div>
           </div>
           <p className="text-xs text-slate-400">
-            Email and phone are used to sign in and were verified when you joined. To change them, please <Link to="/contact" className="underline" style={{ color: BLUE }}>contact us</Link>.
+            Email and phone are used to sign in, so they cannot be edited here. To change them, please <Link to="/contact" className="underline" style={{ color: BLUE }}>contact us</Link>.
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <button type="submit" disabled={profile.busy} className="px-5 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
@@ -304,6 +500,10 @@ const ProfileTab = () => {
             {profile.note}
           </div>
         </form>
+      </Card>
+
+      <Card title="Two-step login" text="After your password, signing in also asks for a 6-digit code from an app on your phone. A stolen password alone can then not open your account.">
+        <TwoStepBox onChange={(on) => login({ ...user, twoStep: on })} />
       </Card>
 
       <Card title="Change password">
@@ -407,6 +607,8 @@ const Account = () => {
 
         {tab === 'shortlist' && <ShortlistTab />}
         {tab === 'enquiries' && <EnquiriesTab />}
+        {tab === 'visits' && <VisitsList side="buyer" />}
+        {tab === 'searches' && <SearchesTab />}
         {tab === 'recent' && <RecentTab />}
         {tab === 'profile' && <ProfileTab />}
       </div>

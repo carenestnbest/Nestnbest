@@ -52,6 +52,10 @@ const config = {
   // Use "none" only if the website and the API live on different domains.
   cookieSameSite: ['lax', 'strict', 'none'].includes(env.COOKIE_SAMESITE) ? env.COOKIE_SAMESITE : 'lax',
 
+  // When true, an account must have a verified email or phone before it can post, enquire or book a visit.
+  // Leave it off until real email (SMTP) works, or new users cannot receive their code.
+  requireVerified: env.REQUIRE_VERIFIED === 'true',
+
   // How many listings one account may post in 24 hours (admins are not limited)
   listingsPerDay: Number(env.LISTINGS_PER_DAY || 20),
   // How many new listings one account may contact in 24 hours

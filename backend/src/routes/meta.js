@@ -1,6 +1,9 @@
 // Lists the website needs on every page — public
 import { Router } from 'express'
 import { query } from '../db/pool.js'
+import { rateLimit } from 'express-rate-limit'
+import config from '../config.js'
+import { lookupPincode } from '../services/pincode.js'
 
 const router = Router()
 
@@ -22,6 +25,21 @@ router.get('/locations', async (req, res) => {
       localities: localities.rows.filter((l) => l.city_id === c.id).map((l) => l.name),
     })),
   })
+})
+
+// An unknown PIN code is asked from an outside service, so one address may not ask too often
+const pincodeLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => config.env === 'test',
+  message: { error: { message: 'Too many PIN code lookups. Please type the city and state.', code: 'rate_limited' } },
+})
+
+// GET /api/meta/pincode/201301 — city, district and state for the post-property form
+router.get('/pincode/:pincode', pincodeLimiter, async (req, res) => {
+  res.json(await lookupPincode(String(req.params.pincode).trim()))
 })
 
 export default router

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth } from '../middleware/auth.js'
+import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -14,10 +15,12 @@ export const LEAD_STATUSES = ['new', 'contacted', 'visit_planned', 'closed', 'lo
 
 const SELECT = `
   SELECT l.*, b.email AS buyer_email,
-         p.category, p.listing_for, p.status AS property_status, p.title AS current_title
+         p.category, p.listing_for, p.status AS property_status, p.title AS current_title,
+         pr.name AS project_name, pr.status AS project_status
   FROM leads l
   JOIN users b ON b.id = l.buyer_id
-  LEFT JOIN properties p ON p.id = l.property_id`
+  LEFT JOIN properties p ON p.id = l.property_id
+  LEFT JOIN projects pr ON pr.id = l.project_id`
 
 const toLead = (row) => ({
   id: row.id,
@@ -34,7 +37,9 @@ const toLead = (row) => ({
   property: row.property_id
     ? { id: row.property_id, title: row.current_title, category: row.category, listingFor: row.listing_for, status: row.property_status }
     : null,
-  propertyTitle: row.current_title || row.property_title,
+  // set instead of property when the enquiry was about a builder project as a whole
+  project: row.project_id ? { id: row.project_id, name: row.project_name, status: row.project_status } : null,
+  propertyTitle: row.current_title || row.project_name || row.property_title,
 })
 
 // GET /api/leads?status=all&page=1 — my leads, the most recently active first
@@ -56,6 +61,34 @@ router.get('/', async (req, res) => {
     params,
   )
   res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE })
+})
+
+const STATUS_LABELS = { new: 'New', contacted: 'Contacted', visit_planned: 'Visit planned', closed: 'Deal closed', lost: 'Not interested' }
+const LEAD_COLUMNS = [
+  { title: 'Buyer name', value: (r) => r.buyer_name },
+  { title: 'Phone', value: (r) => plainPhone(r.buyer_phone) },
+  { title: 'Email', value: (r) => r.buyer_email },
+  { title: 'Listing', value: (r) => r.current_title || r.project_name || r.property_title },
+  { title: 'Status', value: (r) => STATUS_LABELS[r.status] || r.status },
+  { title: 'Message', value: (r) => r.message },
+  { title: 'Your notes', value: (r) => r.notes },
+  { title: 'First contact', value: (r) => r.created_at },
+  { title: 'Sent enquiry', value: (r) => r.enquired_at },
+  { title: 'Saw phone number', value: (r) => r.phone_viewed_at },
+  { title: 'Opened WhatsApp', value: (r) => r.whatsapp_at },
+]
+
+// GET /api/leads/export.csv?status=all — my leads as a file for Excel
+router.get('/export.csv', async (req, res) => {
+  const { status } = z.object({ status: z.enum([...LEAD_STATUSES, 'all']).default('all') }).parse(req.query)
+  const params = [req.user.id]
+  if (status !== 'all') params.push(status)
+  const { rows } = await query(
+    `${SELECT} WHERE l.owner_id = $1 ${status === 'all' ? '' : 'AND l.status = $2'}
+     ORDER BY l.created_at DESC, l.id LIMIT ${EXPORT_LIMIT}`,
+    params,
+  )
+  sendCsv(res, 'leads', LEAD_COLUMNS, rows)
 })
 
 // PATCH /api/leads/:id  { status?, notes? }

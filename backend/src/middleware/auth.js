@@ -4,7 +4,7 @@ import { verifySession } from '../services/tokens.js'
 import { ApiError } from './errors.js'
 
 export const USER_COLUMNS = `id, first_name, middle_name, last_name, email, country_code, phone,
-  role, status, email_verified, phone_verified, avatar_url, created_at`
+  role, status, email_verified, phone_verified, avatar_url, created_at, totp_enabled_at`
 
 // Shape of the user object sent to the frontend
 export const toPublicUser = (row) => ({
@@ -21,6 +21,8 @@ export const toPublicUser = (row) => ({
   phoneVerified: row.phone_verified,
   avatar: row.avatar_url,
   createdAt: row.created_at,
+  // Whether sign-in asks for a code from an authenticator app
+  twoStep: Boolean(row.totp_enabled_at),
 })
 
 const loadUser = async (req) => {
@@ -51,6 +53,16 @@ export const requireAuth = async (req, res, next) => {
   const user = await loadUser(req)
   if (!user) throw new ApiError(401, 'Please sign in to continue.', 'not_authenticated')
   req.user = user
+  next()
+}
+
+// Use after requireAuth on actions that reach other people (posting, enquiring, booking a visit).
+// Does nothing unless REQUIRE_VERIFIED=true. Team accounts are always allowed.
+export const requireVerified = (req, res, next) => {
+  const u = req.user
+  if (config.requireVerified && !u.email_verified && !u.phone_verified && !['admin', 'moderator', 'support'].includes(u.role)) {
+    throw new ApiError(403, 'Please verify your email or phone number first. Open My Account, then Profile, and press Verify.', 'verification_required')
+  }
   next()
 }
 

@@ -48,7 +48,7 @@ const ListingDetails = ({ property: p }) => {
                 className="w-20 h-16 rounded-lg overflow-hidden flex-shrink-0 border-2 transition-colors"
                 style={{ borderColor: i === activePhoto ? BLUE : 'transparent' }}
               >
-                <img src={fileUrl(img.url)} alt="" className="w-full h-full object-cover" />
+                <img src={fileUrl(img.thumbUrl || img.url)} alt="" className="w-full h-full object-cover" />
               </button>
             ))}
           </div>

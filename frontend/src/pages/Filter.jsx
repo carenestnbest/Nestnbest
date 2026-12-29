@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useContext } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Search,
@@ -22,8 +22,13 @@ import {
   Camera,
   ImageOff,
   AlertCircle,
+  Bell,
+  BellRing,
+  Scale,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import { AppContext } from '../context/AppContext'
 import { useLocations } from '../lib/locations'
 import HeartButton from '../components/HeartButton'
 import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
@@ -102,7 +107,7 @@ const Pill = ({ text, bg, color, icon: Icon }) => (
   </span>
 )
 
-const PropertyCard = ({ property: p }) => {
+const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
   const area = p.builtUpArea || p.superArea
   return (
     <Link
@@ -158,11 +163,23 @@ const PropertyCard = ({ property: p }) => {
             {p.furnishing && <span>{p.furnishing}</span>}
           </div>
 
-          <div className="pt-4 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
             <span className="flex items-center gap-1 text-sm font-semibold" style={{ color: BLUE }}>
               View Details
               <ChevronRight size={16} />
             </span>
+            {/* Inside a link, so the click must not open the listing */}
+            <button
+              type="button"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCompare(p.id) }}
+              disabled={!compared && !canCompare}
+              aria-pressed={compared}
+              title={!compared && !canCompare ? 'You can compare up to 3 properties' : 'Compare this property with others'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-40 ${compared ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Scale size={13} />
+              {compared ? 'Added to compare' : 'Compare'}
+            </button>
           </div>
         </div>
       </div>
@@ -263,6 +280,75 @@ const Filter = () => {
     window.scrollTo(0, 0)
   }
   const first = (page - 1) * (result?.pageSize || 12) + 1
+
+  /* ----- Compare: up to three properties, kept while browsing the results ----- */
+  const [compareIds, setCompareIds] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('nnb_compare') || '[]').slice(0, 3)
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('nnb_compare', JSON.stringify(compareIds))
+    } catch {
+      // private browsing: the choice simply lasts until the page is left
+    }
+  }, [compareIds])
+  const toggleCompare = (id) => setCompareIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : ids.length < 3 ? [...ids, id] : ids))
+  const compareProps = (p) => ({ compared: compareIds.includes(p.id), canCompare: compareIds.length < 3, onCompare: toggleCompare })
+
+  /* ----- Save this search ----- */
+  const { user } = useAuth()
+  const { openSignup } = useContext(AppContext)
+  // The search without its page number and sort order, in a fixed order, as the server stores it
+  const searchKey = new URLSearchParams(
+    [...params.entries()].filter(([key, value]) => !['page', 'sort'].includes(key) && value.trim()).sort(([a], [b]) => a.localeCompare(b)),
+  ).toString()
+  const searchName = [TYPES.find((t) => t.id === type)?.label, ...chips.map((c) => c.label)].filter(Boolean).join(' · ').slice(0, 120)
+  const [savedKeys, setSavedKeys] = useState([]) // searches this person has already saved
+  const [saveState, setSaveState] = useState('') // '', 'saving' or an error message
+  const [saveAfterLogin, setSaveAfterLogin] = useState(false)
+  const [savedLoaded, setSavedLoaded] = useState(false)
+  const userId = user?.id
+  useEffect(() => {
+    setSavedLoaded(false)
+    if (!userId) {
+      setSavedKeys([])
+      return undefined
+    }
+    let cancelled = false
+    api.get('/me/searches')
+      .then((res) => { if (!cancelled) setSavedKeys(res.searches.map((s) => s.query)) })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setSavedLoaded(true) })
+    return () => { cancelled = true }
+  }, [userId])
+  const isSaved = savedKeys.includes(searchKey)
+  const saveSearch = async () => {
+    if (!user) {
+      setSaveAfterLogin(true)
+      openSignup('login')
+      return
+    }
+    setSaveState('saving')
+    try {
+      const { search } = await api.post('/me/searches', { name: searchName, query: searchKey })
+      setSavedKeys((keys) => [...new Set([...keys, search.query])])
+      setSaveState('')
+    } catch (err) {
+      setSaveState(err.message)
+    }
+  }
+  // Carry on after sign-in
+  useEffect(() => {
+    if (!user || !saveAfterLogin || !savedLoaded) return
+    setSaveAfterLogin(false)
+    if (!isSaved) saveSearch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, saveAfterLogin, savedLoaded])
+  useEffect(() => setSaveState(''), [searchKey])
 
   return (
     <div className="w-full bg-white pt-32 min-h-screen">
@@ -412,6 +498,18 @@ const Filter = () => {
                   <>Showing <span className="font-semibold" style={{ color: NAVY }}>{first} - {Math.min(first + (result?.properties.length || 1) - 1, total)}</span> of <span className="font-semibold" style={{ color: NAVY }}>{total}</span> {total === 1 ? 'property' : 'properties'}</>
                 )}
               </p>
+              <div className="flex flex-wrap items-center gap-3">
+              {searchKey && (isSaved ? (
+                <Link to="/account?tab=searches" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm font-semibold">
+                  <BellRing size={15} />
+                  Search saved
+                </Link>
+              ) : (
+                <button type="button" onClick={saveSearch} disabled={saveState === 'saving'} title="Get an email when new properties match this search" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm font-semibold hover:border-[#1E88E5] transition-colors disabled:opacity-60" style={{ color: NAVY }}>
+                  <Bell size={15} />
+                  {saveState === 'saving' ? 'Saving...' : 'Save this search'}
+                </button>
+              ))}
               <label className="flex items-center gap-2 text-sm text-slate-600">
                 Sort by:
                 <select
@@ -423,6 +521,13 @@ const Filter = () => {
                   {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </label>
+              </div>
+            {saveState && saveState !== 'saving' && (
+              <p role="alert" className="flex items-center gap-2 text-sm font-medium text-red-600 mb-4">
+                <AlertCircle size={15} />
+                {saveState}
+              </p>
+            )}
             </div>
 
             {error && (
@@ -441,7 +546,7 @@ const Filter = () => {
 
             {!error && result && (
               <div className={`space-y-4 transition-opacity duration-200 ${loading ? 'opacity-50' : ''}`}>
-                {result.properties.map((p) => <PropertyCard key={p.id} property={p} />)}
+                {result.properties.map((p) => <PropertyCard key={p.id} property={p} {...compareProps(p)} />)}
               </div>
             )}
 
@@ -464,7 +569,7 @@ const Filter = () => {
                 {others.length > 0 && (
                   <div>
                     <h2 className="text-lg font-bold mb-4" style={{ color: NAVY }}>Other properties you may like</h2>
-                    <div className="space-y-4">{others.map((p) => <PropertyCard key={p.id} property={p} />)}</div>
+                    <div className="space-y-4">{others.map((p) => <PropertyCard key={p.id} property={p} {...compareProps(p)} />)}</div>
                   </div>
                 )}
               </>
@@ -496,6 +601,28 @@ const Filter = () => {
           </div>
         </div>
       </div>
+
+      {compareIds.length > 0 && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-slate-900 text-white shadow-2xl">
+          <p className="text-sm font-medium">
+            {compareIds.length} of 3 selected{compareIds.length < 2 ? '. Add one more to compare.' : ''}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setCompareIds([])} className="px-4 py-2 rounded-lg border border-white/30 text-sm font-semibold hover:bg-white/10">Clear</button>
+            {compareIds.length >= 2 ? (
+              <Link to={`/compare?ids=${compareIds.join(',')}`} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-slate-900 text-sm font-semibold">
+                <Scale size={15} />
+                Compare
+              </Link>
+            ) : (
+              <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/40 text-slate-900 text-sm font-semibold cursor-not-allowed">
+                <Scale size={15} />
+                Compare
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

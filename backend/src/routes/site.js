@@ -8,6 +8,7 @@ import express, { Router } from 'express'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { loadImages, toPublicProperty } from './properties.js'
+import { areaPath, areaPathsWithListings, areaSummary, findArea } from './areas.js'
 
 const router = Router()
 const site = config.appUrl.replace(/\/$/, '')
@@ -16,6 +17,9 @@ const DETAIL_PATHS = { residential: 'property', commercial: 'commercial', indust
 const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
 // Same address the website builds in frontend/src/lib/search.js (propertyLink)
 export const listingPath = (p) => `/${DETAIL_PATHS[p.category] || 'property'}/${slugOf(p.title) ? `${slugOf(p.title)}-` : ''}${p.id}`
+
+// Same address the website builds in frontend/src/lib/search.js (projectLink)
+export const projectPath = (p) => `/project/${slugOf(p.name) ? `${slugOf(p.name)}-` : ''}${p.id}`
 
 const xml = (text) => String(text).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c])
 const attr = (text) => String(text).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c])
@@ -27,7 +31,7 @@ router.get('/robots.txt', (req, res) => {
   )
 })
 
-const STATIC_PAGES = ['/', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/career', '/privacy', '/terms']
+const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/insight', '/help', '/career', '/privacy', '/terms']
 
 // GET /sitemap.xml — the fixed pages and every live listing
 router.get('/sitemap.xml', async (req, res) => {
@@ -35,8 +39,18 @@ router.get('/sitemap.xml', async (req, res) => {
     `SELECT p.id, p.title, p.category, p.updated_at FROM properties p JOIN users u ON u.id = p.owner_id
      WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 45000`,
   )
+  const projects = await query(
+    `SELECT p.id, p.name, p.updated_at FROM projects p JOIN users u ON u.id = p.owner_id
+     WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 4000`,
+  )
+  const articles = await query("SELECT slug, updated_at FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 1000")
+  // Area pages: each city and each locality that has at least one live listing
+  const areaUrls = await areaPathsWithListings()
   const urls = [
     ...STATIC_PAGES.map((page) => `<url><loc>${xml(site + page)}</loc></url>`),
+    ...areaUrls.map((path) => `<url><loc>${xml(site + path)}</loc></url>`),
+    ...articles.rows.map((a) => `<url><loc>${xml(site + '/blog/' + a.slug)}</loc><lastmod>${a.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
+    ...projects.rows.map((p) => `<url><loc>${xml(site + projectPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
     ...rows.map((p) => `<url><loc>${xml(site + listingPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
   ]
   res.type('application/xml').set('Cache-Control', 'public, max-age=3600')
@@ -98,6 +112,55 @@ export const listingMeta = async (id) => {
   }
 }
 
+// Title, description and photo for one live project; null when it cannot be shown
+export const projectMeta = async (id) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+  const { rows } = await query(
+    `SELECT p.id, p.name, p.builder_name, p.locality, p.city, p.unit_types, p.stage,
+            (SELECT url FROM project_images i WHERE i.project_id = p.id ORDER BY sort_order, created_at LIMIT 1) AS cover
+     FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'live' AND u.status = 'active'`,
+    [id],
+  )
+  const p = rows[0]
+  if (!p) return null
+  const place = [p.locality, p.city].filter(Boolean).join(', ')
+  return {
+    title: `${p.name} by ${p.builder_name}, ${place} | Nestnbest`,
+    description: `${p.name} is a ${p.stage.toLowerCase()} project by ${p.builder_name} in ${place}${p.unit_types ? ` with ${p.unit_types}` : ''}. See photos, prices, amenities and available units on Nestnbest.`,
+    image: p.cover ? site + p.cover : undefined,
+    url: site + projectPath(p),
+  }
+}
+
+// Title and description for a city or locality page; null when there is no such place
+export const areaMeta = async (citySlug, localitySlug) => {
+  const area = await findArea(citySlug, localitySlug)
+  if (!area) return null
+  const { total, counts } = await areaSummary(area)
+  const name = area.locality ? `${area.locality}, ${area.city.name}` : area.city.name
+  const parts = [[counts.buy, 'for sale'], [counts.rent, 'for rent'], [counts.commercial, 'commercial'], [counts.land, 'plots']].filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`)
+  return {
+    title: `Property in ${name}: Flats, Houses and Plots for Sale and Rent | Nestnbest`,
+    description: total > 0
+      ? `${total} ${total === 1 ? 'property' : 'properties'} in ${name}${parts.length ? ` (${parts.join(', ')})` : ''}. See photos, prices and details, and contact owners directly on Nestnbest.`
+      : `Looking for property in ${name}? Save a search on Nestnbest and we will tell you when something is listed.`,
+    url: site + areaPath(area.city.name, area.locality),
+    // An empty page is not worth showing on Google
+    noindex: total === 0,
+  }
+}
+
+const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?\/?$/
+// Title, summary and cover photo for one published article; null when it cannot be shown
+export const articleMeta = async (slug) => {
+  const { rows } = await query("SELECT slug, title, excerpt, cover_url FROM blog_posts WHERE slug = $1 AND status = 'published'", [slug])
+  const a = rows[0]
+  if (!a) return null
+  return { title: `${a.title} | Nestnbest`, description: a.excerpt, image: a.cover_url ? site + a.cover_url : undefined, url: `${site}/blog/${a.slug}` }
+}
+
+const ARTICLE = /^\/blog\/([a-z0-9-]{1,120})\/?$/
+const PROJECT = /^\/project\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password)(\/|$)/
 const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 
@@ -119,7 +182,31 @@ if (hasWebsite) {
     let tags
     let status = 200
     const listing = LISTING.exec(req.path)
-    if (listing) {
+    const project = PROJECT.exec(req.path)
+    const areaMatch = AREA.exec(req.path)
+    const article = ARTICLE.exec(req.path)
+    if (areaMatch) {
+      const meta = await areaMeta(areaMatch[1], areaMatch[2] || null)
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Place not found | Nestnbest', url, noindex: true })
+      }
+    } else if (article) {
+      const meta = await articleMeta(article[1])
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Article not found | Nestnbest', url, noindex: true })
+      }
+    } else if (project) {
+      const meta = await projectMeta(project[1])
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Project not found | Nestnbest', url, noindex: true })
+      }
+    } else if (listing) {
       const meta = await listingMeta(listing[2])
       if (meta) tags = headTags(meta)
       else {

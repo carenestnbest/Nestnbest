@@ -579,9 +579,37 @@ const PostPropertyForm = ({ editId }) => {
     )
   }
 
+  // City, district and state are filled in from the PIN code; the owner can still change them
+  const [pinNote, setPinNote] = useState(null) // { kind: 'busy' | 'ok' | 'warn', text }
+  const [pinLocalities, setPinLocalities] = useState([])
+  const lookupPin = async (pin) => {
+    setPinNote({ kind: 'busy', text: 'Looking up this PIN code...' })
+    try {
+      const found = await api.get(`/meta/pincode/${pin}`)
+      let stillThisPin = false
+      setFormData((prev) => {
+        stillThisPin = prev.pincode.trim() === pin
+        return stillThisPin ? { ...prev, state: found.state || prev.state, district: found.district || prev.district, city: found.city || prev.city } : prev
+      })
+      setPinLocalities(found.localities || [])
+      if (found.city) setFieldErrors((prev) => ({ ...prev, city: '' }))
+      setPinNote(found.city
+        ? { kind: 'ok', text: `Filled in from the PIN code: ${found.city}, ${found.state}. Change them if they are not right.` }
+        : { kind: 'warn', text: `State and district are filled in from the PIN code. Please type the city.` })
+    } catch (err) {
+      setPinLocalities([])
+      setPinNote({ kind: 'warn', text: err.message })
+    }
+  }
+
   const handleChange = (e) => {
     const { name, type, value, checked } = e.target
     const newValue = type === 'checkbox' ? checked : value
+    if (name === 'pincode') {
+      const pin = String(value).trim()
+      if (formData.country === 'India' && /^[1-9][0-9]{5}$/.test(pin)) lookupPin(pin)
+      else setPinNote(null)
+    }
     setFormData({ ...formData, [name]: newValue })
     setError('')
     setFieldErrors(prev => ({ ...prev, [name]: '' }))
@@ -862,7 +890,7 @@ const PostPropertyForm = ({ editId }) => {
     <div>
       {/* Suggestions while typing; any other value can be typed too */}
       <datalist id="city-options">{POPULAR_CITIES.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-      <datalist id="locality-options">{localitiesOf(formData.city).map((o) => <option key={o} value={o} />)}</datalist>
+      <datalist id="locality-options">{[...new Set([...pinLocalities, ...localitiesOf(formData.city)])].map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="builder-options">{BUILDER_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <datalist id="project-options">{PROJECT_OPTIONS.filter((o) => o !== 'Other').map((o) => <option key={o} value={o} />)}</datalist>
       <StepHeader icon={ClipboardList} title="Property Address and Location" description="Provide complete location details of your property" />
@@ -891,6 +919,7 @@ const PostPropertyForm = ({ editId }) => {
             inputMode="numeric"
             maxLength={10}
             placeholder="E.g., 201301"
+            title="City, district and state fill in from the PIN code"
             error={fieldErrors.pincode}
           />
               <TextField
@@ -903,6 +932,11 @@ const PostPropertyForm = ({ editId }) => {
             placeholder="E.g., Uttar Pradesh"
           />
         </div>
+        {pinNote && (
+          <p role="status" className={`-mt-3 text-xs font-medium ${pinNote.kind === 'ok' ? 'text-emerald-700' : pinNote.kind === 'warn' ? 'text-amber-700' : 'text-slate-500'}`}>
+            {pinNote.text}
+          </p>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       

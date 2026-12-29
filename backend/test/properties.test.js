@@ -74,8 +74,11 @@ const listing = {
 }
 
 // Smallest buffers that start like real image files
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 1)])
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)])
+// Real (small) pictures, made here so no image files are needed in the project
+const { default: sharp } = await import('sharp')
+const picture = (width, height) => sharp({ create: { width, height, channels: 3, background: '#7a9e7e' } })
+const JPEG = await picture(60, 40).jpeg().toBuffer()
+const PNG = await picture(60, 40).png().toBuffer()
 
 const imageForm = (files, category = 'bedroom') => {
   const form = new FormData()
@@ -203,28 +206,68 @@ test('photos: upload, serve, limit types, delete', async () => {
   assert.equal(up.status, 201)
   assert.equal(up.body.images.length, 2)
   assert.match(up.body.images[0].url, new RegExp(`^/uploads/properties/${id}/[0-9a-f]{32}\\.jpg$`))
-  assert.match(up.body.images[1].url, /\.png$/)
+  assert.match(up.body.images[0].thumbUrl, /^\/uploads\/properties\/.+-s\.jpg$/)
+  assert.match(up.body.images[1].url, /\.jpg$/) // every photo is saved as JPG
   assert.equal(up.body.images[0].category, 'bedroom')
 
   const served = await makeClient()('GET', up.body.images[0].url)
   assert.equal(served.status, 200)
   assert.equal(served.headers.get('content-type'), 'image/jpeg')
-  assert.equal(Buffer.from(served.body).length, JPEG.length)
+  assert.equal((await sharp(Buffer.from(served.body)).metadata()).format, 'jpeg')
 
   // A script renamed to .jpg is refused, and nothing from that request is kept
   const bad = await api('POST', `/api/properties/${id}/images`, imageForm([['ok.jpg', JPEG], ['evil.jpg', Buffer.from('<script>alert(1)</script> padding')]]), true)
   assert.equal(bad.status, 400)
   assert.equal(bad.body.error.code, 'invalid_image')
+  // A damaged file that only starts like a JPG is refused too
+  const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 1)])
+  assert.equal((await api('POST', `/api/properties/${id}/images`, imageForm([['broken.jpg', broken]]), true)).status, 400)
   const files = await fs.readdir(path.join(process.env.UPLOAD_DIR, 'properties', id))
-  assert.equal(files.length, 2)
+  assert.equal(files.length, 4) // two photos, each in a large and a small size
 
   const detail = await api('GET', `/api/properties/${id}`)
   assert.equal(detail.body.property.images.length, 2)
   assert.equal(detail.body.property.coverImage, up.body.images[0].url)
+  assert.equal(detail.body.property.images[0].thumbUrl, up.body.images[0].thumbUrl)
 
   const del = await api('DELETE', `/api/properties/${id}/images/${up.body.images[0].id}`)
   assert.equal(del.status, 200)
   assert.equal((await makeClient()('GET', up.body.images[0].url)).status, 404)
+  assert.equal((await makeClient()('GET', up.body.images[0].thumbUrl)).status, 404)
+})
+
+test('photos: location data is removed, large photos are shrunk, sideways photos are turned', async () => {
+  const { api } = await signUp('owner')
+  const id = (await api('POST', '/api/properties', listing)).body.property.id
+
+  // A 3000 x 2000 phone photo that carries its GPS position, the phone model, and "held sideways"
+  const fromPhone = await picture(3000, 2000)
+    .withMetadata({ orientation: 6 })
+    .withExif({ IFD0: { Model: 'Test Phone' }, IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '28/1 34/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '77/1 19/1 0/1' } })
+    .jpeg()
+    .toBuffer()
+  const before = await sharp(fromPhone).metadata()
+  assert.ok(before.exif, 'the test photo should start with hidden data')
+  assert.ok(before.exif.includes('Test Phone'))
+  assert.equal(before.orientation, 6)
+
+  const up = await api('POST', `/api/properties/${id}/images`, imageForm([['phone.jpg', fromPhone]]), true)
+  assert.equal(up.status, 201)
+  const large = await sharp(Buffer.from((await makeClient()('GET', up.body.images[0].url)).body)).metadata()
+  const small = await sharp(Buffer.from((await makeClient()('GET', up.body.images[0].thumbUrl)).body)).metadata()
+
+  for (const saved of [large, small]) {
+    assert.equal(saved.exif, undefined)
+    assert.equal(saved.orientation, undefined)
+    assert.ok(saved.height > saved.width, 'turned upright') // the camera was held sideways
+  }
+  assert.equal(large.height, 1920)
+  assert.equal(small.height, 640)
+
+  // Cards get the small copy
+  await pool.query(`UPDATE properties SET status = 'live', published_at = now() WHERE id = $1`, [id])
+  const card = (await makeClient()('GET', '/api/properties')).body.properties.find((p) => p.id === id)
+  assert.equal(card.coverImage, up.body.images[0].thumbUrl)
 })
 
 test('photos: size limit and per-listing limit', async () => {
@@ -280,4 +323,24 @@ test('changing photos on a live listing sends it back to review; sold listings a
 
   await setStatus('sold')
   assert.equal((await api('POST', `/api/properties/${id}/images`, imageForm([['a.jpg', JPEG]]), true)).status, 409)
+})
+
+test('compare returns up to three live listings, in the order asked, without private details', async () => {
+  const { api } = await signUp('owner')
+  const ids = []
+  for (const title of ['One', 'Two', 'Three', 'Four']) ids.push((await api('POST', '/api/properties', { ...listing, title, contactPhone: '98111 22233' })).body.property.id)
+  await pool.query(`UPDATE properties SET status = 'live', published_at = now() WHERE id = ANY($1)`, [ids.slice(0, 3)])
+  const visitor = makeClient()
+
+  const res = await visitor('GET', `/api/properties/compare?ids=${ids[2]},${ids[0]},not-an-id,${ids[2]}`)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.properties.map((p) => p.title), ['Three', 'One'])
+  const text = JSON.stringify(res.body)
+  for (const hidden of ['98111', 'contactPhone', 'ownerId', 'views']) assert.equal(text.includes(hidden), false, hidden)
+  assert.ok('amenities' in res.body.properties[0] && 'priceAmount' in res.body.properties[0])
+
+  // Never more than three; a listing that is not live is left out
+  assert.equal((await visitor('GET', `/api/properties/compare?ids=${ids.join(',')}`)).body.properties.length, 3)
+  assert.deepEqual((await visitor('GET', `/api/properties/compare?ids=${ids[3]}`)).body.properties, [])
+  assert.deepEqual((await visitor('GET', '/api/properties/compare')).body.properties, [])
 })
