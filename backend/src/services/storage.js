@@ -60,6 +60,25 @@ export const savePropertyImage = async (propertyId, buffer) => {
   return { url: `${base}.jpg`, thumbUrl: `${base}-s.jpg` }
 }
 
+// The cover photo of a blog article, in the same two sizes
+export const saveBlogImage = async (postId, buffer) => {
+  const image = await processImage(buffer)
+  if (!image) return null
+  const name = crypto.randomBytes(16).toString('hex')
+  const dir = path.join(UPLOAD_ROOT, 'blog', postId)
+  await fs.mkdir(dir, { recursive: true })
+  await Promise.all([
+    fs.writeFile(path.join(dir, `${name}.jpg`), image.large),
+    fs.writeFile(path.join(dir, `${name}-s.jpg`), image.small),
+  ])
+  const base = `/uploads/blog/${postId}/${name}`
+  return { url: `${base}.jpg`, thumbUrl: `${base}-s.jpg` }
+}
+
+export const deleteBlogFolder = async (postId) => {
+  await fs.rm(path.join(UPLOAD_ROOT, 'blog', postId), { recursive: true, force: true })
+}
+
 export const toDiskPath = (url) => {
   const resolved = path.resolve(UPLOAD_ROOT, url.replace(/^\/uploads\//, ''))
   // Never touch anything outside the uploads folder

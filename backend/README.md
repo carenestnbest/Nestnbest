@@ -390,3 +390,12 @@ Each account keeps its latest 200.
 - `GET /api/leads/export.csv?status=` — the signed-in lister's own leads.
 - `GET /api/admin/users/export.csv` and `GET /api/admin/properties/export.csv` — admin role only; each download is written to `admin_actions` (`export.users`, `export.properties`).
 - Files are CSV with a byte-order mark (opens in Excel), at most 5000 rows, dates in India time. Cells that start with `= + - @` get a leading apostrophe so Excel never runs them as formulas. No password data is included.
+
+## Blog (29 Dec)
+
+- Migration `019_blog.sql` adds `blog_posts`. Cover photos are saved under `uploads/blog/<id>/` in two sizes.
+- Public: `GET /api/blog?category=&search=&page=` and `GET /api/blog/:slug` (published articles only).
+- Admin panel (admin and moderator): `GET/POST /api/admin/blog`, `GET/PATCH /api/admin/blog/:id`, `POST /api/admin/blog/:id/status`, `POST /api/admin/blog/:id/cover`; `DELETE /api/admin/blog/:id` is admin only.
+- An article needs a cover photo to be published. Its address (`/blog/<slug>`) is fixed once it has been published.
+- Article text is plain text: `## ` starts a heading, `- ` a bullet point, an empty line a new paragraph. It is never treated as HTML.
+- Published articles are in `/sitemap.xml` and get their own title, description and share image.

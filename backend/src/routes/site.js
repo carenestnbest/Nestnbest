@@ -42,8 +42,10 @@ router.get('/sitemap.xml', async (req, res) => {
     `SELECT p.id, p.name, p.updated_at FROM projects p JOIN users u ON u.id = p.owner_id
      WHERE p.status = 'live' AND u.status = 'active' ORDER BY p.published_at DESC LIMIT 4000`,
   )
+  const articles = await query("SELECT slug, updated_at FROM blog_posts WHERE status = 'published' ORDER BY published_at DESC LIMIT 1000")
   const urls = [
     ...STATIC_PAGES.map((page) => `<url><loc>${xml(site + page)}</loc></url>`),
+    ...articles.rows.map((a) => `<url><loc>${xml(site + '/blog/' + a.slug)}</loc><lastmod>${a.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
     ...projects.rows.map((p) => `<url><loc>${xml(site + projectPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
     ...rows.map((p) => `<url><loc>${xml(site + listingPath(p))}</loc><lastmod>${p.updated_at.toISOString().slice(0, 10)}</lastmod></url>`),
   ]
@@ -126,6 +128,15 @@ export const projectMeta = async (id) => {
   }
 }
 
+// Title, summary and cover photo for one published article; null when it cannot be shown
+export const articleMeta = async (slug) => {
+  const { rows } = await query("SELECT slug, title, excerpt, cover_url FROM blog_posts WHERE slug = $1 AND status = 'published'", [slug])
+  const a = rows[0]
+  if (!a) return null
+  return { title: `${a.title} | Nestnbest`, description: a.excerpt, image: a.cover_url ? site + a.cover_url : undefined, url: `${site}/blog/${a.slug}` }
+}
+
+const ARTICLE = /^\/blog\/([a-z0-9-]{1,120})\/?$/
 const PROJECT = /^\/project\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password)(\/|$)/
 const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
@@ -149,7 +160,15 @@ if (hasWebsite) {
     let status = 200
     const listing = LISTING.exec(req.path)
     const project = PROJECT.exec(req.path)
-    if (project) {
+    const article = ARTICLE.exec(req.path)
+    if (article) {
+      const meta = await articleMeta(article[1])
+      if (meta) tags = headTags(meta)
+      else {
+        status = 404
+        tags = headTags({ title: 'Article not found | Nestnbest', url, noindex: true })
+      }
+    } else if (project) {
       const meta = await projectMeta(project[1])
       if (meta) tags = headTags(meta)
       else {
