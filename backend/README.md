@@ -410,3 +410,10 @@ Each account keeps its latest 200.
 - Migration `020_price_drops.sql` adds `properties.shown_price`: the price buyers last saw while the listing was live.
 - `services/priceDrops.js` `checkPriceDrop(id)` runs when a listing is approved and when the team edits a live listing. If the price is at least 1% lower than `shown_price`, everyone who has the listing in their shortlist (except its owner) gets an email and a bell notification.
 - Changing a listing between sale and rent clears `shown_price`, so a rent is never compared with a sale price.
+
+## Area pages (29 Dec)
+
+- Pages `/property-in/<city>` and `/property-in/<city>/<locality>` for the cities and localities in the admin panel's Cities tab.
+- `GET /api/areas` (launch cities with the localities that have live listings), `GET /api/areas/:city`, `GET /api/areas/:city/:locality`.
+- Counts and listings come from the same search as the search page. A locality is now matched as whole words everywhere, so "Sector 6" no longer also finds "Sector 62".
+- `/sitemap.xml` lists a city or locality page only when it has a live listing; an empty one is marked noindex.

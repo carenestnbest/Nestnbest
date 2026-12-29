@@ -2,6 +2,7 @@ import React from 'react'
 import ListingRow from '../components/ListingRow'
 import Agents from '../components/Agents'
 import Tools from '../components/Tools'
+import AreaLinks from '../components/AreaLinks'
 import ProjectRow from '../components/ProjectRow'
 
 // The search bar above this page is rendered in App.jsx (Header).
@@ -19,6 +20,7 @@ const Home = () => (
     <ListingRow title="Homes for Rent" description="Flats and houses ready to rent" search="type=rent" viewAllText="View All Rentals" />
     <ListingRow title="Land & Plots" description="Residential, commercial and agricultural land" search="type=land" viewAllText="View All Land" />
     <ListingRow title="Commercial Properties" description="Offices, shops and showrooms" search="type=commercial" viewAllText="View All Commercial" />
+    <AreaLinks />
     <ProjectRow />
     <Tools />
     <Agents />

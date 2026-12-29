@@ -1,0 +1,134 @@
+// Integration tests for city and locality pages. Uses TEST_DATABASE_URL.
+import { test, before, after, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+
+process.env.NODE_ENV = 'test'
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/nestnbest_test'
+process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123'
+
+const { default: app } = await import('../src/app.js')
+const { default: pool } = await import('../src/db/pool.js')
+const { migrate } = await import('../src/db/migrate.js')
+const { areaMeta } = await import('../src/routes/site.js')
+
+let server
+let base
+let root
+let counter = 0
+
+const client = () => {
+  let cookie = ''
+  return async (method, path, body) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    const setCookie = res.headers.get('set-cookie')
+    if (setCookie) cookie = setCookie.split(';')[0]
+    return { status: res.status, body: await res.json() }
+  }
+}
+const owner = async () => {
+  counter += 1
+  const api = client()
+  const res = await api('POST', '/auth/register', {
+    firstName: 'Test', lastName: 'Kumar', email: `area${counter}@example.com`, countryCode: '+91',
+    phone: `91${String(10000000 + counter)}`, password: 'correct-horse-9', role: 'owner',
+  })
+  assert.equal(res.status, 201)
+  return api
+}
+const live = async (api, extra = {}) => {
+  const res = await api('POST', '/properties', {
+    listingFor: 'sale', category: 'residential', subType: 'Villas', title: 'Lake villa', pincode: '201301',
+    city: 'Noida', locality: 'Sector 62', price: '2', priceUnit: 'Crore', superArea: '3000', bedrooms: '3', ...extra,
+  })
+  assert.equal(res.status, 201, JSON.stringify(res.body))
+  await pool.query("UPDATE properties SET status = 'live', published_at = now() WHERE id = $1", [res.body.property.id])
+  return res.body.property.id
+}
+const place = async (city, locality) => {
+  await pool.query('INSERT INTO localities (city_id, name) SELECT id, $2 FROM cities WHERE name = $1 ON CONFLICT DO NOTHING', [city, locality])
+}
+
+before(async () => {
+  await migrate()
+  server = app.listen(0)
+  root = `http://127.0.0.1:${server.address().port}`
+  base = `${root}/api`
+  await place('Noida', 'Sector 62')
+  await place('Noida', 'Sector 6')
+  await place('Noida', 'Sector 137')
+})
+after(async () => {
+  server.close()
+  await pool.end()
+})
+beforeEach(async () => {
+  await pool.query('TRUNCATE users, properties, property_images, leads, shortlists, recent_views, visits CASCADE')
+})
+
+test('a locality page counts and lists only its own live listings', async () => {
+  const api = await owner()
+  const sale = await live(api)
+  await live(api, { listingFor: 'rent', price: '40', priceUnit: 'Thousand', title: 'Flat to rent' })
+  await live(api, { locality: 'Sector 137', title: 'Other place' })
+  await api('POST', '/properties', { listingFor: 'sale', category: 'residential', subType: 'Villas', title: 'Not live', pincode: '201301', city: 'Noida', locality: 'Sector 62', price: '1', priceUnit: 'Crore', superArea: '900', bedrooms: '2' })
+
+  const res = await client()('GET', '/areas/noida/sector-62')
+  assert.equal(res.status, 200)
+  const { area } = res.body
+  assert.equal(area.name, 'Sector 62, Noida')
+  assert.equal(area.total, 2)
+  assert.deepEqual({ buy: area.counts.buy, rent: area.counts.rent, commercial: area.counts.commercial }, { buy: 1, rent: 1, commercial: 0 })
+  assert.equal(area.properties.length, 2)
+  assert.equal(area.properties.some((p) => p.id === sale), true)
+  assert.equal(area.search, 'city=Noida&locality=Sector+62')
+  assert.deepEqual(area.localities.map((l) => [l.name, l.count, l.path]), [['Sector 137', 1, '/property-in/noida/sector-137']])
+
+  // "Sector 6" is a different place from "Sector 62"
+  const six = await client()('GET', '/areas/noida/sector-6')
+  assert.equal(six.body.area.total, 0)
+  // ...and the search page agrees
+  assert.equal((await client()('GET', '/properties?city=Noida&locality=Sector+6')).body.total, 0)
+  assert.equal((await client()('GET', '/properties?city=Noida&locality=Sector+62')).body.total, 2)
+})
+
+test('a city page lists its localities; unknown places are not found', async () => {
+  const api = await owner()
+  await live(api)
+  await live(api, { locality: 'Sector 137' })
+
+  const city = await client()('GET', '/areas/noida')
+  assert.equal(city.status, 200)
+  assert.equal(city.body.area.locality, null)
+  assert.equal(city.body.area.total, 2)
+  const withListings = city.body.area.localities.filter((l) => l.count > 0).map((l) => l.name)
+  assert.deepEqual(withListings, ['Sector 62', 'Sector 137'])
+
+  assert.equal((await client()('GET', '/areas/atlantis')).status, 404)
+  assert.equal((await client()('GET', '/areas/noida/sector-9999')).status, 404)
+
+  const home = await client()('GET', '/areas')
+  const noida = home.body.cities.find((c) => c.name === 'Noida')
+  assert.deepEqual(noida.localities.map((l) => l.name).sort(), ['Sector 137', 'Sector 62'])
+})
+
+test('Google gets a title for each place, and only places with listings are in the sitemap', async () => {
+  const api = await owner()
+  await live(api)
+
+  const meta = await areaMeta('noida', 'sector-62')
+  assert.match(meta.title, /^Property in Sector 62, Noida/)
+  assert.match(meta.description, /^1 property in Sector 62, Noida \(1 for sale\)/)
+  assert.equal(meta.noindex, false)
+  assert.equal((await areaMeta('noida', 'sector-137')).noindex, true)
+  assert.equal(await areaMeta('atlantis', null), null)
+
+  const sitemap = await (await fetch(`${root}/sitemap.xml`)).text()
+  assert.equal(sitemap.includes('/property-in/noida</loc>'), true)
+  assert.equal(sitemap.includes('/property-in/noida/sector-62</loc>'), true)
+  assert.equal(sitemap.includes('/property-in/noida/sector-137'), false)
+  assert.equal(sitemap.includes('/property-in/greater-noida'), false)
+})
