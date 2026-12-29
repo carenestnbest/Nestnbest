@@ -404,3 +404,9 @@ Each account keeps its latest 200.
 
 - `GET /api/admin/activity?group=all|listings|projects|users|blog|downloads&page=` — admin role only. Reads `admin_actions`, newest first, with the staff member's name and the name of the listing, project, user or article (empty when it has since been deleted).
 - Publishing, unpublishing and deleting a blog article are now logged too (`blog.publish`, `blog.unpublish`, `blog.delete`).
+
+## Price-drop alerts (29 Dec)
+
+- Migration `020_price_drops.sql` adds `properties.shown_price`: the price buyers last saw while the listing was live.
+- `services/priceDrops.js` `checkPriceDrop(id)` runs when a listing is approved and when the team edits a live listing. If the price is at least 1% lower than `shown_price`, everyone who has the listing in their shortlist (except its owner) gets an email and a bell notification.
+- Changing a listing between sale and rent clears `shown_price`, so a rent is never compared with a sale price.

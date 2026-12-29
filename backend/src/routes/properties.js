@@ -9,6 +9,7 @@ import { optionalAuth, requireAuth, requireRole, requireVerified } from '../midd
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
+import { checkPriceDrop } from '../services/priceDrops.js'
 
 const router = Router()
 
@@ -480,6 +481,8 @@ router.put('/:id', requireAuth, async (req, res) => {
     row.status = data.saveAsDraft ? 'draft' : 'in_review'
     row.rejection_reason = null
   }
+  // A sale price and a monthly rent cannot be compared, so the remembered price is forgotten
+  if (row.listing_for !== property.listing_for) row.shown_price = null
 
   const columns = Object.keys(row)
   const { rows } = await query(
@@ -492,6 +495,8 @@ router.put('/:id', requireAuth, async (req, res) => {
       `INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'property.edit', 'property', $2, NULL)`,
       [req.user.id, property.id],
     )
+    // The listing stayed live, so a lower price is announced straight away
+    checkPriceDrop(property.id).catch((err) => console.error('Could not check for a price drop:', err.message))
   }
   const images = await loadImages([property.id])
   res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })

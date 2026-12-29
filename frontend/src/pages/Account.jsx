@@ -79,7 +79,7 @@ const ShortlistTab = () => {
   // A listing un-hearted on this screen disappears at once
   const saved = data.properties.filter((p) => isSaved(p.id))
   if (saved.length === 0) {
-    return <Empty icon={Heart} title="No saved properties yet" text="Tap the heart on any property to keep it here and compare later." />
+    return <Empty icon={Heart} title="No saved properties yet" text="Tap the heart on any property to keep it here, compare later, and hear from us if its price comes down." />
   }
   const open = saved.filter((p) => p.available)
   const closed = saved.filter((p) => !p.available)
@@ -87,6 +87,12 @@ const ShortlistTab = () => {
 
   return (
     <>
+      {open.length > 0 && (
+        <p className="flex items-center gap-2 mb-5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-600">
+          <Bell size={16} className="flex-shrink-0 text-[#1E88E5]" />
+          We will tell you if the price of a property you saved comes down.
+        </p>
+      )}
       {open.length > 0 && (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {open.map((p) => (

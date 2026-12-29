@@ -6,6 +6,7 @@ import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
+import { checkPriceDrop } from '../services/priceDrops.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
@@ -281,6 +282,8 @@ const decide = async (req, res, { approved, reason }) => {
   // Tell the owner. A failed email must not undo the decision.
   sendListingDecision({ to: before.owner_email, name: before.owner_first_name, title: before.title, approved, reason })
     .catch((err) => console.error('Could not send listing decision email:', err.message))
+  // Live again, perhaps at a lower price: tell the buyers who saved it
+  if (approved) checkPriceDrop(before.id).catch((err) => console.error('Could not check for a price drop:', err.message))
 
   const row = await findPropertyWithOwner(updated.id)
   const images = await loadImages([row.id])

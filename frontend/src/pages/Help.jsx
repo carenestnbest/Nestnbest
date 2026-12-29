@@ -32,6 +32,10 @@ const TOPICS = [
         a: 'Click the heart on any property to add it to your shortlist. On the search page, click "Save this search" to keep your filters; we then tell you when new matching properties are listed. Both are under your Account.',
       },
       {
+        q: 'Will I know if the price of a property changes?',
+        a: 'Yes, for properties you have saved. If the price of a property in your shortlist comes down, we send you an email and a notification in the bell at the top of the page.',
+      },
+      {
         q: 'Can I compare properties?',
         a: 'Yes. Tick "Compare" on up to three properties in the search results or in your shortlist, then open the comparison to see them side by side.',
       },
