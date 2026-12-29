@@ -363,3 +363,18 @@ Team accounts are never blocked. Switch it on only once SMTP is set, or users ca
 - three days before a live listing expires, one email to the lister per publish period
 - within 24 hours before a confirmed visit, one email each to the buyer and the lister; moving the visit re-arms it
 
+## In-app notifications (29 Dec)
+
+Every alert that is emailed is also saved for the bell in the site header, so people see it even while real email is
+not set up. `sendEmail({ ..., notify: { link, title?, body? } })` in `src/services/notifier.js` saves the notification
+for the account that owns the email address. One-time codes and password reset links are never saved as notifications.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/me/notifications?page=1` | Latest notifications (20 a page) with `unread` and `total` |
+| `POST /api/me/notifications/read` | `{ ids: [...] }` or `{ all: true }`; returns the new `unread` count |
+
+Notified events: new enquiry (listing or project), every visit step and the visit reminder, listing and project
+approved / not approved / taken down / removed / expired / expiring soon, and new matches for a saved search.
+Each account keeps its latest 200.
+

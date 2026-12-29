@@ -7,6 +7,7 @@ import ListingDetails from '../components/ListingDetails'
 import LeadsInbox from '../components/LeadsInbox'
 import VisitsList from '../components/VisitsList'
 import ProjectsManager from '../components/ProjectsManager'
+import NotificationBell from '../components/NotificationBell'
 import {
   Home,
   Building2,
@@ -200,7 +201,10 @@ const Dashboard = () => {
           </button>
           <h1 className="text-xl font-bold" style={{ color: NAVY }}>Dashboard</h1>
         </div>
-        <img src={user?.avatar} alt={user?.name} className="w-10 h-10 rounded-full" />
+        <div className="flex items-center gap-3">
+          <NotificationBell />
+          <img src={user?.avatar} alt={user?.name} className="w-10 h-10 rounded-full" />
+        </div>
       </div>
 
       <div className="flex">
@@ -336,6 +340,7 @@ const Dashboard = () => {
 
         {/* Main Content */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 min-h-screen">
+          <div className="hidden lg:flex justify-end -mt-2 mb-2"><NotificationBell /></div>
           {/* Stats Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
             <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">

@@ -110,7 +110,7 @@ router.post('/properties/:id/visits', requireAuth, requireVerified, async (req, 
   })
 
   email({
-    to: owner.email, name: owner.first_name, subject: `Visit request for "${property.title}"`,
+    to: owner.email, name: owner.first_name, subject: `Visit request for "${property.title}"`, link: '/dashboard?tab=visits',
     lines: [
       `${buyerName(req.user)} would like to visit your property "${property.title}" on ${formatVisitTime(visitAt)}.`,
       ...(data.note ? [`Their note: ${data.note}`] : []),
@@ -213,8 +213,8 @@ router.patch('/visits/:id', requireAuth, async (req, res) => {
   const title = before.property_title
   const when = formatVisitTime(visitAt)
   const note = data.note ? [`Note: ${data.note}`] : []
-  const toBuyer = (subject, lines) => email({ to: before.buyer_email, name: before.buyer_first_name, subject, lines: [...lines, `Your visits: ${config.appUrl}/account?tab=visits`] })
-  const toLister = (subject, lines) => email({ to: before.owner_email, name: before.owner_first_name, subject, lines: [...lines, `Your visits: ${config.appUrl}/dashboard?tab=visits`] })
+  const toBuyer = (subject, lines) => email({ to: before.buyer_email, name: before.buyer_first_name, subject, link: '/account?tab=visits', lines: [...lines, `Your visits: ${config.appUrl}/account?tab=visits`] })
+  const toLister = (subject, lines) => email({ to: before.owner_email, name: before.owner_first_name, subject, link: '/dashboard?tab=visits', lines: [...lines, `Your visits: ${config.appUrl}/dashboard?tab=visits`] })
   if (data.action === 'confirm') toBuyer(`Visit confirmed: "${title}"`, [`Your visit to "${title}" is confirmed for ${when}.`, ...note, 'The lister\'s phone number is now shown with the visit.'])
   if (data.action === 'propose') toBuyer(`New time suggested for your visit to "${title}"`, [`The lister suggests ${when} for your visit to "${title}".`, ...note, 'Please accept the new time or cancel the visit.'])
   if (data.action === 'decline') toBuyer(`Visit not possible: "${title}"`, [`The lister cannot host your visit to "${title}".`, ...note])

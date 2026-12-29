@@ -27,6 +27,7 @@ export const sendExpiryReminders = async () => {
     const expires = new Date(new Date(row.published_at).getTime() + config.listingDays * 86_400_000)
     await send({
       to: row.email,
+      notify: { link: '/dashboard', body: 'Renew it from your dashboard once it has expired, or mark it sold or rented.' },
       subject: `Your listing "${row.title}" expires soon`,
       text: `Hi ${row.first_name},\n\nYour listing "${row.title}" will stop being shown to buyers on ${expires.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' })}, ${config.listingDays} days after it went live.\n\nIf the property is still available, renew it from your dashboard once it has expired: one click makes it live again. If it is sold or rented, please mark it so.\n\nYour dashboard: ${config.appUrl}/dashboard`,
     })
@@ -47,11 +48,13 @@ export const sendVisitReminders = async () => {
   for (const v of rows) {
     await send({
       to: v.buyer_email,
+      notify: { link: '/account?tab=visits', body: `On ${when(v.visit_at)}.` },
       subject: `Reminder: your visit to "${v.property_title}"`,
       text: `Hi ${v.buyer_first_name},\n\nThis is a reminder of your visit to "${v.property_title}" on ${when(v.visit_at)}.\n\nThe lister's phone number is with the visit in your account. If you cannot make it, please cancel there so they are not kept waiting.\n\nYour visits: ${config.appUrl}/account?tab=visits`,
     })
     await send({
       to: v.owner_email,
+      notify: { link: '/dashboard?tab=visits', body: `${v.buyer_name} is coming on ${when(v.visit_at)}.` },
       subject: `Reminder: visit to "${v.property_title}"`,
       text: `Hi ${v.owner_first_name},\n\n${v.buyer_name} is visiting "${v.property_title}" on ${when(v.visit_at)}.\n\nTheir phone: ${v.buyer_phone || 'not given'}\n\nYour visits: ${config.appUrl}/dashboard?tab=visits`,
     })

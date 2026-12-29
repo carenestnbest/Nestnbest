@@ -292,7 +292,7 @@ router.post('/projects/:id/decision', async (req, res) => {
     await logAction(client, { adminId: req.user.id, action: `project.${data.action}`, targetType: 'project', targetId: before.id, note: data.reason })
   })
   const owner = (await query('SELECT email, first_name FROM users WHERE id = $1', [before.owner_id])).rows[0]
-  sendListingDecision({ to: owner.email, name: owner.first_name, title: before.name, approved, reason: data.reason })
+  sendListingDecision({ to: owner.email, name: owner.first_name, title: before.name, approved, reason: data.reason, link: '/dashboard?tab=projects' })
     .catch((err) => console.error('Could not send the project decision email:', err.message))
   res.json({ project: toProject(await findProject(before.id)) })
 })

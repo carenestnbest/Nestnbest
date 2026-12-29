@@ -133,6 +133,38 @@ router.delete('/recent', async (req, res) => {
   res.json({ message: 'History cleared.' })
 })
 
+/* ---------- Notifications (the bell) ---------- */
+
+// GET /api/me/notifications?page=1 — newest first, with how many are still unread
+router.get('/notifications', async (req, res) => {
+  const page = /^[1-9]\d{0,2}$/.test(req.query.page || '') ? Number(req.query.page) : 1
+  const size = 20
+  const [list, counts] = await Promise.all([
+    query(
+      `SELECT id, title, body, link, read_at, created_at FROM notifications WHERE user_id = $1
+       ORDER BY created_at DESC, id LIMIT ${size} OFFSET ${(page - 1) * size}`,
+      [req.user.id],
+    ),
+    query('SELECT count(*)::int AS total, count(*) FILTER (WHERE read_at IS NULL)::int AS unread FROM notifications WHERE user_id = $1', [req.user.id]),
+  ])
+  res.json({
+    notifications: list.rows.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, read: n.read_at !== null, createdAt: n.created_at })),
+    unread: counts.rows[0].unread,
+    total: counts.rows[0].total,
+    page,
+    pageSize: size,
+  })
+})
+
+// POST /api/me/notifications/read  { ids: [...] } or { all: true }
+router.post('/notifications/read', async (req, res) => {
+  const data = z.object({ ids: z.array(z.uuid()).max(100).optional(), all: z.boolean().optional() }).parse(req.body || {})
+  if (data.all) await query('UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL', [req.user.id])
+  else if (data.ids?.length) await query('UPDATE notifications SET read_at = now() WHERE user_id = $1 AND id = ANY($2) AND read_at IS NULL', [req.user.id, data.ids])
+  const { rows } = await query('SELECT count(*)::int AS unread FROM notifications WHERE user_id = $1 AND read_at IS NULL', [req.user.id])
+  res.json({ unread: rows[0].unread })
+})
+
 /* ---------- Saved searches ---------- */
 
 const SEARCH_LIMIT = 20
