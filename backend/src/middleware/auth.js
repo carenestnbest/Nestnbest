@@ -54,6 +54,16 @@ export const requireAuth = async (req, res, next) => {
   next()
 }
 
+// Use after requireAuth on actions that reach other people (posting, enquiring, booking a visit).
+// Does nothing unless REQUIRE_VERIFIED=true. Team accounts are always allowed.
+export const requireVerified = (req, res, next) => {
+  const u = req.user
+  if (config.requireVerified && !u.email_verified && !u.phone_verified && !['admin', 'moderator', 'support'].includes(u.role)) {
+    throw new ApiError(403, 'Please verify your email or phone number first. Open My Account, then Profile, and press Verify.', 'verification_required')
+  }
+  next()
+}
+
 // Use after requireAuth to limit a route to some roles:
 //   router.post('/x', requireAuth, requireRole('admin', 'moderator'), handler)
 export const requireRole = (...roles) => (req, res, next) => {

@@ -5,7 +5,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
+import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { loadImages, toCard, uploadImages } from './properties.js'
 import { buyerName, buyerPhone, checkDailyLimit, enquirySchema } from './leads.js'
@@ -144,7 +144,7 @@ router.get('/mine', requireAuth, requireRole(...PROJECT_ROLES), async (req, res)
 })
 
 // POST /api/projects — goes to "in review" until the team approves it
-router.post('/', requireAuth, requireRole(...PROJECT_ROLES), async (req, res) => {
+router.post('/', requireAuth, requireRole(...PROJECT_ROLES), requireVerified, async (req, res) => {
   const data = projectSchema.parse(req.body)
   const mine = await query('SELECT count(*)::int AS count FROM projects WHERE owner_id = $1', [req.user.id])
   if (mine.rows[0].count >= 50 && req.user.role !== 'admin') throw new ApiError(409, 'You can have up to 50 projects.', 'project_limit')
@@ -301,7 +301,7 @@ router.get('/:id/enquiry', requireAuth, async (req, res) => {
 
 // POST /api/projects/:id/enquiries  { message, name?, phone? } — goes to the builder's Leads.
 // Sending again changes the saved enquiry instead of adding a second one.
-router.post('/:id/enquiries', requireAuth, async (req, res) => {
+router.post('/:id/enquiries', requireAuth, requireVerified, async (req, res) => {
   const data = enquirySchema.parse(req.body)
   const { project, owner, open } = await findOpenProject(req)
   if (!open) throw new ApiError(404, 'Project not found.', 'not_found')

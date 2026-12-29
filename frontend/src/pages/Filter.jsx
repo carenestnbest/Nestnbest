@@ -24,6 +24,7 @@ import {
   AlertCircle,
   Bell,
   BellRing,
+  Scale,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -106,7 +107,7 @@ const Pill = ({ text, bg, color, icon: Icon }) => (
   </span>
 )
 
-const PropertyCard = ({ property: p }) => {
+const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
   const area = p.builtUpArea || p.superArea
   return (
     <Link
@@ -162,11 +163,23 @@ const PropertyCard = ({ property: p }) => {
             {p.furnishing && <span>{p.furnishing}</span>}
           </div>
 
-          <div className="pt-4 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
             <span className="flex items-center gap-1 text-sm font-semibold" style={{ color: BLUE }}>
               View Details
               <ChevronRight size={16} />
             </span>
+            {/* Inside a link, so the click must not open the listing */}
+            <button
+              type="button"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCompare(p.id) }}
+              disabled={!compared && !canCompare}
+              aria-pressed={compared}
+              title={!compared && !canCompare ? 'You can compare up to 3 properties' : 'Compare this property with others'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-40 ${compared ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+            >
+              <Scale size={13} />
+              {compared ? 'Added to compare' : 'Compare'}
+            </button>
           </div>
         </div>
       </div>
@@ -267,6 +280,24 @@ const Filter = () => {
     window.scrollTo(0, 0)
   }
   const first = (page - 1) * (result?.pageSize || 12) + 1
+
+  /* ----- Compare: up to three properties, kept while browsing the results ----- */
+  const [compareIds, setCompareIds] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('nnb_compare') || '[]').slice(0, 3)
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('nnb_compare', JSON.stringify(compareIds))
+    } catch {
+      // private browsing: the choice simply lasts until the page is left
+    }
+  }, [compareIds])
+  const toggleCompare = (id) => setCompareIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : ids.length < 3 ? [...ids, id] : ids))
+  const compareProps = (p) => ({ compared: compareIds.includes(p.id), canCompare: compareIds.length < 3, onCompare: toggleCompare })
 
   /* ----- Save this search ----- */
   const { user } = useAuth()
@@ -515,7 +546,7 @@ const Filter = () => {
 
             {!error && result && (
               <div className={`space-y-4 transition-opacity duration-200 ${loading ? 'opacity-50' : ''}`}>
-                {result.properties.map((p) => <PropertyCard key={p.id} property={p} />)}
+                {result.properties.map((p) => <PropertyCard key={p.id} property={p} {...compareProps(p)} />)}
               </div>
             )}
 
@@ -538,7 +569,7 @@ const Filter = () => {
                 {others.length > 0 && (
                   <div>
                     <h2 className="text-lg font-bold mb-4" style={{ color: NAVY }}>Other properties you may like</h2>
-                    <div className="space-y-4">{others.map((p) => <PropertyCard key={p.id} property={p} />)}</div>
+                    <div className="space-y-4">{others.map((p) => <PropertyCard key={p.id} property={p} {...compareProps(p)} />)}</div>
                   </div>
                 )}
               </>
@@ -570,6 +601,28 @@ const Filter = () => {
           </div>
         </div>
       </div>
+
+      {compareIds.length > 0 && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-slate-900 text-white shadow-2xl">
+          <p className="text-sm font-medium">
+            {compareIds.length} of 3 selected{compareIds.length < 2 ? '. Add one more to compare.' : ''}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setCompareIds([])} className="px-4 py-2 rounded-lg border border-white/30 text-sm font-semibold hover:bg-white/10">Clear</button>
+            {compareIds.length >= 2 ? (
+              <Link to={`/compare?ids=${compareIds.join(',')}`} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-slate-900 text-sm font-semibold">
+                <Scale size={15} />
+                Compare
+              </Link>
+            ) : (
+              <span className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/40 text-slate-900 text-sm font-semibold cursor-not-allowed">
+                <Scale size={15} />
+                Compare
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

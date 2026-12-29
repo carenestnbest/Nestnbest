@@ -12,6 +12,7 @@ import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { loadImages, toCard } from './properties.js'
 import { cleanQuery, countNew } from '../services/savedSearches.js'
+import { createOtp, verifyOtp } from '../services/otp.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -214,14 +215,7 @@ router.patch('/profile', async (req, res) => {
   res.json({ user: toPublicUser(rows[0]) })
 })
 
-const checkPassword = async (userId, password) => {
-  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [userId])
-  if (!(await bcrypt.compare(password, rows[0].password_hash))) {
-    throw new ApiError(400, 'Your current password is not correct.', 'wrong_password')
-  }
-}
-
-// The current password is asked for here, so guessing it is slowed down
+// Passwords and one-time codes are asked for below, so guessing them is slowed down
 const passwordLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
@@ -231,6 +225,44 @@ const passwordLimiter = rateLimit({
   keyGenerator: (req) => `password:${req.user.id}`,
   message: { error: { message: 'Too many attempts. Please try again in a few minutes.', code: 'rate_limited' } },
 })
+
+/* Verifying the account's own email or phone after sign-up */
+
+const channelSchema = z.object({ channel: z.enum(['email', 'phone'], { message: 'Choose email or phone' }) })
+// What the code is sent to, and the column that records it as verified
+const verifyTarget = (user, channel) => {
+  if (channel === 'email') return { target: user.email, column: 'email_verified', done: user.email_verified }
+  if (!user.phone) throw new ApiError(400, 'There is no phone number on this account.', 'no_phone')
+  return { target: `${user.country_code}${user.phone}`, column: 'phone_verified', done: user.phone_verified }
+}
+
+// POST /api/me/verify/send  { channel: 'email' | 'phone' } — sends a 6-digit code to the account's own email or phone
+router.post('/verify/send', passwordLimiter, async (req, res) => {
+  const { channel } = channelSchema.parse(req.body)
+  const { target, done } = verifyTarget(req.user, channel)
+  if (done) throw new ApiError(409, `Your ${channel} is already verified.`, 'already_verified')
+  const code = await createOtp({ target, channel: channel === 'phone' ? 'sms' : 'email', purpose: 'verify' })
+  res.json({
+    message: channel === 'email' ? 'A code has been sent to your email.' : 'A code has been sent to your phone.',
+    ...(config.otpDevMode ? { devCode: code } : {}),
+  })
+})
+
+// POST /api/me/verify  { channel, code }
+router.post('/verify', passwordLimiter, async (req, res) => {
+  const { channel, code } = channelSchema.extend({ code: z.string().trim().regex(/^\d{6}$/, 'Please enter the 6-digit code') }).parse(req.body)
+  const { target, column } = verifyTarget(req.user, channel)
+  await verifyOtp({ target, purpose: 'verify', code })
+  const { rows } = await query(`UPDATE users SET ${column} = true, updated_at = now() WHERE id = $1 RETURNING ${USER_COLUMNS}`, [req.user.id])
+  res.json({ user: toPublicUser(rows[0]) })
+})
+
+const checkPassword = async (userId, password) => {
+  const { rows } = await query('SELECT password_hash FROM users WHERE id = $1', [userId])
+  if (!(await bcrypt.compare(password, rows[0].password_hash))) {
+    throw new ApiError(400, 'Your current password is not correct.', 'wrong_password')
+  }
+}
 
 // POST /api/me/password  { currentPassword, newPassword } — other devices are signed out; this one stays signed in
 router.post('/password', passwordLimiter, async (req, res) => {

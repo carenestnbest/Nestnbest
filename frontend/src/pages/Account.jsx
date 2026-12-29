@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Send, Eye, MessageCircle, ImageOff, AlertCircle,
+  Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -236,6 +236,12 @@ const SearchesTab = () => {
       setError(err.message)
     })
   }
+  const rename = (search) => attempt(async () => {
+    const name = window.prompt('Name for this saved search:', search.name)
+    if (name === null || !name.trim() || name.trim() === search.name) return
+    const { search: updated } = await api.patch(`/me/searches/${search.id}`, { name: name.trim().slice(0, 120) })
+    setSearches((current) => current.map((s) => (s.id === updated.id ? updated : s)))
+  })
   const remove = (search) => attempt(async () => {
     if (!window.confirm(`Delete the saved search "${search.name}"?`)) return
     await api.delete(`/me/searches/${search.id}`)
@@ -256,6 +262,9 @@ const SearchesTab = () => {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-bold text-lg break-words" style={{ color: NAVY }}>{search.name}</h3>
+              <button onClick={() => rename(search)} aria-label={`Rename ${search.name}`} title="Rename" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+                <Pencil size={14} />
+              </button>
               {search.newCount > 0 && <span className="px-2.5 py-1 rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: BLUE }}>{search.newCount} new</span>}
             </div>
             <p className="text-sm text-slate-400 mt-0.5">Saved on {day(search.createdAt)}</p>
@@ -351,6 +360,69 @@ const Verified = ({ yes }) => (
   yes ? <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><ShieldCheck size={12} />Verified</span> : null
 )
 
+// Under an email or phone that is not verified yet: sends a 6-digit code and checks it.
+// It sits inside the profile form, so its buttons are plain buttons and Enter is handled here.
+const VerifyBox = ({ channel, onVerified }) => {
+  const [step, setStep] = useState('idle') // idle -> sent
+  const [code, setCode] = useState('')
+  const [hint, setHint] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const run = async (work) => {
+    setBusy(true)
+    setError('')
+    try {
+      await work()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const send = () => run(async () => {
+    const res = await api.post('/me/verify/send', { channel })
+    // While real email and SMS are not set up, the server shows the code here
+    setHint(res.devCode ? `Test mode: your code is ${res.devCode}` : res.message)
+    setCode('')
+    setStep('sent')
+  })
+  const check = () => run(async () => {
+    onVerified((await api.post('/me/verify', { channel, code })).user)
+  })
+
+  return (
+    <div className="mt-2">
+      {step === 'idle' ? (
+        <button type="button" onClick={send} disabled={busy} className="text-xs font-semibold underline disabled:opacity-50" style={{ color: BLUE }}>
+          {busy ? 'Sending...' : `Not verified. Verify this ${channel}`}
+        </button>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-500">{hint}</p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (code.length === 6) check() } }}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              aria-label={`6-digit code for your ${channel}`}
+              placeholder="6-digit code"
+              className="w-36 bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm tracking-widest focus:outline-none focus:border-[#1E88E5]"
+            />
+            <button type="button" onClick={check} disabled={busy || code.length !== 6} className="px-4 py-2 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
+              {busy ? 'Checking...' : 'Verify'}
+            </button>
+            <button type="button" onClick={send} disabled={busy} className="px-3 py-2 text-xs font-semibold text-slate-500 underline disabled:opacity-50">Send a new code</button>
+          </div>
+        </div>
+      )}
+      {error && <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-red-600 mt-1.5"><AlertCircle size={13} />{error}</p>}
+    </div>
+  )
+}
+
 const ProfileTab = () => {
   const { user, login, logout } = useAuth()
   const navigate = useNavigate()
@@ -403,14 +475,16 @@ const ProfileTab = () => {
             <div>
               <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-email">Email</label><Verified yes={user.emailVerified} /></div>
               <input id="acc-email" className={inputClass} value={user.email} disabled />
+              {!user.emailVerified && <VerifyBox channel="email" onVerified={login} />}
             </div>
             <div>
               <div className="flex items-center justify-between"><label className={labelClass} htmlFor="acc-phone">Phone</label><Verified yes={user.phoneVerified} /></div>
               <input id="acc-phone" className={inputClass} value={[user.countryCode, user.phone].filter(Boolean).join(' ')} disabled />
+              {!user.phoneVerified && user.phone && <VerifyBox channel="phone" onVerified={login} />}
             </div>
           </div>
           <p className="text-xs text-slate-400">
-            Email and phone are used to sign in and were verified when you joined. To change them, please <Link to="/contact" className="underline" style={{ color: BLUE }}>contact us</Link>.
+            Email and phone are used to sign in, so they cannot be edited here. To change them, please <Link to="/contact" className="underline" style={{ color: BLUE }}>contact us</Link>.
           </p>
           <div className="flex flex-wrap items-center gap-4">
             <button type="submit" disabled={profile.busy} className="px-5 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>

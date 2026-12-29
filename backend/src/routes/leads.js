@@ -5,7 +5,7 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { requireAuth } from '../middleware/auth.js'
+import { requireAuth, requireVerified } from '../middleware/auth.js'
 import { sendNewEnquiry } from '../services/notifier.js'
 import { findProperty } from './properties.js'
 
@@ -71,7 +71,7 @@ router.get('/:id/contact', requireAuth, async (req, res) => {
 })
 
 // POST /api/properties/:id/contact  { via: 'phone' | 'whatsapp' } — shows the owner's number and records it as a lead
-router.post('/:id/contact', requireAuth, async (req, res) => {
+router.post('/:id/contact', requireAuth, requireVerified, async (req, res) => {
   const { via } = z.object({ via: z.enum(['phone', 'whatsapp']).default('phone') }).parse(req.body || {})
   const { property, owner } = await findContactable(req)
   const contact = contactOf(property, owner)
@@ -102,7 +102,7 @@ export const enquirySchema = z.object({
 
 // POST /api/properties/:id/enquiries  { message, name?, phone? }
 // Sending again changes the saved enquiry instead of adding a second one.
-router.post('/:id/enquiries', requireAuth, async (req, res) => {
+router.post('/:id/enquiries', requireAuth, requireVerified, async (req, res) => {
   const data = enquirySchema.parse(req.body)
   const { property, owner } = await findContactable(req)
   const before = await findLead(property.id, req.user.id)

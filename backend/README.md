@@ -347,3 +347,19 @@ Project pages are in the sitemap and get their own title, description and previe
 A project lead has `project_id` set and `property_id` empty; `GET /api/leads` returns it with `project: { id, name, status }`.
 An admin cannot change or delete their own account or another admin's.
 
+## Verifying after sign-up, reminders (29 Dec)
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /api/me/verify/send` | `{ channel: 'email' \| 'phone' }` sends a 6-digit code to the account's own email or phone |
+| `POST /api/me/verify` | `{ channel, code }` marks that email or phone as verified |
+
+**`REQUIRE_VERIFIED=true`** (off by default) makes posting a listing, creating a project, enquiring, viewing a phone
+number and booking a visit answer 403 `verification_required` until the account has a verified email or phone.
+Team accounts are never blocked. Switch it on only once SMTP is set, or users cannot receive their code.
+
+**Reminders** (checked at start-up and every hour, `src/services/reminders.js`):
+
+- three days before a live listing expires, one email to the lister per publish period
+- within 24 hours before a confirmed visit, one email each to the buyer and the lister; moving the visit re-arms it
+

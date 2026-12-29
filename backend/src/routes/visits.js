@@ -6,7 +6,7 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { requireAuth } from '../middleware/auth.js'
+import { requireAuth, requireVerified } from '../middleware/auth.js'
 import { sendVisitUpdate } from '../services/notifier.js'
 import { buyerName, buyerPhone, checkDailyLimit, contactOf, findContactable, findLead } from './leads.js'
 
@@ -84,7 +84,7 @@ const email = (message) => sendVisitUpdate(message).catch((err) => console.error
 /* ---------- Buyer ---------- */
 
 // POST /api/properties/:id/visits  { date: '2027-01-08', time: '16:30', note? }
-router.post('/properties/:id/visits', requireAuth, async (req, res) => {
+router.post('/properties/:id/visits', requireAuth, requireVerified, async (req, res) => {
   const data = z.object({ ...whenSchema, note: noteSchema }).parse(req.body)
   const visitAt = toVisitTime(data)
   const { property, owner } = await findContactable(req)
@@ -197,7 +197,7 @@ router.patch('/visits/:id', requireAuth, async (req, res) => {
 
   await withTransaction(async (client) => {
     await client.query(
-      `UPDATE visits SET status = $1, visit_at = $2, owner_note = CASE WHEN $3 THEN $4 ELSE owner_note END, updated_at = now() WHERE id = $5`,
+      `UPDATE visits SET status = $1, reminded_at = CASE WHEN visit_at = $2 THEN reminded_at ELSE NULL END, visit_at = $2, owner_note = CASE WHEN $3 THEN $4 ELSE owner_note END, updated_at = now() WHERE id = $5`,
       [rule.to, visitAt, role === 'lister' && data.note !== undefined, data.note || null, before.id],
     )
     // A confirmed visit moves the lead forward in the lister's Leads

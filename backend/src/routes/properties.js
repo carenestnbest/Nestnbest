@@ -5,7 +5,7 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
+import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
@@ -220,7 +220,7 @@ const findOwnProperty = async (req) => {
 /* ---------- Routes ---------- */
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
-router.post('/', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+router.post('/', requireAuth, requireRole(...LISTER_ROLES), requireVerified, async (req, res) => {
   if (req.user.role !== 'admin') {
     const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])
     if (recent.rows[0].count >= config.listingsPerDay) {

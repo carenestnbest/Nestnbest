@@ -91,7 +91,7 @@ const Compare = () => {
             </h1>
             <p className="text-slate-500 mt-1">See price, size and features side by side. The best value in a row is marked.</p>
           </div>
-          <Link to="/account" className="text-sm font-semibold hover:underline" style={{ color: BLUE }}>Back to my shortlist</Link>
+          <button type="button" onClick={() => window.history.back()} className="text-sm font-semibold hover:underline" style={{ color: BLUE }}>Go back</button>
         </div>
 
         {error && (
@@ -112,7 +112,7 @@ const Compare = () => {
           <div className="text-center py-16 bg-white rounded-2xl border border-slate-100 shadow-sm px-6">
             <Scale size={56} className="mx-auto text-slate-300 mb-4" />
             <h2 className="text-xl font-semibold text-slate-600 mb-2">Choose at least two properties</h2>
-            <p className="text-slate-400 max-w-md mx-auto mb-6">Open your shortlist, tick "Compare" on two or three properties, then press Compare.</p>
+            <p className="text-slate-400 max-w-md mx-auto mb-6">Press "Compare" on two or three properties, on the search page or in your shortlist, then open the comparison.</p>
             <Link to="/account" className="inline-flex items-center gap-2 px-5 py-3 rounded-lg text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>
               Go to my shortlist
               <ArrowRight size={16} />

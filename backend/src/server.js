@@ -3,6 +3,7 @@ import config from './config.js'
 import pool from './db/pool.js'
 import { startExpiryTimer } from './services/expiry.js'
 import { startAlertTimer } from './services/savedSearches.js'
+import { startReminderTimer } from './services/reminders.js'
 
 const start = async () => {
   try {
@@ -17,6 +18,7 @@ const start = async () => {
     console.log(`Nestnbest API running on http://localhost:${config.port}`)
     startExpiryTimer()
     startAlertTimer()
+    startReminderTimer()
     if (config.otpDevMode) console.log('OTP dev mode is ON: codes are printed here and returned as "devCode".')
   })
 }
