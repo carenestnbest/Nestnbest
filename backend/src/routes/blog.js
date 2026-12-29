@@ -163,6 +163,10 @@ adminBlogRouter.patch('/:id', async (req, res) => {
   res.json({ post: toPost(rows[0]) })
 })
 
+// Publishing, unpublishing and deleting are written to the admin activity log
+const logBlog = (req, action, post) =>
+  query("INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, $2, 'blog', $3, $4)", [req.user.id, action, post.id, post.title])
+
 // POST /api/admin/blog/:id/status  { status: 'published' | 'draft' }
 adminBlogRouter.post('/:id/status', async (req, res) => {
   const before = await findPost(req.params.id)
@@ -175,6 +179,7 @@ adminBlogRouter.post('/:id/status', async (req, res) => {
             updated_at = now() WHERE id = $2 RETURNING *`,
     [status, before.id],
   )
+  if (status !== before.status) await logBlog(req, status === 'published' ? 'blog.publish' : 'blog.unpublish', before)
   res.json({ post: toPost(rows[0]) })
 })
 
@@ -209,5 +214,6 @@ adminBlogRouter.delete('/:id', requireRole('admin'), async (req, res) => {
   const before = await findPost(req.params.id)
   await query('DELETE FROM blog_posts WHERE id = $1', [before.id])
   await deleteBlogFolder(before.id)
+  await logBlog(req, 'blog.delete', before)
   res.json({ ok: true })
 })

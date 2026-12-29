@@ -87,6 +87,54 @@ router.get('/stats', async (req, res) => {
 // ---------------------------------------------------------------------------
 // Files for Excel. Admin only, because they hold phone numbers and emails; each download is logged.
 // ---------------------------------------------------------------------------
+// Activity log: who did what in the admin panel (F16.10). Admin only.
+// ---------------------------------------------------------------------------
+const ACTIVITY_GROUPS = {
+  listings: "a.target_type = 'property'",
+  projects: "a.target_type = 'project'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%'",
+  blog: "a.target_type = 'blog'",
+  downloads: "a.action LIKE 'export.%'",
+}
+
+// GET /api/admin/activity?group=all&page=1
+router.get('/activity', requireRole('admin'), async (req, res) => {
+  const { group, page } = z
+    .object({ group: z.enum(['all', ...Object.keys(ACTIVITY_GROUPS)]).default('all'), page: pageSchema })
+    .parse(req.query)
+  const whereSql = group === 'all' ? '' : `WHERE ${ACTIVITY_GROUPS[group]}`
+  const total = await query(`SELECT count(*)::int AS count FROM admin_actions a ${whereSql}`)
+  // The name of the thing acted on is looked up now; it is empty when that thing has since been deleted
+  const { rows } = await query(
+    `SELECT a.id, a.action, a.target_type, a.note, a.created_at,
+            s.first_name AS staff_first_name, s.last_name AS staff_last_name, s.role AS staff_role,
+            CASE a.target_type
+              WHEN 'property' THEN (SELECT title FROM properties WHERE id = a.target_id)
+              WHEN 'project' THEN (SELECT name FROM projects WHERE id = a.target_id)
+              WHEN 'blog' THEN (SELECT title FROM blog_posts WHERE id = a.target_id)
+              WHEN 'user' THEN (SELECT first_name || ' ' || last_name || ' (' || email || ')' FROM users WHERE id = a.target_id)
+            END AS target_name
+     FROM admin_actions a LEFT JOIN users s ON s.id = a.admin_id
+     ${whereSql} ORDER BY a.created_at DESC, a.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+  )
+  res.json({
+    actions: rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      targetType: r.target_type,
+      // A download is about the whole list, not about one person
+      targetName: r.action.startsWith('export.') ? null : r.target_name,
+      note: r.note,
+      at: r.created_at,
+      by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
+    })),
+    page,
+    pageSize: PAGE_SIZE,
+    total: total.rows[0].count,
+  })
+})
+
+// ---------------------------------------------------------------------------
 const yesNo = (value) => (value ? 'Yes' : 'No')
 const fullName = (r, prefix = '') => [r[`${prefix}first_name`], r[`${prefix}last_name`]].filter(Boolean).join(' ')
 

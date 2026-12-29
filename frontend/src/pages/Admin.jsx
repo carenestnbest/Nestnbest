@@ -36,9 +36,11 @@ import {
   ExternalLink,
   Landmark,
   FileText,
+  History,
 } from 'lucide-react'
 import DownloadButton from '../components/DownloadButton'
 import BlogManager from '../components/BlogManager'
+import ActivityLog from '../components/ActivityLog'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -1417,7 +1419,7 @@ const Admin = () => {
     { id: 'reports', label: 'Reports', icon: Flag },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }] : []),
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1536,6 +1538,7 @@ const Admin = () => {
           {tab === 'messages' && <MessagesTab />}
           {tab === 'blog' && <BlogManager canDelete={isAdmin} />}
           {tab === 'cities' && isAdmin && <CitiesTab />}
+          {tab === 'activity' && isAdmin && <ActivityLog />}
           {tab === 'users' && isAdmin && <UsersTab currentUserId={user.id} />}
         </main>
       </div>

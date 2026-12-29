@@ -399,3 +399,8 @@ Each account keeps its latest 200.
 - An article needs a cover photo to be published. Its address (`/blog/<slug>`) is fixed once it has been published.
 - Article text is plain text: `## ` starts a heading, `- ` a bullet point, an empty line a new paragraph. It is never treated as HTML.
 - Published articles are in `/sitemap.xml` and get their own title, description and share image.
+
+## Activity log (29 Dec)
+
+- `GET /api/admin/activity?group=all|listings|projects|users|blog|downloads&page=` — admin role only. Reads `admin_actions`, newest first, with the staff member's name and the name of the listing, project, user or article (empty when it has since been deleted).
+- Publishing, unpublishing and deleting a blog article are now logged too (`blog.publish`, `blog.unpublish`, `blog.delete`).
