@@ -384,3 +384,9 @@ Each account keeps its latest 200.
 - Migration `018_listing_stats.sql` adds `property_daily_views` (one row per listing per India-time day). `properties.views` is still the all-time total.
 - `GET /api/properties/:id/stats` (owner of the listing, or staff) returns the last 30 days: `days[{date, views, contacts}]`, `totals {views, contacts, enquiries, phoneViews, whatsapp, visits, shortlisted, allTimeViews}` and `countedSince`.
 - Daily counting starts when this update is installed, so earlier views appear only in the all-time total.
+
+## Downloads for Excel (29 Dec)
+
+- `GET /api/leads/export.csv?status=` — the signed-in lister's own leads.
+- `GET /api/admin/users/export.csv` and `GET /api/admin/properties/export.csv` — admin role only; each download is written to `admin_actions` (`export.users`, `export.properties`).
+- Files are CSV with a byte-order mark (opens in Excel), at most 5000 rows, dates in India time. Cells that start with `= + - @` get a leading apostrophe so Excel never runs them as formulas. No password data is included.

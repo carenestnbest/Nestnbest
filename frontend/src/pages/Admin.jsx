@@ -36,6 +36,7 @@ import {
   ExternalLink,
   Landmark,
 } from 'lucide-react'
+import DownloadButton from '../components/DownloadButton'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -518,7 +519,7 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToR
   )
 }
 
-const ListingsTab = ({ status, setStatus }) => {
+const ListingsTab = ({ status, setStatus, canExport }) => {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState(null)
@@ -543,9 +544,12 @@ const ListingsTab = ({ status, setStatus }) => {
 
   return (
     <>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Listings</h1>
-        <p className="text-slate-500 mt-1">Review new listings and approve or reject them</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Listings</h1>
+          <p className="text-slate-500 mt-1">Review new listings and approve or reject them</p>
+        </div>
+        {canExport && <DownloadButton path="/admin/properties/export.csv" />}
       </div>
 
       <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-6">
@@ -727,9 +731,12 @@ const UsersTab = ({ currentUserId }) => {
 
   return (
     <>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Users</h1>
-        <p className="text-slate-500 mt-1">Everyone registered on Nestnbest</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Users</h1>
+          <p className="text-slate-500 mt-1">Everyone registered on Nestnbest</p>
+        </div>
+        <DownloadButton path="/admin/users/export.csv" />
       </div>
 
       <div className="flex flex-col lg:flex-row lg:items-center gap-4 mb-6">
@@ -1520,7 +1527,7 @@ const Admin = () => {
               goToListings={(status) => { setListingStatus(status); openTab('listings') }}
             />
           )}
-          {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} />}
+          {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} canExport={isAdmin} />}
           {tab === 'projects' && <ProjectsTab />}
           {tab === 'reports' && <ReportsTab />}
           {tab === 'messages' && <MessagesTab />}

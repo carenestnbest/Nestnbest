@@ -20,6 +20,9 @@ export class ApiError extends Error {
 const API_ORIGIN = /^https?:\/\//.test(BASE_URL) ? new URL(BASE_URL).origin : ''
 export const fileUrl = (path) => (path ? `${API_ORIGIN}${path}` : '')
 
+// Address of a file the browser downloads straight from the API, e.g. downloadUrl('/leads/export.csv')
+export const downloadUrl = (path) => `${BASE_URL}${path}`
+
 const request = async (method, path, body) => {
   let response
   try {

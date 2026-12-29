@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
+import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
@@ -82,6 +83,62 @@ router.get('/stats', async (req, res) => {
 })
 
 /* ---------- Listings ---------- */
+
+// ---------------------------------------------------------------------------
+// Files for Excel. Admin only, because they hold phone numbers and emails; each download is logged.
+// ---------------------------------------------------------------------------
+const yesNo = (value) => (value ? 'Yes' : 'No')
+const fullName = (r, prefix = '') => [r[`${prefix}first_name`], r[`${prefix}last_name`]].filter(Boolean).join(' ')
+
+// GET /api/admin/users/export.csv
+router.get('/users/export.csv', requireRole('admin'), async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.*, (SELECT count(*)::int FROM properties p WHERE p.owner_id = u.id) AS listing_count
+     FROM users u ORDER BY u.created_at DESC LIMIT ${EXPORT_LIMIT}`,
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'export.users', targetType: 'user', targetId: req.user.id, note: `${rows.length} rows` })
+  sendCsv(res, 'users', [
+    { title: 'Name', value: (r) => fullName(r) },
+    { title: 'Email', value: (r) => r.email },
+    { title: 'Phone', value: (r) => plainPhone(r.country_code, r.phone) },
+    { title: 'Role', value: (r) => r.role },
+    { title: 'Status', value: (r) => r.status },
+    { title: 'Email verified', value: (r) => yesNo(r.email_verified) },
+    { title: 'Phone verified', value: (r) => yesNo(r.phone_verified) },
+    { title: 'Listings', value: (r) => r.listing_count },
+    { title: 'Joined', value: (r) => r.created_at },
+    { title: 'Last login', value: (r) => r.last_login_at },
+  ], rows)
+})
+
+// GET /api/admin/properties/export.csv
+router.get('/properties/export.csv', requireRole('admin'), async (req, res) => {
+  const { rows } = await query(
+    `SELECT p.*, u.first_name AS owner_first_name, u.last_name AS owner_last_name, u.email AS owner_email,
+            u.country_code AS owner_country_code, u.phone AS owner_phone,
+            (SELECT count(*)::int FROM leads l WHERE l.property_id = p.id) AS lead_count
+     FROM properties p JOIN users u ON u.id = p.owner_id ORDER BY p.created_at DESC LIMIT ${EXPORT_LIMIT}`,
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'export.properties', targetType: 'user', targetId: req.user.id, note: `${rows.length} rows` })
+  sendCsv(res, 'listings', [
+    { title: 'Title', value: (r) => r.title },
+    { title: 'Status', value: (r) => r.status },
+    { title: 'For', value: (r) => r.listing_for },
+    { title: 'Category', value: (r) => r.category },
+    { title: 'Type', value: (r) => r.sub_type },
+    { title: 'City', value: (r) => r.city },
+    { title: 'Locality', value: (r) => r.locality },
+    { title: 'PIN code', value: (r) => r.pincode },
+    { title: 'Price (Rs)', value: (r) => Math.round(Number(r.price_amount)) },
+    { title: 'Views', value: (r) => r.views },
+    { title: 'Leads', value: (r) => r.lead_count },
+    { title: 'Owner', value: (r) => fullName(r, 'owner_') },
+    { title: 'Owner email', value: (r) => r.owner_email },
+    { title: 'Owner phone', value: (r) => plainPhone(r.owner_country_code, r.owner_phone) },
+    { title: 'Posted', value: (r) => r.created_at },
+    { title: 'Went live', value: (r) => r.published_at },
+  ], rows)
+})
 
 // GET /api/admin/properties?status=in_review&search=&page=1
 router.get('/properties', async (req, res) => {

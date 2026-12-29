@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import DownloadButton from './DownloadButton'
 import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
@@ -186,9 +187,14 @@ const LeadsInbox = () => {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
-        <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
+          <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+        </div>
+        {data?.counts.all > 0 && (
+          <DownloadButton path={`/leads/export.csv${status === 'all' ? '' : `?status=${status}`}`} />
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2 mb-6">
