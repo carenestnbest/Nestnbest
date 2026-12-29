@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
+import ListingStats from '../components/ListingStats'
 import LeadsInbox from '../components/LeadsInbox'
 import VisitsList from '../components/VisitsList'
 import ProjectsManager from '../components/ProjectsManager'
@@ -494,7 +495,12 @@ const Dashboard = () => {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-2 mb-4 pt-4 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setViewing(property.full)}
+                      title="See the last 30 days"
+                      className="grid grid-cols-3 gap-2 w-full mb-4 pt-4 border-t border-slate-100 rounded-b-lg hover:bg-slate-50 transition-colors"
+                    >
                       <div className="text-center">
                         <p className="text-lg font-bold" style={{ color: BLUE }}>{property.views}</p>
                         <p className="text-xs text-slate-400">Views</p>
@@ -509,7 +515,7 @@ const Dashboard = () => {
                         </p>
                         <p className="text-xs text-slate-400">Status</p>
                       </div>
-                    </div>
+                    </button>
 
                     {property.apiStatus === 'live' && (
                       <button
@@ -618,6 +624,7 @@ const Dashboard = () => {
                   </button>
                 </div>
                 <div className="p-6 space-y-6">
+                  <ListingStats propertyId={viewing.id} />
                   <ListingDetails property={viewing} />
                 </div>
               </div>

@@ -346,6 +346,55 @@ router.get('/experts', async (req, res) => {
 })
 
 // GET /api/properties/:id/similar — up to 3 live listings of the same kind, nearest in place and price
+// Today's date in India, whatever time zone the server runs in
+const TODAY_IST = "(now() AT TIME ZONE 'Asia/Kolkata')::date"
+const istDay = (column) => `(${column} AT TIME ZONE 'Asia/Kolkata')::date`
+const STATS_DAYS = 30
+
+// GET /api/properties/:id/stats — the last 30 days of one listing, for its owner (or staff)
+router.get('/:id/stats', requireAuth, async (req, res) => {
+  const property = await findProperty(req.params.id)
+  if (property.owner_id !== req.user.id && !STAFF_ROLES.includes(req.user.role)) {
+    throw new ApiError(404, 'Property not found.', 'not_found')
+  }
+  const from = `${TODAY_IST} - ${STATS_DAYS - 1}`
+  const { rows: days } = await query(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+            COALESCE(v.views, 0)::int AS views,
+            (SELECT count(*)::int FROM leads l WHERE l.property_id = $1 AND ${istDay('l.created_at')} = d.day) AS contacts
+       FROM (SELECT generate_series(${from}, ${TODAY_IST}, interval '1 day')::date AS day) d
+       LEFT JOIN property_daily_views v ON v.property_id = $1 AND v.day = d.day
+      ORDER BY d.day`,
+    [property.id],
+  )
+  const within = (column) => `count(*) FILTER (WHERE ${istDay(column)} >= ${from})::int`
+  const { rows: [leads] } = await query(
+    `SELECT ${within('created_at')} AS contacts, ${within('enquired_at')} AS enquiries,
+            ${within('phone_viewed_at')} AS "phoneViews", ${within('whatsapp_at')} AS whatsapp
+       FROM leads WHERE property_id = $1`,
+    [property.id],
+  )
+  const { rows: [visits] } = await query(`SELECT ${within('created_at')} AS count FROM visits WHERE property_id = $1`, [property.id])
+  const { rows: [saved] } = await query('SELECT count(*)::int AS count FROM shortlists WHERE property_id = $1', [property.id])
+  const { rows: [since] } = await query(`SELECT to_char(min(day), 'YYYY-MM-DD') AS day FROM property_daily_views WHERE property_id = $1`, [property.id])
+
+  res.json({
+    stats: {
+      period: STATS_DAYS,
+      days,
+      totals: {
+        views: days.reduce((sum, d) => sum + d.views, 0),
+        ...leads,
+        visits: visits.count,
+        shortlisted: saved.count, // buyers who have it saved right now
+        allTimeViews: property.views,
+      },
+      // Daily counting began with this update; null until the first view is counted
+      countedSince: since.day,
+    },
+  })
+})
+
 router.get('/:id/similar', async (req, res) => {
   const property = await findProperty(req.params.id)
   if (property.status !== 'live') return res.json({ properties: [] })
@@ -372,7 +421,15 @@ router.get('/:id', optionalAuth, async (req, res) => {
     if (property.status !== 'live' || owner.status !== 'active') {
       throw new ApiError(404, 'Property not found.', 'not_found')
     }
-    if (isNewView(property.id, req.ip)) await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
+    if (isNewView(property.id, req.ip)) {
+      await query('UPDATE properties SET views = views + 1 WHERE id = $1', [property.id])
+      // The same view, counted against today's date for the owner's statistics
+      await query(
+        `INSERT INTO property_daily_views (property_id, day, views) VALUES ($1, ${TODAY_IST}, 1)
+         ON CONFLICT (property_id, day) DO UPDATE SET views = property_daily_views.views + 1`,
+        [property.id],
+      )
+    }
     // Remembered for the buyer's "Recently viewed" list; only the latest 30 are kept
     if (req.user) {
       await query(

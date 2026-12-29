@@ -378,3 +378,9 @@ Notified events: new enquiry (listing or project), every visit step and the visi
 approved / not approved / taken down / removed / expired / expiring soon, and new matches for a saved search.
 Each account keeps its latest 200.
 
+
+## Listing statistics (29 Dec)
+
+- Migration `018_listing_stats.sql` adds `property_daily_views` (one row per listing per India-time day). `properties.views` is still the all-time total.
+- `GET /api/properties/:id/stats` (owner of the listing, or staff) returns the last 30 days: `days[{date, views, contacts}]`, `totals {views, contacts, enquiries, phoneViews, whatsapp, visits, shortlisted, allTimeViews}` and `countedSince`.
+- Daily counting starts when this update is installed, so earlier views appear only in the all-time total.
