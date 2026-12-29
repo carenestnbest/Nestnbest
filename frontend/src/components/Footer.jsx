@@ -58,7 +58,7 @@ const LINK_COLUMNS = [
       ['About Us', '/about'],
       ['Careers', '/career'],
       ['Blog & Insights', '/blog'],
-      ['Press & Media', '/contact'],
+      ['Help & FAQ', '/help'],
       ['Contact Us', '/contact'],
     ],
   },

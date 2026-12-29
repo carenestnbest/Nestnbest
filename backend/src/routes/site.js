@@ -30,7 +30,7 @@ router.get('/robots.txt', (req, res) => {
   )
 })
 
-const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/career', '/privacy', '/terms']
+const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/insight', '/help', '/career', '/privacy', '/terms']
 
 // GET /sitemap.xml — the fixed pages and every live listing
 router.get('/sitemap.xml', async (req, res) => {
