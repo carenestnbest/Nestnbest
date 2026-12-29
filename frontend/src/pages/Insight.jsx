@@ -1,22 +1,13 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   Calculator,
-  TrendingUp,
   ShieldCheck,
   ArrowLeftRight,
   Sofa,
   FileText,
   Ruler,
 } from "lucide-react";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { useSearchParams } from "react-router-dom";
 
 /* ---------------- helpers ---------------- */
 const fmtINR = (n) => "₹ " + Math.round(n).toLocaleString("en-IN");
@@ -36,10 +27,6 @@ function eligibleLoan(emi, annualRate, years) {
   return (emi * (Math.pow(1 + r, n) - 1)) / (r * Math.pow(1 + r, n));
 }
 
-const RATE_MONTHS = ["Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
-const RATE_SERIES = [8.65, 8.6, 8.55, 8.55, 8.5, 8.5, 8.45, 8.4, 8.35, 8.35, 8.35, 8.35];
-const RATE_CHART_DATA = RATE_MONTHS.map((m, i) => ({ month: m, rate: RATE_SERIES[i] }));
-
 const INTERIOR_LEVELS = [
   { key: "basic", label: "Basic", rate: 1200 },
   { key: "standard", label: "Standard", rate: 1800 },
@@ -56,14 +43,10 @@ const INTERIOR_CATEGORIES = [
   { name: "Contingency", pct: 8, color: "#DAD7CB" },
 ];
 
-const STAMP_STATES = {
-  Delhi: { male: 6, female: 4 },
-  "Uttar Pradesh": { male: 7, female: 6 },
-  Haryana: { male: 7, female: 5 },
-  Maharashtra: { male: 6, female: 6 },
-  Karnataka: { male: 5, female: 5 },
-  "Tamil Nadu": { male: 7, female: 7 },
-};
+// Uttar Pradesh only (the launch cities are Noida and Greater Noida). Other states have their own
+// slabs and caps, so they are left out until each one is checked.
+// Stamp duty 7%; 6% when the buyer is a woman and the value is up to Rs 1 crore. Registration fee 1%.
+const UP_STAMP = { duty: 7, womenDuty: 6, womenLimit: 10000000, registration: 1 };
 
 const AREA_TO_SQFT = {
   sqft: 1,
@@ -87,7 +70,6 @@ const NAV_GROUPS = [
     label: "Financing",
     items: [
       { key: "emi", label: "EMI Calculator", Icon: Calculator },
-      { key: "rates", label: "Rates & Trends", Icon: TrendingUp },
       { key: "eligibility", label: "Loan Eligibility", Icon: ShieldCheck },
     ],
   },
@@ -133,10 +115,26 @@ function LedgerRow({ k, v, strong }) {
   );
 }
 
+const TOOL_KEYS = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key));
+
 /* ================================================================== */
 
 export default function InsightsPage() {
-  const [tool, setTool] = useState("emi");
+  // The open tool lives in the address (/insight?tool=area), so a link or a refresh opens the same tool.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("tool");
+  const tool = TOOL_KEYS.includes(wanted) ? wanted : "emi";
+  // On a phone the tool names are one sideways strip; keep the open one in view.
+  const navRef = useRef(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const on = nav?.querySelector(".active");
+    if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: on.offsetLeft - 16 });
+  }, [tool]);
+  const setTool = (key) => {
+    setParams(key === "emi" ? {} : { tool: key }, { replace: true });
+    window.scrollTo({ top: 0 });
+  };
 
   /* ---------- EMI ---------- */
   const [emiP, setEmiP] = useState(5000000);
@@ -205,15 +203,14 @@ export default function InsightsPage() {
 
   /* ---------- Stamp Duty ---------- */
   const [sdPrice, setSdPrice] = useState(6000000);
-  const [sdStateName, setSdStateName] = useState("Uttar Pradesh");
   const [sdGender, setSdGender] = useState("male");
   const stamp = useMemo(() => {
-    const rates = STAMP_STATES[sdStateName];
-    const dutyPct = sdGender === "female" ? rates.female : rates.male;
+    const rebate = sdGender === "female" && sdPrice <= UP_STAMP.womenLimit;
+    const dutyPct = rebate ? UP_STAMP.womenDuty : UP_STAMP.duty;
     const duty = (sdPrice * dutyPct) / 100;
-    const reg = sdPrice * 0.01;
-    return { dutyPct, duty, reg, total: duty + reg };
-  }, [sdPrice, sdStateName, sdGender]);
+    const reg = (sdPrice * UP_STAMP.registration) / 100;
+    return { dutyPct, duty, reg, total: duty + reg, overLimit: sdGender === "female" && !rebate };
+  }, [sdPrice, sdGender]);
 
   /* ---------- Area Converter ---------- */
   const [acValue, setAcValue] = useState(1000);
@@ -350,13 +347,13 @@ export default function InsightsPage() {
           color:var(--text-soft); line-height:1.7; max-width:640px; }
 
         @media(max-width:880px){
-          .nb-root{ grid-template-columns:1fr; }
-          #nb-sidebar{ position:relative; height:auto; padding:20px 0; }
+          .nb-root{ grid-template-columns:1fr; padding-top:118px; }
+          #nb-sidebar{ position:relative; top:0; height:auto; padding:20px 0 12px; }
           .nb-brand{ padding:0 20px 16px; }
           .nb-pulse{ margin:0 20px 16px; }
           .nb-nav{ display:flex; overflow-x:auto; padding:0 12px 4px; gap:2px; }
           .nb-nav-label{ display:none; }
-          .nb-nav-item{ flex:none; white-space:nowrap; border-left:none; border-bottom:2px solid transparent; }
+          .nb-nav-item{ flex:none; width:auto; white-space:nowrap; border-left:none; border-bottom:2px solid transparent; }
           .nb-nav-item.active{ border-left:none; border-bottom-color:var(--brass); }
           .nb-sidebar-foot{ display:none; }
           #nb-main{ padding:32px 20px 60px; }
@@ -374,18 +371,12 @@ export default function InsightsPage() {
           <div className="nb-brand-mark">N</div>
           <div>
             <div className="nb-brand-name">NestNBest</div>
-            <div className="nb-brand-sub">Insights &amp; Tools</div>
+            <div className="nb-brand-sub">Property Tools</div>
           </div>
         </div>
 
-        <div className="nb-pulse">
-          <span className="nb-pulse-dot" />
-          <span className="nb-pulse-text">
-            Market pulse — <b>steady</b> this week <span style={{ color: "#6E717A" }}>(sample feed)</span>
-          </span>
-        </div>
 
-        <nav className="nb-nav">
+        <nav className="nb-nav" ref={navRef}>
           {NAV_GROUPS.map((group) => (
             <React.Fragment key={group.label}>
               <div className="nb-nav-label">{group.label}</div>
@@ -408,7 +399,7 @@ export default function InsightsPage() {
 
       <main id="nb-main">
         <div className="nb-crumb">
-          Insights / <b>{crumbLabel}</b>
+          Tools / <b>{crumbLabel}</b>
         </div>
 
         {tool === "emi" && (
@@ -453,52 +444,6 @@ export default function InsightsPage() {
               </div>
               <div className="nb-note">
                 Assumes a fixed rate and equal monthly instalments. Actual EMI may vary by lender processing rules and rate resets on floating loans.
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tool === "rates" && (
-          <div className="nb-panel" key="rates">
-            <h1 className="nb-title">Rates &amp; Market Trends</h1>
-            <p className="nb-desc">
-              A snapshot of prevailing lending rates and how home loan interest rates have moved over the past year.
-            </p>
-            <div className="nb-card">
-              <table>
-                <thead>
-                  <tr><th>Loan category</th><th>Indicative rate</th><th>12-mo trend</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td>Home loan — floating</td><td className="mono">8.35% – 9.10%</td><td><span className="nb-tag">↓ easing</span></td></tr>
-                  <tr><td>Home loan — fixed</td><td className="mono">9.25% – 10.00%</td><td><span className="nb-tag">flat</span></td></tr>
-                  <tr><td>Loan against property</td><td className="mono">9.50% – 11.25%</td><td><span className="nb-tag down">↑ firming</span></td></tr>
-                  <tr><td>Top-up loan</td><td className="mono">9.75% – 11.50%</td><td><span className="nb-tag">flat</span></td></tr>
-                </tbody>
-              </table>
-              <div className="nb-note">Sample data for illustration — connect your live rate feed to keep this table current automatically.</div>
-            </div>
-
-            <div className="nb-card">
-              <div className="field-label" style={{ marginBottom: 2 }}>
-                <span>Average floating home loan rate — last 12 months</span>
-              </div>
-              <div className="nb-chart-wrap">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={RATE_CHART_DATA} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <CartesianGrid stroke="#E4E2D8" vertical={false} />
-                    <XAxis dataKey="month" tick={{ fontFamily: "Inter", fontSize: 11, fill: "#6B6F76" }} axisLine={{ stroke: "#DAD7CB" }} tickLine={false} />
-                    <YAxis
-                      domain={["dataMin - 0.1", "dataMax + 0.1"]}
-                      tickFormatter={(v) => v + "%"}
-                      tick={{ fontFamily: "IBM Plex Mono", fontSize: 11, fill: "#6B6F76" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip formatter={(v) => v + "%"} contentStyle={{ fontFamily: "IBM Plex Mono", fontSize: 12, border: "1px solid #DAD7CB" }} />
-                    <Line type="monotone" dataKey="rate" stroke="#B4874A" strokeWidth={2} dot={{ r: 3, fill: "#B4874A" }} />
-                  </LineChart>
-                </ResponsiveContainer>
               </div>
             </div>
           </div>
@@ -640,7 +585,7 @@ export default function InsightsPage() {
         {tool === "stamp" && (
           <div className="nb-panel" key="stamp">
             <h1 className="nb-title">Stamp Duty &amp; Registration Calculator</h1>
-            <p className="nb-desc">Estimate the stamp duty and registration charges payable on a property transaction.</p>
+            <p className="nb-desc">Estimate the stamp duty and registration fee for buying a property in Noida, Greater Noida and the rest of Uttar Pradesh.</p>
             <div className="nb-card">
               <div className="nb-card-row">
                 <div>
@@ -648,15 +593,10 @@ export default function InsightsPage() {
                     <Range min={1000000} max={50000000} step={100000} value={sdPrice} onChange={(e) => setSdPrice(+e.target.value)} />
                   </Field>
                   <div className="field">
-                    <div className="field-label"><span>State</span></div>
-                    <select value={sdStateName} onChange={(e) => setSdStateName(e.target.value)}>
-                      {Object.keys(STAMP_STATES).map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
+                    <div className="field-label"><span>State</span><span>Uttar Pradesh</span></div>
                   </div>
                   <div className="field">
-                    <div className="field-label"><span>Owner</span></div>
+                    <div className="field-label"><span>Buyer</span></div>
                     <div className="nb-segmented">
                       <button className={sdGender === "male" ? "active" : ""} onClick={() => setSdGender("male")}>Male</button>
                       <button className={sdGender === "female" ? "active" : ""} onClick={() => setSdGender("female")}>Female</button>
@@ -672,7 +612,8 @@ export default function InsightsPage() {
                 </div>
               </div>
               <div className="nb-note">
-                Rates shown are indicative and commonly-cited state averages — actual stamp duty depends on property type, location within the state, and current notifications. Confirm with your local sub-registrar office before transacting.
+                {stamp.overLimit && <>The lower rate for women buyers applies to property valued up to ₹ 1 crore, so the standard 7% is used here. </>}
+                An estimate only. Duty is charged on the sale price or the government circle rate value, whichever is higher, and the rules change from time to time. Confirm with the sub-registrar office before you pay.
               </div>
             </div>
           </div>
