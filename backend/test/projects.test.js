@@ -182,3 +182,42 @@ test('project photos are cleaned like listing photos, and deleting a project kee
   const kept = await pool.query('SELECT project_id FROM properties WHERE id = $1', [listing.id])
   assert.equal(kept.rows[0].project_id, null)
 })
+
+test('a buyer enquires about a project and it reaches the builder\'s leads', async () => {
+  const builder = await signUp('builder')
+  const admin = await signUp('admin')
+  const id = (await builder.api('POST', '/projects', project)).body.project.id
+  const buyer = await signUp('buyer')
+  const ask = (who, body = { message: 'Please share the price list' }) => who.api('POST', `/projects/${id}/enquiries`, body)
+
+  assert.equal((await makeClient()('POST', `/projects/${id}/enquiries`, { message: 'Please share the price list' })).status, 401)
+  assert.equal((await ask(buyer)).status, 404) // not public yet
+  await approve(admin, id)
+  assert.equal((await ask(builder)).status, 400) // own project
+  assert.equal((await ask(buyer, { message: 'Hi' })).status, 400)
+  assert.deepEqual((await buyer.api('GET', `/projects/${id}/enquiry`)).body, { enquiredAt: null, message: null })
+
+  testOutbox.length = 0
+  assert.equal((await ask(buyer)).status, 201)
+  assert.ok(testOutbox.some((m) => m.to === builder.user.email && m.subject.includes('Green Meadows')))
+  // Asking again changes the same lead
+  assert.equal((await ask(buyer, { message: 'Is a 3 BHK available?' })).status, 200)
+  assert.equal((await buyer.api('GET', `/projects/${id}/enquiry`)).body.message, 'Is a 3 BHK available?')
+
+  const leads = (await builder.api('GET', '/leads')).body.leads
+  assert.equal(leads.length, 1)
+  assert.equal(leads[0].property, null)
+  assert.deepEqual([leads[0].project.id, leads[0].project.name, leads[0].propertyTitle], [id, 'Green Meadows', 'Green Meadows'])
+  assert.equal(leads[0].message, 'Is a 3 BHK available?')
+  assert.equal(leads[0].buyer.email, buyer.user.email)
+
+  // The buyer sees it under their enquiries, linked to the project
+  const mine = (await buyer.api('GET', '/me/enquiries')).body.enquiries
+  assert.equal(mine.length, 1)
+  assert.deepEqual([mine[0].project.id, mine[0].available, mine[0].property], [id, true, null])
+
+  // If the project is deleted the lead stays, by name
+  await builder.api('DELETE', `/projects/${id}`)
+  const kept = (await builder.api('GET', '/leads')).body.leads[0]
+  assert.deepEqual([kept.project, kept.propertyTitle], [null, 'Green Meadows'])
+})

@@ -6,6 +6,7 @@ import { idFromLink, projectLink } from '../lib/search'
 import { setSeo } from '../lib/seo'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
+import ProjectEnquiry from '../components/ProjectEnquiry'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -142,6 +143,8 @@ const ProjectPage = () => {
           </Section>
         )}
 
+        {p.status === 'live' && <ProjectEnquiry key={p.id} project={p} />}
+
         <Section title={`Units listed in ${p.name}`}>
           {data.listings.length > 0 ? (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -149,7 +152,7 @@ const ProjectPage = () => {
             </div>
           ) : (
             <p className="text-slate-500">
-              No units are listed for this project yet. To ask about it, <Link to="/contact" className="font-semibold underline" style={{ color: BLUE }}>contact our team</Link>.
+              No units are listed for this project yet. Use the enquiry form on this page to ask the builder about prices and availability.
             </p>
           )}
         </Section>

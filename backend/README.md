@@ -335,3 +335,15 @@ is `in_review` until the team approves it, and editing a live project sends it b
 Prices are stored in rupees (`price_min`, `price_max`). A listing shows `project: { id, name }` once its project is live.
 Project pages are in the sitemap and get their own title, description and preview picture.
 
+## Project enquiries and user management (29 Dec)
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /api/projects/:id/enquiry` | signed-in user | Whether this user already asked about the project |
+| `POST /api/projects/:id/enquiries` | signed-in user | `{ message, name?, phone? }` creates or changes a lead for the builder. Counts toward `CONTACTS_PER_DAY` |
+| `POST /api/admin/users/:id/role` | admin | `{ role }` changes a user's role at once |
+| `POST /api/admin/users/:id/delete` | admin | `{ reason }` deletes a user with their listings, projects and photos |
+
+A project lead has `project_id` set and `property_id` empty; `GET /api/leads` returns it with `project: { id, name, status }`.
+An admin cannot change or delete their own account or another admin's.
+

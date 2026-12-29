@@ -90,7 +90,7 @@ router.post('/:id/contact', requireAuth, async (req, res) => {
   res.json(toState(rows[0], property, owner))
 })
 
-const enquirySchema = z.object({
+export const enquirySchema = z.object({
   message: z.string().trim().min(5, 'Please write a short message').max(1000, 'Please keep the message under 1000 characters'),
   name: z.string().trim().min(2, 'Please enter your name').max(120).optional(),
   phone: z

@@ -696,6 +696,35 @@ const UsersTab = ({ currentUserId }) => {
     }
   }
 
+  const changeRole = async (user, newRole) => {
+    if (!window.confirm(`Change ${user.name} from ${user.role} to ${newRole}?${['admin', 'moderator'].includes(newRole) ? ` As ${newRole} they can use this admin panel.` : ''}`)) return
+    setBusyId(user.id)
+    setError('')
+    try {
+      await api.post(`/admin/users/${user.id}/role`, { role: newRole })
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const deleteUser = async (user) => {
+    const reason = window.prompt(`Delete ${user.name} for good? Their ${user.listingCount} listing(s), photos, enquiries and visits are deleted too, and this cannot be undone. To only block them, use Suspend.\n\nWrite the reason (kept in the admin record):`)
+    if (reason === null) return
+    setBusyId(user.id)
+    setError('')
+    try {
+      await api.post(`/admin/users/${user.id}/delete`, { reason })
+      await load()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <>
       <div className="mb-6">
@@ -752,7 +781,19 @@ const UsersTab = ({ currentUserId }) => {
                       {u.emailVerified && <ShieldCheck size={13} className="text-emerald-600" />}
                     </p>
                   </td>
-                  <td className="px-5 py-4 capitalize text-slate-600">{u.role}</td>
+                  <td className="px-5 py-4 capitalize text-slate-600">
+                    {u.id === currentUserId || isStaffAdmin ? u.role : (
+                      <select
+                        value={u.role}
+                        onChange={(e) => changeRole(u, e.target.value)}
+                        disabled={busyId === u.id}
+                        aria-label={`Role of ${u.name}`}
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-sm capitalize outline-none focus:border-[#1E88E5]"
+                      >
+                        {ROLE_FILTERS.filter((r) => r !== 'all').map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    )}
+                  </td>
                   <td className="px-5 py-4 text-slate-600 whitespace-nowrap">
                     <span className="flex items-center gap-1.5">
                       {u.phone ? `${u.countryCode || ''} ${u.phone}` : '—'}
@@ -766,7 +807,7 @@ const UsersTab = ({ currentUserId }) => {
                       {u.status === 'active' ? 'Active' : 'Suspended'}
                     </span>
                   </td>
-                  <td className="px-5 py-4 text-right">
+                  <td className="px-5 py-4 text-right whitespace-nowrap">
                     {u.id === currentUserId ? (
                       <span className="text-xs text-slate-400">You</span>
                     ) : isStaffAdmin ? (
@@ -781,6 +822,17 @@ const UsersTab = ({ currentUserId }) => {
                       >
                         {u.status === 'active' ? <UserX size={15} /> : <UserCheck size={15} />}
                         {u.status === 'active' ? 'Suspend' : 'Reactivate'}
+                      </button>
+                    )}
+                    {u.id !== currentUserId && !isStaffAdmin && (
+                      <button
+                        onClick={() => deleteUser(u)}
+                        disabled={busyId === u.id}
+                        aria-label={`Delete ${u.name}`}
+                        title="Delete this user for good"
+                        className="inline-flex items-center ml-2 px-3 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 align-middle"
+                      >
+                        <Trash2 size={15} />
                       </button>
                     )}
                   </td>

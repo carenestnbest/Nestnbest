@@ -14,10 +14,12 @@ export const LEAD_STATUSES = ['new', 'contacted', 'visit_planned', 'closed', 'lo
 
 const SELECT = `
   SELECT l.*, b.email AS buyer_email,
-         p.category, p.listing_for, p.status AS property_status, p.title AS current_title
+         p.category, p.listing_for, p.status AS property_status, p.title AS current_title,
+         pr.name AS project_name, pr.status AS project_status
   FROM leads l
   JOIN users b ON b.id = l.buyer_id
-  LEFT JOIN properties p ON p.id = l.property_id`
+  LEFT JOIN properties p ON p.id = l.property_id
+  LEFT JOIN projects pr ON pr.id = l.project_id`
 
 const toLead = (row) => ({
   id: row.id,
@@ -34,7 +36,9 @@ const toLead = (row) => ({
   property: row.property_id
     ? { id: row.property_id, title: row.current_title, category: row.category, listingFor: row.listing_for, status: row.property_status }
     : null,
-  propertyTitle: row.current_title || row.property_title,
+  // set instead of property when the enquiry was about a builder project as a whole
+  project: row.project_id ? { id: row.project_id, name: row.project_name, status: row.project_status } : null,
+  propertyTitle: row.current_title || row.project_name || row.property_title,
 })
 
 // GET /api/leads?status=all&page=1 — my leads, the most recently active first

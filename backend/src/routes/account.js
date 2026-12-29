@@ -85,8 +85,12 @@ router.get('/enquiries', async (req, res) => {
   const { rows } = await query(
     `SELECT l.id AS lead_id, l.property_title, l.message, l.enquired_at, l.phone_viewed_at, l.whatsapp_at,
             l.created_at AS lead_created_at, l.updated_at AS lead_updated_at,
-            (p.id IS NOT NULL AND ${AVAILABLE}) AS available, p.*
+            (p.id IS NOT NULL AND ${AVAILABLE}) AS available, p.*,
+            l.project_id AS lead_project_id, pr.name AS lead_project_name, pr.locality AS lead_project_locality, pr.city AS lead_project_city,
+            (pr.status = 'live' AND pu.status = 'active') AS lead_project_available,
+            (SELECT coalesce(thumb_url, url) FROM project_images i WHERE i.project_id = pr.id ORDER BY sort_order, created_at LIMIT 1) AS lead_project_cover
      FROM leads l LEFT JOIN properties p ON p.id = l.property_id LEFT JOIN users u ON u.id = p.owner_id
+          LEFT JOIN projects pr ON pr.id = l.project_id LEFT JOIN users pu ON pu.id = pr.owner_id
      WHERE l.buyer_id = $1 ORDER BY l.updated_at DESC LIMIT 100`,
     [req.user.id],
   )
@@ -101,8 +105,12 @@ router.get('/enquiries', async (req, res) => {
       whatsappAt: r.whatsapp_at,
       createdAt: r.lead_created_at,
       updatedAt: r.lead_updated_at,
-      available: r.available,
+      available: r.available || r.lead_project_available === true,
       property: r.available ? toCard(r, images.get(r.id)) : null,
+      // set instead of property when the enquiry was about a builder project as a whole
+      project: r.lead_project_available
+        ? { id: r.lead_project_id, name: r.lead_project_name, location: [r.lead_project_locality, r.lead_project_city].filter(Boolean).join(', '), coverThumb: r.lead_project_cover }
+        : null,
     })),
   })
 })

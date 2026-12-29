@@ -536,4 +536,40 @@ router.post('/users/:id/status', requireRole('admin'), async (req, res) => {
   res.json({ user: { ...toPublicUser(user), status: user.status } })
 })
 
+// The account an admin is about to change: never their own, never another admin's
+const findChangeableUser = async (req) => {
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'User not found.', 'not_found')
+  if (req.params.id === req.user.id) throw new ApiError(400, 'You cannot change your own account here.', 'cannot_change_self')
+  const { rows } = await query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'User not found.', 'not_found')
+  if (rows[0].role === 'admin') throw new ApiError(403, 'Another admin account cannot be changed from the panel.', 'cannot_change_admin')
+  return rows[0]
+}
+
+// POST /api/admin/users/:id/role  { role } — for example, make someone a moderator. Takes effect at once.
+router.post('/users/:id/role', requireRole('admin'), async (req, res) => {
+  const { role } = z.object({ role: z.enum(USER_ROLES, { message: 'Please choose a role' }) }).parse(req.body)
+  const before = await findChangeableUser(req)
+  const user = await withTransaction(async (client) => {
+    const { rows } = await client.query(`UPDATE users SET role = $1, updated_at = now() WHERE id = $2 RETURNING ${USER_COLUMNS}`, [role, before.id])
+    await logAction(client, { adminId: req.user.id, action: 'user.role', targetType: 'user', targetId: before.id, note: `${before.role} -> ${role}` })
+    return rows[0]
+  })
+  res.json({ user: { ...toPublicUser(user), status: user.status } })
+})
+
+// POST /api/admin/users/:id/delete  { reason } — removes the account for good, with its listings, photos,
+// projects, shortlist, enquiries and visits. Suspending is the gentler choice and can be undone.
+router.post('/users/:id/delete', requireRole('admin'), async (req, res) => {
+  const { reason } = z.object({ reason: reasonSchema }).parse(req.body)
+  const before = await findChangeableUser(req)
+  const folders = await query('SELECT id FROM properties WHERE owner_id = $1 UNION SELECT id FROM projects WHERE owner_id = $1', [before.id])
+  await withTransaction(async (client) => {
+    await client.query('DELETE FROM users WHERE id = $1', [before.id])
+    await logAction(client, { adminId: req.user.id, action: 'user.delete', targetType: 'user', targetId: before.id, note: `${before.email}: ${reason}` })
+  })
+  await Promise.all(folders.rows.map((r) => deletePropertyFolder(r.id).catch(() => {})))
+  res.json({ message: 'User deleted.' })
+})
+
 export default router

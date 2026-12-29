@@ -5,7 +5,7 @@ import {
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
-import { propertyLink } from '../lib/search'
+import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
 import PropertyCard from '../components/PropertyCard'
@@ -152,7 +152,8 @@ const EnquiriesTab = () => {
   return (
     <div className="space-y-4">
       {data.enquiries.map((e) => {
-        const p = e.property
+        // An enquiry is about a listing or about a builder project as a whole
+        const p = e.property || (e.project && { ...e.project, coverImage: e.project.coverThumb, isProject: true })
         const ways = [
           e.enquiredAt && [Send, `Enquiry sent ${day(e.enquiredAt)}`],
           e.phoneViewedAt && [Eye, `Number viewed ${day(e.phoneViewedAt)}`],
@@ -167,7 +168,7 @@ const EnquiriesTab = () => {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                 <div className="min-w-0">
                   {p ? (
-                    <Link to={propertyLink(p)} className="font-bold text-lg hover:underline break-words" style={{ color: NAVY }}>{e.propertyTitle}</Link>
+                    <Link to={p.isProject ? projectLink(p) : propertyLink(p)} className="font-bold text-lg hover:underline break-words" style={{ color: NAVY }}>{e.propertyTitle}</Link>
                   ) : (
                     <p className="font-bold text-lg text-slate-500 break-words">{e.propertyTitle}</p>
                   )}
@@ -177,7 +178,8 @@ const EnquiriesTab = () => {
                     <p className="text-sm text-slate-400 mt-1">No longer available: sold, rented or taken down</p>
                   )}
                 </div>
-                {p && <p className="font-bold whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</p>}
+                {p?.priceDisplay && <p className="font-bold whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</p>}
+                {p?.isProject && <span className="self-start px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">PROJECT</span>}
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
                 {ways.map(([Icon, label]) => (

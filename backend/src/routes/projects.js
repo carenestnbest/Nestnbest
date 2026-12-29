@@ -8,6 +8,8 @@ import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { loadImages, toCard, uploadImages } from './properties.js'
+import { buyerName, buyerPhone, checkDailyLimit, enquirySchema } from './leads.js'
+import { sendNewEnquiry } from '../services/notifier.js'
 
 const router = Router()
 
@@ -274,6 +276,57 @@ router.get('/:id', optionalAuth, async (req, res) => {
   )
   const images = await loadImages(listings.rows.map((r) => r.id))
   res.json({ project, listings: listings.rows.map((r) => toCard(r, images.get(r.id))) })
+})
+
+/* ---------- Enquiries on a project ---------- */
+
+const findProjectLead = async (projectId, buyerId) =>
+  (await query('SELECT * FROM leads WHERE project_id = $1 AND buyer_id = $2', [projectId, buyerId])).rows[0]
+
+// A project other people can enquire about: live, by an active account
+const findOpenProject = async (req) => {
+  const project = await findProject(req.params.id)
+  const owner = (await query('SELECT id, status, email, first_name FROM users WHERE id = $1', [project.owner_id])).rows[0]
+  return { project, owner, open: project.status === 'live' && owner.status === 'active' }
+}
+
+// GET /api/projects/:id/enquiry — whether this user has already asked about the project
+router.get('/:id/enquiry', requireAuth, async (req, res) => {
+  const { project, owner, open } = await findOpenProject(req)
+  if (owner.id === req.user.id) return res.json({ own: true, enquiredAt: null, message: null })
+  if (!open) throw new ApiError(404, 'Project not found.', 'not_found')
+  const lead = await findProjectLead(project.id, req.user.id)
+  res.json({ enquiredAt: lead?.enquired_at || null, message: lead?.message || null })
+})
+
+// POST /api/projects/:id/enquiries  { message, name?, phone? } — goes to the builder's Leads.
+// Sending again changes the saved enquiry instead of adding a second one.
+router.post('/:id/enquiries', requireAuth, async (req, res) => {
+  const data = enquirySchema.parse(req.body)
+  const { project, owner, open } = await findOpenProject(req)
+  if (!open) throw new ApiError(404, 'Project not found.', 'not_found')
+  if (owner.id === req.user.id) throw new ApiError(400, 'This is your own project.', 'own_listing')
+  const before = await findProjectLead(project.id, req.user.id)
+  await checkDailyLimit(req.user, before)
+
+  const name = data.name || buyerName(req.user)
+  const phone = data.phone || buyerPhone(req.user)
+  const { rows } = await query(
+    `INSERT INTO leads (project_id, property_title, owner_id, buyer_id, buyer_name, buyer_phone, message, enquired_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+     ON CONFLICT (project_id, buyer_id) WHERE project_id IS NOT NULL
+     DO UPDATE SET message = EXCLUDED.message, buyer_name = EXCLUDED.buyer_name, buyer_phone = EXCLUDED.buyer_phone,
+                   enquired_at = now(), updated_at = now()
+     RETURNING enquired_at, message`,
+    [project.id, project.name, owner.id, req.user.id, name, phone, data.message],
+  )
+  if (!(before?.enquired_at && before.message === data.message)) {
+    sendNewEnquiry({
+      to: owner.email, ownerName: owner.first_name, title: project.name,
+      buyerName: name, buyerPhone: phone, buyerEmail: req.user.email, message: data.message,
+    }).catch((err) => console.error('Could not send the enquiry email:', err.message))
+  }
+  res.status(before ? 200 : 201).json({ enquiredAt: rows[0].enquired_at, message: rows[0].message })
 })
 
 export default router
