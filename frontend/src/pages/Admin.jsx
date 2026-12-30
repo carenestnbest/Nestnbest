@@ -43,6 +43,7 @@ import {
 import DownloadButton from '../components/DownloadButton'
 import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
+import AdminTrends from '../components/AdminTrends'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -555,6 +556,9 @@ const OverviewTab = ({ goToListings, canSeeUsers, goToUsers, goToMessages, goToR
         <StatCard icon={Flag} label="Open reports" value={stats.reports.open} iconBg="bg-red-50" iconColor="text-red-600" valueClass="text-red-600" onClick={goToReports} />
         <StatCard icon={Users} label="Newsletter sign-ups" value={stats.messages.subscribers} iconBg="bg-slate-100" iconColor="text-slate-600" valueClass="text-slate-700" />
       </div>
+
+      <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 mt-8">Last 30 days</h2>
+      <AdminTrends />
     </>
   )
 }

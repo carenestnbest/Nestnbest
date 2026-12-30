@@ -53,6 +53,21 @@ const PROPERTY_WITH_OWNER = `
 
 /* ---------- Overview ---------- */
 
+// GET /api/admin/stats/daily — new users, new listings and new buyer contacts for each of the last 30 days (India time)
+router.get('/stats/daily', async (req, res) => {
+  const day = (column) => `(${column} AT TIME ZONE 'Asia/Kolkata')::date`
+  const today = "(now() AT TIME ZONE 'Asia/Kolkata')::date"
+  const { rows } = await query(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+            (SELECT count(*)::int FROM users u WHERE ${day('u.created_at')} = d.day) AS users,
+            (SELECT count(*)::int FROM properties p WHERE ${day('p.created_at')} = d.day) AS listings,
+            (SELECT count(*)::int FROM leads l WHERE ${day('l.created_at')} = d.day) AS leads
+     FROM (SELECT generate_series(${today} - 29, ${today}, interval '1 day')::date AS day) d ORDER BY d.day`,
+  )
+  const sum = (field) => rows.reduce((total, r) => total + r[field], 0)
+  res.json({ period: 30, days: rows, totals: { users: sum('users'), listings: sum('listings'), leads: sum('leads') } })
+})
+
 // GET /api/admin/stats
 router.get('/stats', async (req, res) => {
   const [properties, users, today, inbox] = await Promise.all([
