@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import BuyerRequests from '../components/BuyerRequests'
 import QualityMeter, { QualityBar } from '../components/QualityMeter'
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -24,6 +25,7 @@ import {
   Mail,
   LogOut,
   UserCog,
+  ClipboardList,
   Menu,
   X,
   Search,
@@ -97,7 +99,7 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = ['leads', 'visits', 'projects'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  const selectedTab = ['leads', 'visits', 'projects', 'requests'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -277,6 +279,16 @@ const Dashboard = () => {
                 )}
               </button>
 
+              <button
+                onClick={() => openTab('requests')}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                  selectedTab === 'requests' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <ClipboardList size={20} />
+                <span className="font-medium">Buyer requests</span>
+              </button>
+
               {['builder', 'consultant', 'admin'].includes(user?.role) && (
                 <button
                   onClick={() => openTab('projects')}
@@ -414,7 +426,7 @@ const Dashboard = () => {
             </button>
           </div>
 
-          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : (
+          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : selectedTab === 'requests' ? <BuyerRequests /> : (
             <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">

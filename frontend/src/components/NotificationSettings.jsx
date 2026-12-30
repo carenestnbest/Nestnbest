@@ -8,6 +8,7 @@ const KINDS = [
   { id: 'visits', label: 'Visits', text: 'A visit is requested, confirmed, changed or cancelled, and a reminder the day before.' },
   { id: 'searches', label: 'Saved searches', text: 'New properties that match a search you saved.' },
   { id: 'prices', label: 'Price drops', text: 'The price of a property you saved comes down.' },
+  { id: 'requirements', label: 'Answers to your requirements', text: 'An owner or agent answers a requirement you posted.' },
 ]
 
 const Switch = ({ on, onChange, label, disabled }) => (

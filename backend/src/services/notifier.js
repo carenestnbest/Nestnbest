@@ -5,6 +5,7 @@
 import nodemailer from 'nodemailer'
 import config from '../config.js'
 import { query } from '../db/pool.js'
+import { renderEmail } from './emailTemplate.js'
 
 let transporter = null
 if (config.smtp.host) {
@@ -44,7 +45,7 @@ const saveNotification = async (to, subject, text, notify) => {
 
 // The kinds of alert a person can switch off in Account -> Profile. Anything sent without a kind
 // (one-time codes, password resets, a listing rejected or taken down by the team) always goes out.
-export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices']
+export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements']
 
 // What the account behind an email address has switched off, e.g. ['searches.email']
 const switchedOff = async (to) => {
@@ -56,17 +57,19 @@ export const sendEmail = async ({ to, subject, text, notify }) => {
   const off = notify?.kind ? await switchedOff(to) : []
   const wantsEmail = !off.includes(`${notify?.kind}.email`)
   const wantsBell = !off.includes(`${notify?.kind}.bell`)
+  // The branded version; the plain text goes along for mail programs that do not show HTML
+  const html = renderEmail({ subject, text, canSwitchOff: Boolean(notify?.kind) })
   // Started first and not waited for here, so the email itself is never held up by it
   const saved = notify && wantsBell ? saveNotification(to, subject, text, notify) : null
   try {
     if (!wantsEmail) {
       // The person asked not to be emailed about this
     } else if (config.env === 'test') {
-      testOutbox.push({ to, subject, text })
+      testOutbox.push({ to, subject, text, html })
     } else if (!transporter) {
       logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
     } else {
-      await transporter.sendMail({ from: config.smtp.from, to, subject, text })
+      await transporter.sendMail({ from: config.smtp.from, to, subject, text, html })
     }
   } finally {
     await saved
