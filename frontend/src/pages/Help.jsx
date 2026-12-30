@@ -44,6 +44,10 @@ const TOPICS = [
         a: 'Yes. In Account → My requirements, post what you are looking for: the kind of property, the city, your budget. Owners and agents see it without your phone number or email. When one of them has something suitable, they write to you with their name and phone, and you decide whom to call.',
       },
       {
+        q: 'Can I review a builder or an agent?',
+        a: 'Yes, after you have contacted them about one of their properties. Open their profile page and click "Write a review". Your review is shown with your first name. Please write only what happened to you.',
+      },
+      {
         q: 'Is there a limit on how many owners I can contact?',
         a: 'To stop spam, each account can contact a limited number of new listings per day. If you reach the limit, you can continue the next day.',
       },

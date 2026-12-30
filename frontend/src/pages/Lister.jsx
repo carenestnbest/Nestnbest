@@ -5,6 +5,8 @@ import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
 import PropertyCard from '../components/PropertyCard'
 import ProjectCard from '../components/ProjectCard'
+import ListerReviews from '../components/ListerReviews'
+import { RatingLine } from '../components/Stars'
 
 const NAVY = '#193C06'
 const ROLES = { builder: 'Builder', consultant: 'Property consultant' }
@@ -17,6 +19,8 @@ const Lister = () => {
   const page = Number(params.get('page')) > 0 ? Number(params.get('page')) : 1
   // undefined while loading, null when there is no such profile
   const [data, setData] = useState(undefined)
+  // The rating in the header follows the reviews section, so a new review shows at once
+  const [rating, setRating] = useState(null)
 
   useEffect(() => {
     let live = true
@@ -69,6 +73,7 @@ const Lister = () => {
             <h1 className="text-2xl sm:text-3xl font-bold break-words" style={{ color: NAVY }}>{lister.companyName || lister.name}</h1>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-slate-600">
               {lister.companyName ? `${lister.name}, ${ROLES[lister.role]}` : ROLES[lister.role]}
+              <RatingLine rating={rating || lister.rating} className="text-sm" />
               {lister.verified && (
                 <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700" title="This person confirmed their email address or phone number">
                   <BadgeCheck size={16} /> Contact verified
@@ -135,6 +140,8 @@ const Lister = () => {
             </div>
           )}
         </section>
+
+        <ListerReviews listerId={lister.id} name={lister.companyName || lister.name} onRating={setRating} />
       </div>
     </div>
   )

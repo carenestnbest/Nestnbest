@@ -460,3 +460,12 @@ Each account keeps its latest 200.
 - Migration `026_business_profile.sql` adds `company_name`, `about`, `rera_number`, `logo_url` to `users`.
 - Builders and consultants only: `GET/PUT /api/me/business`, `POST/DELETE /api/me/business/logo`. The logo is saved under `uploads/logos/<user id>/`.
 - Shown on `/api/listers/:id`, in the `lister` part of a listing, and on the home page experts. Nothing in it is checked by the team.
+
+## Reviews of builders and consultants (30 Dec)
+
+- Migration `027_reviews.sql`: `lister_reviews` (one per author per lister; `published` or `hidden`).
+- `GET /api/listers/:id/reviews?page=` (rating, published reviews, and for the signed-in visitor `mine`, `canReview`, `whyNot`), `POST` (write or replace), `DELETE` (take back).
+- Only someone with a lead with that lister may write. Authors are shown as first name and last initial.
+- The rating (`{ count, average }`) is also on `/api/listers/:id`, in the `lister` part of a listing and on the home page experts.
+- Staff: `GET /api/admin/reviews?status=published|hidden`, `POST /api/admin/reviews/:id/status { status }` (logged as `review.hide` / `review.show`). A hidden review cannot be rewritten by its author.
+- The lister is told about a new review by email and in the bell (kind `reviews`).

@@ -44,6 +44,7 @@ import DownloadButton from '../components/DownloadButton'
 import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
 import AdminTrends from '../components/AdminTrends'
+import ReviewsAdmin from '../components/ReviewsAdmin'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -1479,6 +1480,7 @@ const Admin = () => {
     { id: 'listings', label: 'Listings', icon: Building },
     { id: 'projects', label: 'Projects', icon: Landmark },
     { id: 'reports', label: 'Reports', icon: Flag },
+    { id: 'reviews', label: 'Reviews', icon: Star },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
     ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'activity', label: 'Activity', icon: History }] : []),
@@ -1604,6 +1606,7 @@ const Admin = () => {
           {tab === 'listings' && <ListingsTab status={listingStatus} setStatus={setListingStatus} canExport={isAdmin} />}
           {tab === 'projects' && <ProjectsTab />}
           {tab === 'reports' && <ReportsTab />}
+          {tab === 'reviews' && <ReviewsAdmin />}
           {tab === 'messages' && <MessagesTab />}
           {tab === 'blog' && <BlogManager canDelete={isAdmin} />}
           {tab === 'cities' && isAdmin && <CitiesTab />}

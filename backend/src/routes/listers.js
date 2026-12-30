@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { loadImages, toCard } from './properties.js'
 import { liveProjectsOf } from './projects.js'
+import { ratingOf } from './reviews.js'
 
 const router = Router()
 const PROFILE_ROLES = ['builder', 'consultant']
@@ -45,6 +46,7 @@ router.get('/:id', async (req, res) => {
       role: lister.role,
       memberSince: lister.created_at,
       // What the lister wrote about their business; none of it is checked by Nestnbest
+      rating: await ratingOf(lister.id),
       companyName: lister.company_name, about: lister.about, reraNumber: lister.rera_number, logo: lister.logo_url,
       // The person confirmed an email address or a phone number with a one-time code
       verified: lister.email_verified || lister.phone_verified,

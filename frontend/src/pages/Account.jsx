@@ -514,7 +514,7 @@ const ProfileTab = () => {
       )}
 
       <Card title="Notifications" text="Choose what we tell you about, by email and in the bell at the top of the page.">
-        <NotificationSettings isLister={['owner', 'builder', 'consultant'].includes(user.role)} />
+        <NotificationSettings isLister={['owner', 'builder', 'consultant'].includes(user.role)} isBusiness={['builder', 'consultant'].includes(user.role)} />
       </Card>
 
       <Card title="Two-step login" text="After your password, signing in also asks for a 6-digit code from an app on your phone. A stolen password alone can then not open your account.">
