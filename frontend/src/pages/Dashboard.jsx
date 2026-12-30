@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import QualityMeter, { QualityBar } from '../components/QualityMeter'
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
@@ -495,6 +496,7 @@ const Dashboard = () => {
                       </div>
                     )}
 
+                    {!['sold', 'rented'].includes(property.apiStatus) && <QualityBar property={property.full} onClick={() => setViewing(property.full)} />}
                     <button
                       type="button"
                       onClick={() => setViewing(property.full)}
@@ -625,6 +627,7 @@ const Dashboard = () => {
                 </div>
                 <div className="p-6 space-y-6">
                   <ListingStats propertyId={viewing.id} />
+                  {!['sold', 'rented'].includes(viewing.status) && <QualityMeter property={viewing} />}
                   <ListingDetails property={viewing} />
                 </div>
               </div>
