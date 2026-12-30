@@ -148,6 +148,8 @@ export const buildSearch = (input) => {
   if (days > 0) where.push(`coalesce(p.published_at, p.created_at) >= now() - make_interval(days => ${add(days)})`)
   if (input.rera === '1') where.push(`p.rera_id IS NOT NULL`)
   if (input.featured === '1') where.push(`p.featured_until > now()`)
+  // Everything from one lister (used by their profile page)
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.owner || '')) where.push(`p.owner_id = ${add(input.owner)}`)
   if (input.photos === '1') where.push(`EXISTS (SELECT 1 FROM property_images i WHERE i.property_id = p.id)`)
 
   const page = /^[1-9]\d{0,3}$/.test(input.page || '') ? Number(input.page) : 1

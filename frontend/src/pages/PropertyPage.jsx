@@ -365,10 +365,19 @@ const PropertyPage = () => {
                   <User size={20} style={{ color: NAVY }} />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
+                  {p.lister.profileId ? (
+                    <Link to={`/lister/${p.lister.profileId}`} className="block font-semibold text-sm truncate hover:underline" style={{ color: NAVY }}>{p.lister.name}</Link>
+                  ) : (
+                    <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
+                  )}
                   <p className="text-slate-500 text-xs mt-0.5">{listedBy} · Member since {new Date(p.lister.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>
+              {p.lister.profileId && (
+                <Link to={`/lister/${p.lister.profileId}`} className="inline-flex items-center gap-1.5 mt-4 text-sm font-semibold hover:underline" style={{ color: BLUE }}>
+                  See all properties by {p.lister.name.split(' ')[0]}
+                </Link>
+              )}
             </div>
 
             {p.listingFor === 'sale' && p.priceAmount >= 100_000 && <EmiCalculator key={p.id} price={p.priceAmount} />}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { MapPin, Building2, Calendar } from 'lucide-react'
 import api from '../lib/api'
 import HomeRow from './HomeRow'
@@ -19,7 +20,7 @@ const Agents = () => {
   return (
     <HomeRow title="Property Experts" description="Builders and consultants with properties on Nestnbest">
       {experts.map((e, i) => (
-        <div key={i} className="h-full bg-white rounded-2xl border border-slate-100 shadow-lg p-6">
+        <Link key={e.id || i} to={`/lister/${e.id}`} className="block h-full bg-white rounded-2xl border border-slate-100 shadow-lg p-6 hover:shadow-xl hover:border-slate-200 transition-all">
           <div className="flex items-center gap-4 mb-5">
             <span className="w-14 h-14 rounded-full flex items-center justify-center text-lg font-bold text-white flex-shrink-0 bg-[#193C06]">
               {e.name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
@@ -39,7 +40,7 @@ const Agents = () => {
               <span key={c} className="px-2 py-1 rounded-md bg-blue-50 text-blue-700 text-xs font-medium">{CATEGORY_LABELS[c]}</span>
             ))}
           </div>
-        </div>
+        </Link>
       ))}
     </HomeRow>
   )
