@@ -370,6 +370,7 @@ const PropertyPage = () => {
                   ) : (
                     <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
                   )}
+                  {p.lister.companyName && <p className="text-slate-700 text-xs mt-0.5 truncate">{p.lister.companyName}</p>}
                   <p className="text-slate-500 text-xs mt-0.5">{listedBy} · Member since {new Date(p.lister.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>

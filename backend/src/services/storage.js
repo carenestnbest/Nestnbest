@@ -75,6 +75,21 @@ export const saveBlogImage = async (postId, buffer) => {
   return { url: `${base}.jpg`, thumbUrl: `${base}-s.jpg` }
 }
 
+// A lister's logo: one small picture, replacing the one before
+export const saveUserLogo = async (userId, buffer) => {
+  const image = await processImage(buffer)
+  if (!image) return null
+  const dir = path.join(UPLOAD_ROOT, 'logos', userId)
+  await fs.rm(dir, { recursive: true, force: true })
+  await fs.mkdir(dir, { recursive: true })
+  const name = crypto.randomBytes(16).toString('hex')
+  await fs.writeFile(path.join(dir, `${name}.jpg`), image.small)
+  return `/uploads/logos/${userId}/${name}.jpg`
+}
+export const deleteUserLogo = async (userId) => {
+  await fs.rm(path.join(UPLOAD_ROOT, 'logos', userId), { recursive: true, force: true })
+}
+
 export const deleteBlogFolder = async (postId) => {
   await fs.rm(path.join(UPLOAD_ROOT, 'blog', postId), { recursive: true, force: true })
 }

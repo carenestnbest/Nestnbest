@@ -27,7 +27,7 @@ const Agents = () => {
             </span>
             <div className="min-w-0">
               <h3 className="text-xl font-bold text-slate-800 truncate">{e.name}</h3>
-              <p className="text-sm text-slate-500 capitalize">{e.role}</p>
+              <p className="text-sm text-slate-500 truncate"><span className="capitalize">{e.role}</span>{e.companyName ? ` · ${e.companyName}` : ''}</p>
             </div>
           </div>
           <div className="space-y-2.5 text-sm text-slate-600 pb-5 mb-5 border-b border-slate-100">

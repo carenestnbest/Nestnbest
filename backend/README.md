@@ -454,3 +454,9 @@ Each account keeps its latest 200.
 - `.env.production.example`: the settings for the live server, with every value explained.
 - `npm run check-live`: reads the settings and the database and prints OK / WARN / FAIL lines (production mode, secret, addresses, email login, database updates, admin accounts and two-step login, test accounts, photos folder, built website). It changes nothing and prints no secrets.
 - `npm run backup`: saves a compressed copy of the database in `backend/backups` (ignored by git) and keeps the newest 14.
+
+## Business profile (30 Dec)
+
+- Migration `026_business_profile.sql` adds `company_name`, `about`, `rera_number`, `logo_url` to `users`.
+- Builders and consultants only: `GET/PUT /api/me/business`, `POST/DELETE /api/me/business/logo`. The logo is saved under `uploads/logos/<user id>/`.
+- Shown on `/api/listers/:id`, in the `lister` part of a listing, and on the home page experts. Nothing in it is checked by the team.
