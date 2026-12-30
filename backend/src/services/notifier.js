@@ -6,6 +6,7 @@ import nodemailer from 'nodemailer'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { renderEmail } from './emailTemplate.js'
+import { unsubscribeLink } from '../routes/unsubscribe.js'
 
 let transporter = null
 if (config.smtp.host) {
@@ -48,17 +49,21 @@ const saveNotification = async (to, subject, text, notify) => {
 export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements', 'reviews', 'requests']
 
 // What the account behind an email address has switched off, e.g. ['searches.email']
-const switchedOff = async (to) => {
-  const { rows } = await query('SELECT notifications_off FROM users WHERE lower(email) = lower($1)', [to]).catch(() => ({ rows: [] }))
-  return rows[0]?.notifications_off || []
+// The account behind an email address: its id and what it has switched off, e.g. ['searches.email']
+const accountOf = async (to) => {
+  const { rows } = await query('SELECT id, notifications_off FROM users WHERE lower(email) = lower($1)', [to]).catch(() => ({ rows: [] }))
+  return { id: rows[0]?.id || null, off: rows[0]?.notifications_off || [] }
 }
 
 export const sendEmail = async ({ to, subject, text, notify }) => {
-  const off = notify?.kind ? await switchedOff(to) : []
-  const wantsEmail = !off.includes(`${notify?.kind}.email`)
-  const wantsBell = !off.includes(`${notify?.kind}.bell`)
+  const account = notify?.kind ? await accountOf(to) : { id: null, off: [] }
+  const wantsEmail = !account.off.includes(`${notify?.kind}.email`)
+  const wantsBell = !account.off.includes(`${notify?.kind}.bell`)
+  // Emails of a kind that can be switched off carry a link that stops them with one click
+  const stopLink = account.id ? unsubscribeLink(account.id, notify.kind) : null
+  if (stopLink) text = `${text}\n\nTo stop emails like this one: ${stopLink}`
   // The branded version; the plain text goes along for mail programs that do not show HTML
-  const html = renderEmail({ subject, text, canSwitchOff: Boolean(notify?.kind) })
+  const html = renderEmail({ subject, text, canSwitchOff: Boolean(notify?.kind), stopLink })
   // Started first and not waited for here, so the email itself is never held up by it
   const saved = notify && wantsBell ? saveNotification(to, subject, text, notify) : null
   try {
@@ -69,7 +74,11 @@ export const sendEmail = async ({ to, subject, text, notify }) => {
     } else if (!transporter) {
       logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
     } else {
-      await transporter.sendMail({ from: config.smtp.from, to, subject, text, html })
+      await transporter.sendMail({
+        from: config.smtp.from, to, subject, text, html,
+        // Lets Gmail, Outlook and others show their own "Unsubscribe" button next to the sender
+        ...(stopLink ? { headers: { 'List-Unsubscribe': `<${stopLink.replace('/unsubscribe?', '/api/unsubscribe?')}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+      })
     }
   } finally {
     await saved

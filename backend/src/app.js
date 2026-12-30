@@ -11,6 +11,7 @@ import propertyRoutes from './routes/properties.js'
 import adminRoutes from './routes/admin.js'
 import blogRoutes, { adminBlogRouter } from './routes/blog.js'
 import areaRoutes from './routes/areas.js'
+import unsubscribeRoutes from './routes/unsubscribe.js'
 import listerRoutes from './routes/listers.js'
 import reviewRoutes from './routes/reviews.js'
 import requirementRoutes from './routes/requirements.js'
@@ -65,6 +66,8 @@ app.use(cookieParser())
 const ownOrigins = new Set([...config.clientUrls, config.appUrl].map((u) => u.replace(/\/$/, '')))
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next()
+  // The unsubscribe link proves itself with its own signed pass, and mail programs call it from their own sites
+  if (req.path === '/unsubscribe') return next()
   const origin = req.get('origin')
   if (!origin || ownOrigins.has(origin) || origin === `${req.protocol}://${req.get('host')}`) return next()
   throw new ApiError(403, 'This request did not come from the Nestnbest website.', 'bad_origin')
@@ -98,6 +101,7 @@ app.use('/api/me', accountRoutes)
 app.use('/api/meta', metaRoutes)
 app.use('/api/blog', blogRoutes)
 app.use('/api/areas', areaRoutes)
+app.use('/api/unsubscribe', unsubscribeRoutes)
 app.use('/api/listers/:id/reviews', reviewRoutes)
 app.use('/api/listers', listerRoutes)
 app.use('/api/requirements', requirementRoutes)

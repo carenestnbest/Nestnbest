@@ -173,3 +173,54 @@ test('a person can switch off the email or the bell for one kind of alert', asyn
   const bell = await owner.api('GET', '/me/notifications')
   assert.equal(bell.body.notifications[0].title, '"Lake villa" was not approved')
 })
+
+test('an email that can be switched off carries a link that stops it without logging in', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const buyer = await signUp('buyer', 'Meena')
+  const id = await post(owner, { title: 'Lake villa' })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+  const visitor = client() // nobody is signed in
+
+  testOutbox.length = 0
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  await settle()
+  const mail = testOutbox.find((m) => m.to === owner.user.email)
+  const link = /To stop emails like this one: (\S+)/.exec(mail.text)[1]
+  assert.match(link, /\/unsubscribe\?token=/)
+  assert.ok(mail.html.includes('Stop emails like this one'))
+  assert.equal((mail.html.match(/unsubscribe\?token=/g) || []).length, 1) // in the footer only, not as a button
+  const token = new URL(link).searchParams.get('token')
+
+  // Opening the link only reads; pressing the button stops the emails
+  assert.deepEqual((await visitor('GET', `/unsubscribe?token=${token}`)).body, { kind: 'leads', stopped: false })
+  assert.deepEqual((await owner.api('GET', '/me/notification-settings')).body.off, [])
+  assert.deepEqual((await visitor('POST', '/unsubscribe', { token })).body, { kind: 'leads', stopped: true })
+  assert.deepEqual((await visitor('POST', '/unsubscribe', { token })).body, { kind: 'leads', stopped: true }) // twice is harmless
+  assert.deepEqual((await owner.api('GET', '/me/notification-settings')).body.off, ['leads.email'])
+
+  // The next enquiry is not emailed, but still shows in the bell
+  testOutbox.length = 0
+  const other = await signUp('buyer', 'Arun')
+  await other.api('POST', `/properties/${id}/enquiries`, { message: 'Can I see it on Sunday?' })
+  await settle()
+  assert.equal(testOutbox.filter((m) => m.to === owner.user.email).length, 0)
+  assert.equal((await owner.api('GET', '/me/notifications')).body.unread, 2)
+
+  // Changing their mind, and the mail program's own "Unsubscribe" button (token in the address)
+  assert.equal((await visitor('POST', '/unsubscribe', { token, stop: false })).body.stopped, false)
+  assert.equal((await visitor('POST', `/unsubscribe?token=${token}`)).body.stopped, true)
+
+  // A made-up or altered link does nothing
+  assert.equal((await visitor('POST', '/unsubscribe', { token: `${token}x` })).status, 400)
+  assert.equal((await visitor('GET', '/unsubscribe?token=abc')).body.error.code, 'bad_link')
+  // A login pass is not an unsubscribe pass
+  const jwt = (await import('jsonwebtoken')).default
+  const fake = jwt.sign({ sub: owner.user.id, kind: 'leads' }, process.env.JWT_SECRET)
+  assert.equal((await visitor('POST', '/unsubscribe', { token: fake })).status, 400)
+
+  // Emails that cannot be switched off have no such link
+  const { sendPasswordReset } = await import('../src/services/notifier.js')
+  testOutbox.length = 0
+  await sendPasswordReset({ to: owner.user.email, name: 'Ravi', link: 'https://example.test/reset-password?token=1' })
+  assert.equal(/unsubscribe/.test(testOutbox[0].text + testOutbox[0].html), false)
+})

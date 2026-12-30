@@ -475,3 +475,10 @@ Each account keeps its latest 200.
 - When a requirement is posted, up to 50 listers who have a fitting live listing (same city, kind and purpose, price up to 10% over the budget, enough bedrooms) get an email and a bell entry (kind `requests`). The message says nothing about who the buyer is.
 - `GET /api/requirements` now gives each request `myMatches`: how many of the lister's own live listings fit.
 - Staff: `GET /api/admin/requirements?page=` lists every requirement with the buyer's name and email and the number of answers. A deletion by staff is logged as `requirement.delete`.
+
+## Unsubscribe link (30 Dec)
+
+- Every email of a kind that can be switched off ends with "To stop emails like this one: <link>" (and a footer link in the HTML version). The link holds a signed pass naming one account and one kind; it has no end date and can do nothing else.
+- `GET /api/unsubscribe?token=` only reads (mail programs open links to check them). `POST /api/unsubscribe { token, stop }` stops or restarts that kind of email; it adds or removes `<kind>.email` in `users.notifications_off`.
+- Sent emails carry `List-Unsubscribe` and `List-Unsubscribe-Post` headers, so Gmail and Outlook can show their own Unsubscribe button. That call is let through the origin check because it comes from the mail provider.
+- Page: `/unsubscribe?token=` (works without logging in, marked noindex).

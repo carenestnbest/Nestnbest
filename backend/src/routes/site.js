@@ -155,7 +155,7 @@ export const areaMeta = async (citySlug, localitySlug) => {
 // Keep in step with the routes in frontend/src/App.jsx.
 const PAGES = new Set([
   '/', '/about', '/contact', '/career', '/blog', '/filter', '/auth', '/reset-password', '/insight', '/help', '/dashboard',
-  '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies',
+  '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies', '/unsubscribe',
 ])
 const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
 
@@ -170,7 +170,7 @@ export const articleMeta = async (slug) => {
 
 const ARTICLE = /^\/blog\/([a-z0-9-]{1,120})\/?$/
 const PROJECT = /^\/project\/(?:.*-)?([0-9a-f-]{36})\/?$/i
-const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password)(\/|$)/
+const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password|unsubscribe)(\/|$)/
 const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 
 // The website is one page that draws every screen, so these addresses all get index.html
