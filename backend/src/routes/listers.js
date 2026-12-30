@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { loadImages, toCard } from './properties.js'
 import { liveProjectsOf } from './projects.js'
+import { ratingOf } from './reviews.js'
 
 const router = Router()
 const PROFILE_ROLES = ['builder', 'consultant']
@@ -15,7 +16,7 @@ const PROFILE_ROLES = ['builder', 'consultant']
 export const findLister = async (id) => {
   if (!z.uuid().safeParse(id).success) return null
   const { rows } = await query(
-    'SELECT id, first_name, last_name, role, created_at, email_verified, phone_verified FROM users WHERE id = $1 AND status = $2 AND role = ANY($3)',
+    'SELECT id, first_name, last_name, role, created_at, email_verified, phone_verified, company_name, about, rera_number, logo_url FROM users WHERE id = $1 AND status = $2 AND role = ANY($3)',
     [id, 'active', PROFILE_ROLES],
   )
   return rows[0] || null
@@ -44,6 +45,9 @@ router.get('/:id', async (req, res) => {
       name: `${lister.first_name} ${lister.last_name}`,
       role: lister.role,
       memberSince: lister.created_at,
+      // What the lister wrote about their business; none of it is checked by Nestnbest
+      rating: await ratingOf(lister.id),
+      companyName: lister.company_name, about: lister.about, reraNumber: lister.rera_number, logo: lister.logo_url,
       // The person confirmed an email address or a phone number with a one-time code
       verified: lister.email_verified || lister.phone_verified,
       cities: (places.rows[0].cities || []).slice(0, 6),

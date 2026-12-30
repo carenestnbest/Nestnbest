@@ -1,0 +1,22 @@
+{
+  "name": "Nestnbest: Property in Noida and Greater Noida",
+  "short_name": "Nestnbest",
+  "description": "Buy, rent and sell property in Noida and Greater Noida.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#193C06",
+  "lang": "en-IN",
+  "categories": ["business", "lifestyle"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Search properties", "url": "/filter?type=buy", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Post a property", "url": "/post-property", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -144,7 +144,7 @@ router.get('/stats', async (req, res) => {
 const ACTIVITY_GROUPS = {
   listings: "a.target_type = 'property'",
   projects: "a.target_type = 'project'",
-  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%'",
   blog: "a.target_type = 'blog'",
   downloads: "a.action LIKE 'export.%'",
 }
@@ -477,6 +477,60 @@ router.post('/projects/:id/decision', async (req, res) => {
 })
 
 /* ---------- Reports from users ---------- */
+
+// GET /api/admin/requirements?page=1 — what buyers have asked for, newest first, with who asked and how many answers came
+router.get('/requirements', async (req, res) => {
+  const { page } = z.object({ page: pageSchema }).parse(req.query)
+  const total = await query('SELECT count(*)::int AS count FROM requirements')
+  const { rows } = await query(
+    `SELECT r.*, u.first_name, u.last_name, u.email, u.status AS user_status,
+            (SELECT count(*)::int FROM requirement_responses a WHERE a.requirement_id = r.id) AS answers
+     FROM requirements r JOIN users u ON u.id = r.user_id
+     ORDER BY r.created_at DESC, r.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+  )
+  res.json({
+    requirements: rows.map((r) => ({
+      id: r.id, listingFor: r.listing_for, category: r.category, city: r.city, locality: r.locality, bedrooms: r.bedrooms,
+      budgetMax: Number(r.budget_max), note: r.note, createdAt: r.created_at, answers: r.answers,
+      // Open, closed by the buyer, or older than the 60 days it is shown for
+      state: r.status === 'closed' ? 'closed' : new Date(r.created_at).getTime() < Date.now() - 60 * 86_400_000 ? 'ended' : 'open',
+      buyer: { name: `${r.first_name} ${r.last_name}`, email: r.email, suspended: r.user_status !== 'active' },
+    })),
+    page, pageSize: PAGE_SIZE, total: total.rows[0].count,
+  })
+})
+
+// GET /api/admin/reviews?status=published|hidden&page=1 — reviews of builders and consultants, newest first
+router.get('/reviews', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['published', 'hidden']).default('published'), page: pageSchema }).parse(req.query)
+  const total = await query('SELECT count(*)::int AS count FROM lister_reviews WHERE status = $1', [status])
+  const { rows } = await query(
+    `SELECT r.id, r.rating, r.comment, r.status, r.created_at, r.lister_id,
+            l.first_name AS lister_first, l.last_name AS lister_last, l.company_name,
+            a.first_name AS author_first, a.last_name AS author_last, a.email AS author_email
+     FROM lister_reviews r JOIN users l ON l.id = r.lister_id JOIN users a ON a.id = r.author_id
+     WHERE r.status = $1 ORDER BY r.created_at DESC, r.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    [status],
+  )
+  res.json({
+    reviews: rows.map((r) => ({
+      id: r.id, rating: r.rating, comment: r.comment, status: r.status, at: r.created_at,
+      lister: { id: r.lister_id, name: `${r.lister_first} ${r.lister_last}`, companyName: r.company_name },
+      author: { name: `${r.author_first} ${r.author_last}`, email: r.author_email },
+    })),
+    page, pageSize: PAGE_SIZE, total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/reviews/:id/status  { status: 'hidden' | 'published' } — take a review off the site, or put it back
+router.post('/reviews/:id/status', async (req, res) => {
+  const { status } = z.object({ status: z.enum(['hidden', 'published']) }).parse(req.body)
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Review not found.', 'not_found')
+  const { rows } = await query('UPDATE lister_reviews SET status = $1 WHERE id = $2 RETURNING id, lister_id, comment', [status, req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'Review not found.', 'not_found')
+  await logAction({ query }, { adminId: req.user.id, action: status === 'hidden' ? 'review.hide' : 'review.show', targetType: 'user', targetId: rows[0].lister_id, note: rows[0].comment.slice(0, 120) })
+  res.json({ ok: true })
+})
 
 // GET /api/admin/reports?status=open&page=1 — oldest first while open, newest first once resolved
 router.get('/reports', async (req, res) => {

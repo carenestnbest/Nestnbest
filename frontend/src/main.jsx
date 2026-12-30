@@ -9,3 +9,10 @@ createRoot(document.getElementById('root')).render(
   <App />
  </BrowserRouter>,
 )
+
+// The installed app's helper (public/sw.js). Only on the real site: while developing it would get in the way.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
+  })
+}

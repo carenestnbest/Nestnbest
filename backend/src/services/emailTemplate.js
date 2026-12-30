@@ -42,8 +42,10 @@ const paragraph = (block) => {
 }
 
 // { subject, text, settingsLink? } -> a complete HTML document
-export const renderEmail = ({ subject, text, canSwitchOff = false }) => {
-  const blocks = text.trim().split(/\n{2,}/)
+export const renderEmail = ({ subject, text, canSwitchOff = false, stopLink = null }) => {
+  // The stop link has its own place in the footer, so its line is left out of the message itself
+  const blocks = text.trim().split(/\n{2,}/).filter((block) => !(stopLink && block.includes(stopLink)))
+  text = blocks.join('\n\n')
   // The first link to our own site becomes the button
   const own = (text.match(URL) || []).map((u) => u.replace(/[.,;:!?)]+$/, '')).find((u) => u.startsWith(site()))
   // "123456 is your Nestnbest verification code" gets the code in large digits
@@ -65,6 +67,7 @@ export const renderEmail = ({ subject, text, canSwitchOff = false }) => {
     : ''
   const footer = [
     'You are getting this email because you have an account on Nestnbest.',
+    stopLink ? `<a href="${escapeHtml(stopLink)}" style="color:#64748b;">Stop emails like this one</a>` : '',
     canSwitchOff ? `<a href="${site()}/account?tab=profile" style="color:#64748b;">Choose which emails you get</a>` : '',
     config.contactEmail ? `Questions? Write to <a href="mailto:${escapeHtml(config.contactEmail)}" style="color:#64748b;">${escapeHtml(config.contactEmail)}</a>` : `<a href="${site()}/contact" style="color:#64748b;">Contact us</a>`,
   ].filter(Boolean).join(' &middot; ')

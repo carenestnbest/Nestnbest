@@ -95,6 +95,11 @@ const BuyerRequests = () => {
                     <span>{r.buyerName} · {when(r.createdAt)}</span>
                   </p>
                   {r.note && <p className="text-sm text-slate-500 mt-2 break-words">"{r.note}"</p>}
+                  {r.myMatches > 0 && !r.answeredAt && (
+                    <p className="inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
+                      <CheckCircle2 size={13} /> {r.myMatches === 1 ? 'One of your listings may fit' : `${r.myMatches} of your listings may fit`}
+                    </p>
+                  )}
                 </div>
                 {r.answeredAt ? (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-semibold whitespace-nowrap"><CheckCircle2 size={14} />Answered {when(r.answeredAt)}</span>

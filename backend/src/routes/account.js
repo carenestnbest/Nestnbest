@@ -7,6 +7,8 @@ import { rateLimit } from 'express-rate-limit'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
+import multer from 'multer'
+import { saveUserLogo, deleteUserLogo } from '../services/storage.js'
 import { NOTIFICATION_KINDS } from '../services/notifier.js'
 import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
@@ -265,6 +267,59 @@ router.patch('/profile', async (req, res) => {
     [data.firstName, data.middleName || null, data.lastName, req.user.id],
   )
   res.json({ user: toPublicUser(rows[0]) })
+})
+
+// ---------------------------------------------------------------------------
+// Business profile: what builders and consultants show on their public page
+// ---------------------------------------------------------------------------
+const BUSINESS_ROLES = ['builder', 'consultant']
+const businessOnly = (req, res, next) =>
+  BUSINESS_ROLES.includes(req.user.role) ? next() : next(new ApiError(403, 'Only builders and consultants have a business profile.', 'forbidden'))
+const toBusiness = (row) => ({ companyName: row.company_name || '', about: row.about || '', reraNumber: row.rera_number || '', logo: row.logo_url || null })
+const BUSINESS_COLUMNS = 'company_name, about, rera_number, logo_url'
+
+// GET /api/me/business
+router.get('/business', businessOnly, async (req, res) => {
+  const { rows } = await query(`SELECT ${BUSINESS_COLUMNS} FROM users WHERE id = $1`, [req.user.id])
+  res.json({ business: toBusiness(rows[0]), profilePath: `/lister/${req.user.id}` })
+})
+
+// PUT /api/me/business  { companyName, about, reraNumber } — empty text clears a field
+router.put('/business', businessOnly, async (req, res) => {
+  const data = z
+    .object({
+      companyName: z.string().trim().max(100, 'Please keep the company name under 100 characters').default(''),
+      about: z.string().trim().max(800, 'Please keep "About" under 800 characters').default(''),
+      reraNumber: z.string().trim().max(60, 'That RERA number is too long').regex(/^[A-Za-z0-9 /\-]*$/, 'A RERA number has only letters, digits, spaces, "/" and "-"').default(''),
+    })
+    .parse(req.body)
+  const { rows } = await query(
+    `UPDATE users SET company_name = $1, about = $2, rera_number = $3, updated_at = now() WHERE id = $4 RETURNING ${BUSINESS_COLUMNS}`,
+    [data.companyName || null, data.about || null, data.reraNumber || null, req.user.id],
+  )
+  res.json({ business: toBusiness(rows[0]) })
+})
+
+const logoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxImageSizeMb * 1024 * 1024, files: 1 } })
+// POST /api/me/business/logo — multipart form: image (one file)
+router.post('/business/logo', businessOnly, (req, res, next) => {
+  logoUpload.single('image')(req, res, (err) => {
+    if (!err) return next()
+    next(new ApiError(400, err.code === 'LIMIT_FILE_SIZE' ? `The picture must be ${config.maxImageSizeMb} MB or smaller.` : 'The upload could not be read. Please try again.', 'upload_failed'))
+  })
+}, async (req, res) => {
+  if (!req.file) throw new ApiError(400, 'Please choose a picture.', 'no_files')
+  const url = await saveUserLogo(req.user.id, req.file.buffer)
+  if (!url) throw new ApiError(400, 'That file is not a JPG, PNG or WebP picture.', 'bad_image')
+  const { rows } = await query(`UPDATE users SET logo_url = $1, updated_at = now() WHERE id = $2 RETURNING ${BUSINESS_COLUMNS}`, [url, req.user.id])
+  res.json({ business: toBusiness(rows[0]) })
+})
+
+// DELETE /api/me/business/logo
+router.delete('/business/logo', businessOnly, async (req, res) => {
+  await deleteUserLogo(req.user.id)
+  const { rows } = await query(`UPDATE users SET logo_url = NULL, updated_at = now() WHERE id = $1 RETURNING ${BUSINESS_COLUMNS}`, [req.user.id])
+  res.json({ business: toBusiness(rows[0]) })
 })
 
 // Passwords and one-time codes are asked for below, so guessing them is slowed down

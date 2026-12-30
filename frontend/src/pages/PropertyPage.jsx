@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import { RatingLine } from '../components/Stars'
 import ShareButton from '../components/ShareButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -370,6 +371,8 @@ const PropertyPage = () => {
                   ) : (
                     <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
                   )}
+                  {p.lister.companyName && <p className="text-slate-700 text-xs mt-0.5 truncate">{p.lister.companyName}</p>}
+                  <RatingLine rating={p.lister.rating} className="text-xs mt-1" />
                   <p className="text-slate-500 text-xs mt-0.5">{listedBy} · Member since {new Date(p.lister.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>

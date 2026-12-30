@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { RatingLine } from './Stars'
 import { Link } from 'react-router-dom'
 import { MapPin, Building2, Calendar } from 'lucide-react'
 import api from '../lib/api'
@@ -27,10 +28,11 @@ const Agents = () => {
             </span>
             <div className="min-w-0">
               <h3 className="text-xl font-bold text-slate-800 truncate">{e.name}</h3>
-              <p className="text-sm text-slate-500 capitalize">{e.role}</p>
+              <p className="text-sm text-slate-500 truncate"><span className="capitalize">{e.role}</span>{e.companyName ? ` · ${e.companyName}` : ''}</p>
             </div>
           </div>
           <div className="space-y-2.5 text-sm text-slate-600 pb-5 mb-5 border-b border-slate-100">
+            {e.rating?.count > 0 && <p><RatingLine rating={e.rating} /></p>}
             <p className="flex items-center gap-2"><Building2 size={16} className="text-slate-400" />{e.listings} live {e.listings === 1 ? 'property' : 'properties'}</p>
             {e.cities.length > 0 && <p className="flex items-center gap-2"><MapPin size={16} className="text-slate-400" />{e.cities.join(', ')}</p>}
             <p className="flex items-center gap-2"><Calendar size={16} className="text-slate-400" />Member since {new Date(e.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>

@@ -454,3 +454,31 @@ Each account keeps its latest 200.
 - `.env.production.example`: the settings for the live server, with every value explained.
 - `npm run check-live`: reads the settings and the database and prints OK / WARN / FAIL lines (production mode, secret, addresses, email login, database updates, admin accounts and two-step login, test accounts, photos folder, built website). It changes nothing and prints no secrets.
 - `npm run backup`: saves a compressed copy of the database in `backend/backups` (ignored by git) and keeps the newest 14.
+
+## Business profile (30 Dec)
+
+- Migration `026_business_profile.sql` adds `company_name`, `about`, `rera_number`, `logo_url` to `users`.
+- Builders and consultants only: `GET/PUT /api/me/business`, `POST/DELETE /api/me/business/logo`. The logo is saved under `uploads/logos/<user id>/`.
+- Shown on `/api/listers/:id`, in the `lister` part of a listing, and on the home page experts. Nothing in it is checked by the team.
+
+## Reviews of builders and consultants (30 Dec)
+
+- Migration `027_reviews.sql`: `lister_reviews` (one per author per lister; `published` or `hidden`).
+- `GET /api/listers/:id/reviews?page=` (rating, published reviews, and for the signed-in visitor `mine`, `canReview`, `whyNot`), `POST` (write or replace), `DELETE` (take back).
+- Only someone with a lead with that lister may write. Authors are shown as first name and last initial.
+- The rating (`{ count, average }`) is also on `/api/listers/:id`, in the `lister` part of a listing and on the home page experts.
+- Staff: `GET /api/admin/reviews?status=published|hidden`, `POST /api/admin/reviews/:id/status { status }` (logged as `review.hide` / `review.show`). A hidden review cannot be rewritten by its author.
+- The lister is told about a new review by email and in the bell (kind `reviews`).
+
+## Requirement alerts and the staff screen (30 Dec)
+
+- When a requirement is posted, up to 50 listers who have a fitting live listing (same city, kind and purpose, price up to 10% over the budget, enough bedrooms) get an email and a bell entry (kind `requests`). The message says nothing about who the buyer is.
+- `GET /api/requirements` now gives each request `myMatches`: how many of the lister's own live listings fit.
+- Staff: `GET /api/admin/requirements?page=` lists every requirement with the buyer's name and email and the number of answers. A deletion by staff is logged as `requirement.delete`.
+
+## Unsubscribe link (30 Dec)
+
+- Every email of a kind that can be switched off ends with "To stop emails like this one: <link>" (and a footer link in the HTML version). The link holds a signed pass naming one account and one kind; it has no end date and can do nothing else.
+- `GET /api/unsubscribe?token=` only reads (mail programs open links to check them). `POST /api/unsubscribe { token, stop }` stops or restarts that kind of email; it adds or removes `<kind>.email` in `users.notifications_off`.
+- Sent emails carry `List-Unsubscribe` and `List-Unsubscribe-Post` headers, so Gmail and Outlook can show their own Unsubscribe button. That call is let through the origin check because it comes from the mail provider.
+- Page: `/unsubscribe?token=` (works without logging in, marked noindex).

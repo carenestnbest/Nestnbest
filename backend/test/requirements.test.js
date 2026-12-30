@@ -62,7 +62,7 @@ after(async () => {
   await pool.end()
 })
 beforeEach(async () => {
-  await pool.query('TRUNCATE users, properties, requirements, notifications CASCADE')
+  await pool.query('TRUNCATE users, properties, requirements, notifications, admin_actions CASCADE')
   testOutbox.length = 0
 })
 
@@ -163,4 +163,42 @@ test('closing, the 60-day limit, the 5-request limit and deleting', async () => 
   assert.equal((await mod.api('DELETE', `/requirements/${ids[3]}`)).status, 200)
   assert.equal((await mod.api('GET', '/requirements')).status, 200)
   assert.equal((await mod.api('POST', '/requirements', need())).status, 403)
+})
+
+test('listers with a fitting live listing are told about a new request; staff see and remove requests', async () => {
+  const fits = await signUp('consultant', 'Kavita')
+  await live(fits.api) // 2 BHK, Noida, 75 Lakh, for sale
+  const tooDear = await signUp('owner', 'Ravi')
+  const dear = await tooDear.api('POST', '/properties', { listingFor: 'sale', category: 'residential', subType: 'Villas', title: 'Big villa', pincode: '201301', city: 'Noida', locality: 'Sector 50', price: '3', priceUnit: 'Crore', superArea: '4000', bedrooms: '4' })
+  await pool.query("UPDATE properties SET status = 'live', published_at = now() WHERE id = $1", [dear.body.property.id])
+  const noListing = await signUp('builder', 'Anil')
+  const buyer = await signUp('buyer', 'Meena')
+  const mod = await signUp('moderator')
+
+  const id = (await buyer.api('POST', '/requirements', need())).body.requirement.id // 2+ BHK to buy in Noida, up to 80 Lakh
+  await settle()
+  const told = testOutbox.filter((m) => m.subject === 'A buyer is looking for a property like yours')
+  assert.deepEqual(told.map((m) => m.to), [fits.user.email])
+  assert.match(told[0].text, /2\+ BHK flat, house or villa to buy in Sector 62 or 63, Noida, with a budget up to ₹80 Lakh/)
+  assert.match(told[0].text, /You have 1 live listing that may fit/)
+  assert.equal(/example\.com/.test(told[0].text.replace(fits.user.email, '')), false) // nothing about who the buyer is
+  assert.equal((await fits.api('GET', '/me/notifications')).body.notifications[0].link, '/dashboard?tab=requests')
+
+  // The list tells each lister how many of their own listings fit
+  assert.equal((await fits.api('GET', '/requirements')).body.requirements[0].myMatches, 1)
+  assert.equal((await tooDear.api('GET', '/requirements')).body.requirements[0].myMatches, 0)
+  assert.equal((await noListing.api('GET', '/requirements')).body.requirements[0].myMatches, 0)
+
+  // Staff screen: who asked, and how many answers
+  await fits.api('POST', `/requirements/${id}/respond`, { message: 'I have a 2 BHK near the metro for 75 Lakh.' })
+  assert.equal((await buyer.api('GET', '/admin/requirements')).status, 403)
+  const screen = await mod.api('GET', '/admin/requirements')
+  assert.equal(screen.body.total, 1)
+  assert.deepEqual(
+    { state: screen.body.requirements[0].state, answers: screen.body.requirements[0].answers, buyer: screen.body.requirements[0].buyer.name },
+    { state: 'open', answers: 1, buyer: 'Meena Kumar' },
+  )
+  assert.equal((await mod.api('DELETE', `/requirements/${id}`)).status, 200)
+  const log = await pool.query("SELECT action, note FROM admin_actions WHERE action = 'requirement.delete'")
+  assert.match(log.rows[0].note, /2\+ BHK flat, house or villa to buy/)
 })

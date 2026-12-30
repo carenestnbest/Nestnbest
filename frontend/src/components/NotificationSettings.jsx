@@ -4,7 +4,9 @@ import api from '../lib/api'
 // The alerts a person can switch off. "listers" marks the ones only owners, builders and consultants get.
 const KINDS = [
   { id: 'leads', label: 'New enquiries', text: 'A buyer sends an enquiry about your listing or project.', listers: true },
+  { id: 'requests', label: 'Buyer requests', text: 'A buyer posts a requirement that one of your live listings may fit.', listers: true },
   { id: 'listings', label: 'Your listings', text: 'A listing is approved, is about to expire, or has expired.', listers: true },
+  { id: 'reviews', label: 'Reviews', text: 'Someone who contacted you writes a review of you.', business: true },
   { id: 'visits', label: 'Visits', text: 'A visit is requested, confirmed, changed or cancelled, and a reminder the day before.' },
   { id: 'searches', label: 'Saved searches', text: 'New properties that match a search you saved.' },
   { id: 'prices', label: 'Price drops', text: 'The price of a property you saved comes down.' },
@@ -26,7 +28,7 @@ const Switch = ({ on, onChange, label, disabled }) => (
 )
 
 // Account → Profile: choose which alerts arrive by email and which show in the bell.
-const NotificationSettings = ({ isLister }) => {
+const NotificationSettings = ({ isLister, isBusiness }) => {
   const [off, setOff] = useState(null)
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState(null) // { ok, text }
@@ -54,7 +56,7 @@ const NotificationSettings = ({ isLister }) => {
 
   if (!off) return note ? <p className="text-sm text-red-600">{note.text}</p> : <div className="h-24 rounded-xl bg-slate-100 animate-pulse" />
 
-  const kinds = KINDS.filter((k) => isLister || !k.listers)
+  const kinds = KINDS.filter((k) => (isLister || !k.listers) && (isBusiness || !k.business))
   return (
     <div>
       <div className="grid grid-cols-[1fr_auto_auto] gap-x-5 sm:gap-x-8 gap-y-4 items-center">

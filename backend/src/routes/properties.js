@@ -11,6 +11,12 @@ import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
 import { checkPriceDrop, priceDropOf } from '../services/priceDrops.js'
 
+// Average and count of a lister's published reviews (kept here so this file does not depend on the reviews routes)
+const listerRating = async (listerId) => {
+  const { rows } = await query("SELECT count(*)::int AS count, round(avg(rating), 1)::float AS average FROM lister_reviews WHERE lister_id = $1 AND status = 'published'", [listerId])
+  return { count: rows[0].count, average: rows[0].count ? rows[0].average : null }
+}
+
 const router = Router()
 
 const LISTER_ROLES = ['owner', 'builder', 'consultant', 'admin']
@@ -337,7 +343,9 @@ router.get('/cities', async (req, res) => {
 // GET /api/properties/experts — builders and consultants with live listings, for the home page
 router.get('/experts', async (req, res) => {
   const { rows } = await query(
-    `SELECT u.id, u.first_name, u.last_name, u.role, u.created_at, count(*)::int AS listings,
+    `SELECT u.id, u.first_name, u.last_name, u.role, u.created_at, u.company_name, u.logo_url, count(*)::int AS listings,
+            (SELECT round(avg(r.rating), 1)::float FROM lister_reviews r WHERE r.lister_id = u.id AND r.status = 'published') AS rating_average,
+            (SELECT count(*)::int FROM lister_reviews r WHERE r.lister_id = u.id AND r.status = 'published') AS rating_count,
             array_remove(array_agg(DISTINCT p.city), NULL) AS cities, array_agg(DISTINCT p.category) AS categories
      FROM users u JOIN properties p ON p.owner_id = u.id AND p.status = 'live'
      WHERE u.status = 'active' AND u.role IN ('builder', 'consultant')
@@ -345,7 +353,8 @@ router.get('/experts', async (req, res) => {
   )
   res.json({
     experts: rows.map((r) => ({
-      id: r.id, name: `${r.first_name} ${r.last_name}`, role: r.role, listings: r.listings,
+      id: r.id, name: `${r.first_name} ${r.last_name}`, role: r.role, listings: r.listings, companyName: r.company_name, logo: r.logo_url,
+      rating: { count: r.rating_count, average: r.rating_count ? r.rating_average : null },
       cities: r.cities.slice(0, 3), categories: r.categories, memberSince: r.created_at,
     })),
   })
@@ -422,7 +431,7 @@ router.get('/:id/similar', async (req, res) => {
 router.get('/:id', optionalAuth, async (req, res) => {
   const property = await findProperty(req.params.id)
   const canSeeAll = req.user?.id === property.owner_id || STAFF_ROLES.includes(req.user?.role)
-  const owner = (await query('SELECT status, first_name, last_name, role, created_at FROM users WHERE id = $1', [property.owner_id])).rows[0]
+  const owner = (await query('SELECT status, first_name, last_name, role, created_at, company_name, logo_url FROM users WHERE id = $1', [property.owner_id])).rows[0]
   if (!canSeeAll) {
     if (property.status !== 'live' || owner.status !== 'active') {
       throw new ApiError(404, 'Property not found.', 'not_found')
@@ -464,6 +473,9 @@ router.get('/:id', optionalAuth, async (req, res) => {
     memberSince: owner.created_at,
     // Builders and consultants have a public profile page; private owners do not
     profileId: ['builder', 'consultant'].includes(owner.role) ? property.owner_id : null,
+    companyName: ['builder', 'consultant'].includes(owner.role) ? owner.company_name : null,
+    logo: ['builder', 'consultant'].includes(owner.role) ? owner.logo_url : null,
+    rating: ['builder', 'consultant'].includes(owner.role) ? await listerRating(property.owner_id) : null,
   }
   if (!canSeeAll) {
     for (const key of ['contactName', 'contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason', 'views']) delete result[key]

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import BusinessProfile from '../components/BusinessProfile'
 import MyRequirements from '../components/MyRequirements'
 import NotificationSettings from '../components/NotificationSettings'
 import TwoStepBox from '../components/TwoStepBox'
@@ -506,8 +507,14 @@ const ProfileTab = () => {
         </form>
       </Card>
 
+      {['builder', 'consultant'].includes(user.role) && (
+        <Card title="Business profile" text="Shown on your public profile page and on your listings. It helps buyers trust you.">
+          <BusinessProfile />
+        </Card>
+      )}
+
       <Card title="Notifications" text="Choose what we tell you about, by email and in the bell at the top of the page.">
-        <NotificationSettings isLister={['owner', 'builder', 'consultant'].includes(user.role)} />
+        <NotificationSettings isLister={['owner', 'builder', 'consultant'].includes(user.role)} isBusiness={['builder', 'consultant'].includes(user.role)} />
       </Card>
 
       <Card title="Two-step login" text="After your password, signing in also asks for a 6-digit code from an app on your phone. A stolen password alone can then not open your account.">
