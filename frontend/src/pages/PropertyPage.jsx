@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import ShareButton from '../components/ShareButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   MapPin,
@@ -7,7 +8,6 @@ import {
   Bath,
   Maximize,
   Calendar,
-  Share2,
   CheckCircle2,
   ShieldCheck,
   Dumbbell,
@@ -161,7 +161,6 @@ const PropertyPage = () => {
   const [property, setProperty] = useState(null)
   const [similar, setSimilar] = useState([])
   const [error, setError] = useState(null)
-  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -221,21 +220,6 @@ const PropertyPage = () => {
   const mapQuery = [p.locality, p.city, p.state, p.pincode].filter(Boolean).join(', ')
   const listedBy = { owner: 'Owner', builder: 'Builder', consultant: 'Consultant' }[p.lister.role] || 'Nestnbest'
 
-  const share = async () => {
-    const url = window.location.href
-    if (navigator.share) {
-      navigator.share({ title: p.title, url }).catch(() => {})
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      window.prompt('Copy this link:', url)
-    }
-  }
-
   return (
     <div className="w-full bg-slate-50 pt-28">
       {/* Breadcrumb */}
@@ -294,10 +278,11 @@ const PropertyPage = () => {
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 {p.status === 'live' && <HeartButton propertyId={p.id} variant="pill" />}
-                <button onClick={share} className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                  <Share2 size={16} />
-                  {copied ? 'Link copied' : 'Share'}
-                </button>
+                <ShareButton
+                  title={p.title}
+                  text={`${p.title} - ${p.priceDisplay}, ${p.location}. See it on Nestnbest:`}
+                  className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                />
               </div>
             </div>
           </div>
