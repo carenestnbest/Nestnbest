@@ -356,7 +356,7 @@ const PropertyPage = () => {
 
           {/* Sidebar */}
           <aside className="space-y-6">
-            {p.status === 'live' && <ContactPanel key={p.id} property={p} listedBy={listedBy} />}
+            {p.status === 'live' && <ContactPanel key={`contact-${p.id}`} property={p} listedBy={listedBy} />}
             {p.status === 'live' && <VisitPanel key={`visit-${p.id}`} property={p} />}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
               <h2 className="font-bold text-base mb-4" style={{ color: NAVY }}>Listed by</h2>
@@ -380,7 +380,7 @@ const PropertyPage = () => {
               )}
             </div>
 
-            {p.listingFor === 'sale' && p.priceAmount >= 100_000 && <EmiCalculator key={p.id} price={p.priceAmount} />}
+            {p.listingFor === 'sale' && p.priceAmount >= 100_000 && <EmiCalculator key={`emi-${p.id}`} price={p.priceAmount} />}
 
             <div className="rounded-2xl p-6" style={{ background: `linear-gradient(120deg, ${NAVY}, #2E5C10)` }}>
               <span className="w-11 h-11 rounded-xl flex items-center justify-center mb-4 bg-white/10">

@@ -447,3 +447,10 @@ Each account keeps its latest 200.
 - `services/emailTemplate.js` `renderEmail({ subject, text, canSwitchOff })` builds the HTML version of every email: Nestnbest header, the text as paragraphs, the first link to our own site as a button, a one-time code in large digits, and a footer.
 - `sendEmail` sends both the plain text and the HTML. Everything typed by people is escaped, so it can never become HTML.
 - Staff can look at samples at `/api/admin/email-preview` (made-up content).
+
+## Going online (30 Dec)
+
+- `DEPLOY.md` (this folder): the step-by-step checklist for putting the site on the internet, backups, updates and common problems.
+- `.env.production.example`: the settings for the live server, with every value explained.
+- `npm run check-live`: reads the settings and the database and prints OK / WARN / FAIL lines (production mode, secret, addresses, email login, database updates, admin accounts and two-step login, test accounts, photos folder, built website). It changes nothing and prints no secrets.
+- `npm run backup`: saves a compressed copy of the database in `backend/backups` (ignored by git) and keeps the newest 14.
