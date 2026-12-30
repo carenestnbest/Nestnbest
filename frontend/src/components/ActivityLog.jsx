@@ -21,6 +21,8 @@ const LABELS = {
   'user.role': ['Changed a user’s role', 'plain'],
   'user.delete': ['Deleted a user', 'bad'],
   'requirement.delete': ['Deleted a buyer requirement', 'bad'],
+  'announcement.on': ['Put an announcement on the website', 'plain'],
+  'announcement.off': ['Switched the announcement off', 'plain'],
   'review.hide': ['Hid a review', 'bad'],
   'review.show': ['Put a review back', 'plain'],
   'user.two_step_off': ['Turned off a user’s two-step login', 'plain'],

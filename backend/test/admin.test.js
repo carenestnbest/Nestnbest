@@ -303,3 +303,48 @@ test('the overview charts count new users, listings and leads per India day', as
   assert.deepEqual({ users: today.users, listings: today.listings, leads: today.leads }, { users: 1, listings: 1, leads: 1 })
   assert.equal(res.body.days.at(-4).users, 1)
 })
+
+test('an admin sets the announcement; visitors see it only while it is on and not past its end', async () => {
+  const visitor = makeClient()
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+
+  const mod = await signUp('moderator')
+  assert.equal((await mod.api('PUT', '/admin/announcement', { message: 'Hello', active: true })).status, 403)
+
+  const admin = await signUp('admin')
+  // Switching on needs a message; a button needs its text; the link cannot be a script or another kind of address
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: '', active: true })).body.error.fields[0].field, 'message')
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', linkUrl: '/projects', active: true })).body.error.fields[0].field, 'linkLabel')
+  for (const linkUrl of ['javascript:alert(1)', 'http://example.com', '//example.com', 'projects']) {
+    assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', linkUrl, linkLabel: 'See', active: true })).status, 400, linkUrl)
+  }
+
+  const saved = await admin.api('PUT', '/admin/announcement', { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'good', active: true })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.equal(saved.body.announcement.showing, true)
+  const shown = (await visitor('GET', '/meta/announcement')).body.announcement
+  assert.deepEqual({ ...shown, version: 0 }, { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'good', version: 0 })
+
+  // Changing only the colour keeps the version, so people who closed it are not shown it again; new words raise it
+  await admin.api('PUT', '/admin/announcement', { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'info', active: true })
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement.version, shown.version)
+  await admin.api('PUT', '/admin/announcement', { message: 'Site maintenance tonight at 11 pm', tone: 'warning', active: true })
+  const changed = (await visitor('GET', '/meta/announcement')).body.announcement
+  assert.equal(changed.version, shown.version + 1)
+  assert.equal(changed.linkUrl, null)
+
+  // Past its end time it stops by itself
+  await pool.query("UPDATE site_announcement SET ends_at = now() - interval '1 minute'")
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+  assert.equal((await admin.api('GET', '/admin/announcement')).body.announcement.showing, false)
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', active: true, endsAt: new Date(Date.now() - 60000).toISOString() })).body.error.fields[0].field, 'endsAt')
+
+  // Switched off: gone for visitors, the words are kept for next time, and both changes are in the activity log
+  const off = await admin.api('PUT', '/admin/announcement', { message: 'Site maintenance tonight at 11 pm', tone: 'warning', active: false })
+  assert.equal(off.body.announcement.showing, false)
+  assert.equal(off.body.announcement.message, 'Site maintenance tonight at 11 pm')
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+  const log = (await admin.api('GET', '/admin/activity')).body.actions.map((a) => a.action)
+  assert.equal(log.includes('announcement.on'), true)
+  assert.equal(log[0], 'announcement.off')
+})

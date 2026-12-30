@@ -192,7 +192,7 @@ const BlogDetail = () => {
 
           {/* Sidebar */}
           <aside className="lg:col-span-1">
-            <div className="sticky top-24 space-y-6">
+            <div className="sticky space-y-6" style={{ top: "calc(6rem + var(--announce-h, 0px))" }}>
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
                 <h3 className="font-bold text-base mb-4" style={{ color: NAVY }}>In this article</h3>
                 <ol className="space-y-3">

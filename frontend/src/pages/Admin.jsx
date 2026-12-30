@@ -38,6 +38,7 @@ import {
   Landmark,
   FileText,
   History,
+  Megaphone,
   Star,
   ClipboardList,
 } from 'lucide-react'
@@ -46,6 +47,7 @@ import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
 import AdminTrends from '../components/AdminTrends'
 import ReviewsAdmin from '../components/ReviewsAdmin'
+import AnnouncementAdmin from '../components/AnnouncementAdmin'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
 const NAVY = '#193C06'
@@ -1486,7 +1488,7 @@ const Admin = () => {
     { id: 'requirements', label: 'Requirements', icon: ClipboardList },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'activity', label: 'Activity', icon: History }] : []),
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1610,6 +1612,7 @@ const Admin = () => {
           {tab === 'projects' && <ProjectsTab />}
           {tab === 'reports' && <ReportsTab />}
           {tab === 'reviews' && <ReviewsAdmin />}
+          {tab === 'announcement' && isAdmin && <AnnouncementAdmin />}
           {tab === 'requirements' && <RequirementsAdmin />}
           {tab === 'messages' && <MessagesTab />}
           {tab === 'blog' && <BlogManager canDelete={isAdmin} />}
