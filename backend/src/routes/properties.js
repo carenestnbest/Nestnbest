@@ -9,7 +9,7 @@ import { optionalAuth, requireAuth, requireRole, requireVerified } from '../midd
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
-import { checkPriceDrop } from '../services/priceDrops.js'
+import { checkPriceDrop, priceDropOf } from '../services/priceDrops.js'
 
 const router = Router()
 
@@ -139,6 +139,8 @@ export const toPublicProperty = (row, images = []) => ({
   priceUnit: row.price_unit,
   priceAmount: Number(row.price_amount),
   priceDisplay: formatPrice(row),
+  // { wasDisplay, percent, at } for 30 days after the price came down; otherwise null
+  priceDrop: row.status === 'live' ? priceDropOf(row) : null,
   priceNegotiable: row.price_negotiable,
   securityDeposit: row.security_deposit,
   superArea: row.super_area === null ? null : Number(row.super_area),
@@ -273,7 +275,7 @@ export const toCard = (row, images = []) => {
   const p = toPublicProperty(row, images)
   return {
     id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
-    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount,
+    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop,
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),
@@ -482,7 +484,11 @@ router.put('/:id', requireAuth, async (req, res) => {
     row.rejection_reason = null
   }
   // A sale price and a monthly rent cannot be compared, so the remembered price is forgotten
-  if (row.listing_for !== property.listing_for) row.shown_price = null
+  if (row.listing_for !== property.listing_for) {
+    row.shown_price = null
+    row.previous_price = null
+    row.price_dropped_at = null
+  }
 
   const columns = Object.keys(row)
   const { rows } = await query(

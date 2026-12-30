@@ -97,6 +97,21 @@ test('buyers who saved a listing are told when it comes back cheaper', async () 
   assert.equal(note.body, 'Now ₹1.8 Crore, was ₹2 Crore.')
   assert.match(note.link, new RegExp(`^/property/lake-villa-${id}$`))
   assert.equal((await other.api('GET', '/me/notifications')).body.notifications.length, 0)
+
+  // The listing now carries a "Price reduced" badge, on its page and on search cards
+  const page = await other.api('GET', `/properties/${id}`)
+  assert.deepEqual({ was: page.body.property.priceDrop.wasDisplay, percent: page.body.property.priceDrop.percent }, { was: '₹2 Crore', percent: 10 })
+  const cards = await other.api('GET', '/properties?city=Noida')
+  assert.equal(cards.body.properties[0].priceDrop.wasDisplay, '₹2 Crore')
+
+  // After 30 days the badge is gone, and a later price rise removes it at once
+  await pool.query("UPDATE properties SET price_dropped_at = now() - interval '31 days' WHERE id = $1", [id])
+  assert.equal((await other.api('GET', `/properties/${id}`)).body.property.priceDrop, null)
+  await pool.query('UPDATE properties SET price_dropped_at = now() WHERE id = $1', [id])
+  await owner.api('PUT', `/properties/${id}`, details({ price: '1.9' }))
+  await admin.api('POST', `/admin/properties/${id}/approve`)
+  await settle()
+  assert.equal((await other.api('GET', `/properties/${id}`)).body.property.priceDrop, null)
 })
 
 test('no alert for a higher price, a tiny cut, or a switch between sale and rent', async () => {

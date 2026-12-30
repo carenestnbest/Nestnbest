@@ -30,6 +30,7 @@ import {
   User,
   Flame,
   EyeOff,
+  TrendingDown,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
@@ -279,6 +280,14 @@ const PropertyPage = () => {
             <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 flex-shrink-0">
               <div className="lg:text-right">
                 <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
+                {p.priceDrop && (
+                  <p className="flex items-center lg:justify-end gap-2 mt-1 text-sm">
+                    <span className="text-slate-400 line-through">{p.priceDrop.wasDisplay}</span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
+                      <TrendingDown size={13} /> Price reduced{p.priceDrop.percent >= 1 ? ` ${p.priceDrop.percent}%` : ''}
+                    </span>
+                  </p>
+                )}
                 <p className="text-slate-500 text-xs mt-0.5">
                   {[p.listingFor === 'sale' && area && `₹${Math.round(p.priceAmount / area).toLocaleString('en-IN')} per ${p.areaUnit}`, p.priceNegotiable && 'Negotiable'].filter(Boolean).join(' · ')}
                 </p>
