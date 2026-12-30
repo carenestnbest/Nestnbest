@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2, TrendingDown } from 'lucide-react'
+import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2, TrendingDown, Star } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 import { areaText, propertyLink } from '../lib/search'
 import HeartButton from './HeartButton'
@@ -22,9 +22,16 @@ const PropertyCard = ({ property: p, compact = false }) => (
           <span className="text-xs mt-2">No photos yet</span>
         </div>
       )}
-      <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold text-white bg-black/60">
-        {p.listingFor === 'rent' ? 'For Rent' : 'For Sale'}
-      </span>
+      <div className="absolute top-3 left-3 right-14 flex flex-wrap items-center gap-1.5">
+        <span className="px-3 py-1 rounded-full text-xs font-bold text-white bg-black/60">
+          {p.listingFor === 'rent' ? 'For Rent' : 'For Sale'}
+        </span>
+        {p.featured && (
+          <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-amber-900 bg-amber-300 shadow">
+            <Star size={12} fill="currentColor" /> Featured
+          </span>
+        )}
+      </div>
       {p.priceDrop && (
         <span className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-white bg-emerald-600 shadow">
           <TrendingDown size={13} /> Price reduced

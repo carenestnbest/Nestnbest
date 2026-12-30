@@ -138,6 +138,9 @@ export const toPublicProperty = (row, images = []) => ({
   price: Number(row.price_value),
   priceUnit: row.price_unit,
   priceAmount: Number(row.price_amount),
+  // Put in front by the team until this moment (see Admin → Listings → Manage)
+  featured: row.status === 'live' && Boolean(row.featured_until) && new Date(row.featured_until) > new Date(),
+  featuredUntil: row.featured_until || null,
   priceDisplay: formatPrice(row),
   // { wasDisplay, percent, at } for 30 days after the price came down; otherwise null
   priceDrop: row.status === 'live' ? priceDropOf(row) : null,
@@ -275,7 +278,7 @@ export const toCard = (row, images = []) => {
   const p = toPublicProperty(row, images)
   return {
     id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
-    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop,
+    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop, featured: p.featured,
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),

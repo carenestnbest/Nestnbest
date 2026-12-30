@@ -338,6 +338,26 @@ router.post('/properties/:id/take-down', async (req, res) => {
   res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })
 })
 
+// POST /api/admin/properties/:id/feature  { days: 7 | 15 | 30 | 0 } — 0 takes the listing out of the featured row
+router.post('/properties/:id/feature', async (req, res) => {
+  const { days } = z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(15), z.literal(30)]) }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  if (days > 0 && before.status !== 'live') throw new ApiError(409, 'Only a live listing can be featured.', 'not_live')
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE properties SET featured_until = ${days > 0 ? `now() + make_interval(days => $2)` : 'NULL'} WHERE id = $1`,
+      days > 0 ? [before.id, days] : [before.id],
+    )
+    await logAction(client, {
+      adminId: req.user.id, action: days > 0 ? 'property.feature' : 'property.unfeature', targetType: 'property', targetId: before.id,
+      note: days > 0 ? `${days} days` : null,
+    })
+  })
+  const row = await findPropertyWithOwner(before.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })
+})
+
 // POST /api/admin/properties/:id/delete  { reason } — admins only; removes the listing and its photos for good
 router.post('/properties/:id/delete', requireRole('admin'), async (req, res) => {
   const { reason } = z.object({ reason: reasonSchema }).parse(req.body)

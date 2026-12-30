@@ -107,7 +107,7 @@ export const FILTERS = [
 ]
 
 export const SORTS = [
-  { value: 'newest', label: 'Newest First' },
+  { value: 'newest', label: 'Featured, then newest' },
   { value: 'price_asc', label: 'Price: Low to High' },
   { value: 'price_desc', label: 'Price: High to Low' },
   { value: 'area_asc', label: 'Area: Low to High' },

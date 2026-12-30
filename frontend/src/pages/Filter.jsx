@@ -25,6 +25,7 @@ import {
   Bell,
   BellRing,
   Scale,
+  Star,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -136,6 +137,7 @@ const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
 
         <div className="flex-1 min-w-0 p-5">
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+            {p.featured && <Pill text="Featured" bg="#FCD34D" color="#78350F" icon={Star} />}
             <Pill text={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} bg="#EFF6FF" color="#1D4ED8" />
             {p.priceDrop && <Pill text="Price reduced" bg="#D1FAE5" color="#047857" />}
             {p.hasRera && <Pill text="RERA number given" bg="#ECFDF5" color="#047857" icon={ShieldCheck} />}
