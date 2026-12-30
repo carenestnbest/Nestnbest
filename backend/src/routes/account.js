@@ -7,6 +7,7 @@ import { rateLimit } from 'express-rate-limit'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
+import { NOTIFICATION_KINDS } from '../services/notifier.js'
 import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
@@ -235,6 +236,25 @@ router.delete('/searches/:id', async (req, res) => {
 const name = (label, min = 1) => z.string().trim().min(min, `${label} is required`).max(60)
 
 // PATCH /api/me/profile — name only. Email and phone are sign-in details that were
+// ---------------------------------------------------------------------------
+// Notification settings: which alerts arrive by email and in the bell
+// ---------------------------------------------------------------------------
+const SETTING_KEYS = NOTIFICATION_KINDS.flatMap((kind) => [`${kind}.email`, `${kind}.bell`])
+
+// GET /api/me/notification-settings — what is switched off, e.g. ["searches.email"]
+router.get('/notification-settings', async (req, res) => {
+  const { rows } = await query('SELECT notifications_off FROM users WHERE id = $1', [req.user.id])
+  res.json({ off: rows[0].notifications_off, kinds: NOTIFICATION_KINDS })
+})
+
+// PUT /api/me/notification-settings  { off: ["searches.email", ...] } — replaces the whole list
+router.put('/notification-settings', async (req, res) => {
+  const { off } = z.object({ off: z.array(z.enum(SETTING_KEYS)).max(SETTING_KEYS.length) }).parse(req.body)
+  const unique = [...new Set(off)]
+  await query('UPDATE users SET notifications_off = $1 WHERE id = $2', [unique, req.user.id])
+  res.json({ off: unique, kinds: NOTIFICATION_KINDS })
+})
+
 // verified at sign-up, so they are not changed here.
 router.patch('/profile', async (req, res) => {
   const data = z

@@ -9,7 +9,7 @@ import { optionalAuth, requireAuth, requireRole, requireVerified } from '../midd
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
-import { checkPriceDrop } from '../services/priceDrops.js'
+import { checkPriceDrop, priceDropOf } from '../services/priceDrops.js'
 
 const router = Router()
 
@@ -138,7 +138,12 @@ export const toPublicProperty = (row, images = []) => ({
   price: Number(row.price_value),
   priceUnit: row.price_unit,
   priceAmount: Number(row.price_amount),
+  // Put in front by the team until this moment (see Admin → Listings → Manage)
+  featured: row.status === 'live' && Boolean(row.featured_until) && new Date(row.featured_until) > new Date(),
+  featuredUntil: row.featured_until || null,
   priceDisplay: formatPrice(row),
+  // { wasDisplay, percent, at } for 30 days after the price came down; otherwise null
+  priceDrop: row.status === 'live' ? priceDropOf(row) : null,
   priceNegotiable: row.price_negotiable,
   securityDeposit: row.security_deposit,
   superArea: row.super_area === null ? null : Number(row.super_area),
@@ -273,7 +278,7 @@ export const toCard = (row, images = []) => {
   const p = toPublicProperty(row, images)
   return {
     id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
-    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount,
+    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop, featured: p.featured,
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),
@@ -332,7 +337,7 @@ router.get('/cities', async (req, res) => {
 // GET /api/properties/experts — builders and consultants with live listings, for the home page
 router.get('/experts', async (req, res) => {
   const { rows } = await query(
-    `SELECT u.first_name, u.last_name, u.role, u.created_at, count(*)::int AS listings,
+    `SELECT u.id, u.first_name, u.last_name, u.role, u.created_at, count(*)::int AS listings,
             array_remove(array_agg(DISTINCT p.city), NULL) AS cities, array_agg(DISTINCT p.category) AS categories
      FROM users u JOIN properties p ON p.owner_id = u.id AND p.status = 'live'
      WHERE u.status = 'active' AND u.role IN ('builder', 'consultant')
@@ -340,7 +345,7 @@ router.get('/experts', async (req, res) => {
   )
   res.json({
     experts: rows.map((r) => ({
-      name: `${r.first_name} ${r.last_name}`, role: r.role, listings: r.listings,
+      id: r.id, name: `${r.first_name} ${r.last_name}`, role: r.role, listings: r.listings,
       cities: r.cities.slice(0, 3), categories: r.categories, memberSince: r.created_at,
     })),
   })
@@ -457,6 +462,8 @@ router.get('/:id', optionalAuth, async (req, res) => {
     name: ['builder', 'consultant'].includes(owner.role) ? `${owner.first_name} ${owner.last_name}` : owner.first_name,
     role: owner.role,
     memberSince: owner.created_at,
+    // Builders and consultants have a public profile page; private owners do not
+    profileId: ['builder', 'consultant'].includes(owner.role) ? property.owner_id : null,
   }
   if (!canSeeAll) {
     for (const key of ['contactName', 'contactPhone', 'contactEmail', 'contactTime', 'ownerId', 'rejectionReason', 'views']) delete result[key]
@@ -482,7 +489,11 @@ router.put('/:id', requireAuth, async (req, res) => {
     row.rejection_reason = null
   }
   // A sale price and a monthly rent cannot be compared, so the remembered price is forgotten
-  if (row.listing_for !== property.listing_for) row.shown_price = null
+  if (row.listing_for !== property.listing_for) {
+    row.shown_price = null
+    row.previous_price = null
+    row.price_dropped_at = null
+  }
 
   const columns = Object.keys(row)
   const { rows } = await query(

@@ -158,3 +158,24 @@ test('other pages get the website, private ones marked noindex, and the API stil
   assert.equal(api.status, 404)
   assert.match(api.body.error.message, /Route not found/)
 })
+
+test('an address with no page answers 404 with the website, so visitors see "not found" and Google drops it', async () => {
+  const missing = await page('/no-such-page')
+  assert.equal(missing.status, 404)
+  assert.match(missing.text, /<title>Page not found \| Nestnbest/)
+  assert.match(missing.text, /noindex/)
+  assert.match(missing.text, /<div id="root">/) // still the website, which draws its own "not found" screen
+  assert.equal((await page('/about/extra')).status, 404)
+
+  // Every real page still answers 200, with or without a trailing slash
+  for (const real of ['/about', '/about/', '/help', '/insight', '/blog', '/projects', '/compare', '/privacy', '/terms', '/cookies', '/career', '/contact', '/auth', '/dashboard', '/account', '/post-property', '/reset-password']) {
+    assert.equal((await page(real)).status, 200, real)
+  }
+
+  // A profile page exists only for a builder or consultant
+  const builder = await signUp('builder')
+  const owner = await signUp('owner')
+  assert.equal((await page(`/lister/${builder.user.id}`)).status, 200)
+  assert.equal((await page(`/lister/${owner.user.id}`)).status, 404)
+  assert.equal((await page('/lister/00000000-0000-4000-8000-000000000000')).status, 404)
+})

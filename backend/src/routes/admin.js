@@ -2,12 +2,14 @@
 // Moderators and admins review listings. Only admins manage users.
 import { Router } from 'express'
 import { z } from 'zod'
+import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireRole, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 import { checkPriceDrop } from '../services/priceDrops.js'
 import { turnOff } from '../services/twoStep.js'
+import { renderEmail } from '../services/emailTemplate.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { NATURAL_ORDER } from './meta.js'
@@ -52,6 +54,54 @@ const PROPERTY_WITH_OWNER = `
   FROM properties p JOIN users u ON u.id = p.owner_id`
 
 /* ---------- Overview ---------- */
+
+// GET /api/admin/email-preview?kind=enquiry — shows what our emails look like, with made-up content.
+// Open it in the browser while signed in as staff: http://localhost:5173/api/admin/email-preview
+const EMAIL_SAMPLES = {
+  enquiry: {
+    subject: 'New enquiry for "3 BHK flat in Sector 62"', canSwitchOff: true,
+    text: `Hi Ravi,\n\nMeena Kumar is interested in your listing "3 BHK flat in Sector 62".\n\nMessage: Is it still available? Can I visit on Sunday?\n\nPhone: +91 98XXXXXX10\nEmail: meena@example.com\n\nReply soon: buyers usually choose the first owner who answers.\n\nSee all your leads: ${config.appUrl}/dashboard?tab=leads`,
+  },
+  code: { subject: 'Your Nestnbest verification code', text: '482913 is your Nestnbest verification code. It is valid for 10 minutes. Do not share it with anyone.' },
+  password: {
+    subject: 'Reset your Nestnbest password',
+    text: `Hi Ravi,\n\nUse this link to set a new password. It is valid for 30 minutes.\n\n${config.appUrl}/reset-password?token=example\n\nIf you did not ask for this, you can ignore this email.`,
+  },
+  approved: {
+    subject: 'Your Nestnbest listing is live', canSwitchOff: true,
+    text: `Hi Ravi,\n\nYour listing "3 BHK flat in Sector 62" has been approved and is now live on Nestnbest.\n\nYou can manage it from your dashboard: ${config.appUrl}/dashboard`,
+  },
+  price: {
+    subject: 'Price reduced on a property you saved: Lake villa', canSwitchOff: true,
+    text: `Hi Meena,\n\nThe price of "Lake villa", which you saved on Nestnbest, has come down by about 10%.\n\nNow: ₹1.8 Crore\nWas: ₹2 Crore\n\nSee it here: ${config.appUrl}/property/lake-villa-example\n\nYou are getting this because the property is in your shortlist. Remove it from your shortlist to stop these messages.`,
+  },
+}
+router.get('/email-preview', (req, res) => {
+  const kinds = Object.keys(EMAIL_SAMPLES)
+  const kind = kinds.includes(req.query.kind) ? req.query.kind : kinds[0]
+  const links = kinds.map((k) => `<a href="?kind=${k}" style="margin-right:14px;color:${k === kind ? '#193C06' : '#1E88E5'};font-weight:${k === kind ? 700 : 400};">${k}</a>`).join('')
+  // This page is only our own HTML with made-up content, so its inline styles are allowed here
+  res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+  res.set('Cache-Control', 'no-store')
+  res.type('html').send(
+    renderEmail(EMAIL_SAMPLES[kind]).replace('<body style="', `<body data-preview style="`).replace(/(<body[^>]*>)/, `$1<p style="margin:0;padding:14px 18px;background:#fff;border-bottom:1px solid #e2e8f0;font-family:Arial,sans-serif;font-size:14px;">Email preview (made-up content): ${links}</p>`),
+  )
+})
+
+// GET /api/admin/stats/daily — new users, new listings and new buyer contacts for each of the last 30 days (India time)
+router.get('/stats/daily', async (req, res) => {
+  const day = (column) => `(${column} AT TIME ZONE 'Asia/Kolkata')::date`
+  const today = "(now() AT TIME ZONE 'Asia/Kolkata')::date"
+  const { rows } = await query(
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+            (SELECT count(*)::int FROM users u WHERE ${day('u.created_at')} = d.day) AS users,
+            (SELECT count(*)::int FROM properties p WHERE ${day('p.created_at')} = d.day) AS listings,
+            (SELECT count(*)::int FROM leads l WHERE ${day('l.created_at')} = d.day) AS leads
+     FROM (SELECT generate_series(${today} - 29, ${today}, interval '1 day')::date AS day) d ORDER BY d.day`,
+  )
+  const sum = (field) => rows.reduce((total, r) => total + r[field], 0)
+  res.json({ period: 30, days: rows, totals: { users: sum('users'), listings: sum('listings'), leads: sum('leads') } })
+})
 
 // GET /api/admin/stats
 router.get('/stats', async (req, res) => {
@@ -333,6 +383,26 @@ router.post('/properties/:id/take-down', async (req, res) => {
   const before = await findPropertyWithOwner(req.params.id)
   await withTransaction((client) => takeDown(client, { before, adminId: req.user.id, reason }))
   tellOwner(before, reason)
+  const row = await findPropertyWithOwner(before.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })
+})
+
+// POST /api/admin/properties/:id/feature  { days: 7 | 15 | 30 | 0 } — 0 takes the listing out of the featured row
+router.post('/properties/:id/feature', async (req, res) => {
+  const { days } = z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(15), z.literal(30)]) }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  if (days > 0 && before.status !== 'live') throw new ApiError(409, 'Only a live listing can be featured.', 'not_live')
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE properties SET featured_until = ${days > 0 ? `now() + make_interval(days => $2)` : 'NULL'} WHERE id = $1`,
+      days > 0 ? [before.id, days] : [before.id],
+    )
+    await logAction(client, {
+      adminId: req.user.id, action: days > 0 ? 'property.feature' : 'property.unfeature', targetType: 'property', targetId: before.id,
+      note: days > 0 ? `${days} days` : null,
+    })
+  })
   const row = await findPropertyWithOwner(before.id)
   const images = await loadImages([row.id])
   res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row) } })

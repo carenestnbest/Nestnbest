@@ -257,6 +257,16 @@ router.get('/', async (req, res) => {
   res.json({ projects, total: total.rows[0].count, page, pageSize: PAGE_SIZE })
 })
 
+// Live projects of one lister, for their profile page
+export const liveProjectsOf = async (ownerId) => {
+  const { rows } = await query(
+    `SELECT p.*, ${LIVE_LISTINGS} FROM projects p JOIN users u ON u.id = p.owner_id
+     WHERE ${PUBLIC} AND p.owner_id = $1 ORDER BY p.published_at DESC NULLS LAST, p.id LIMIT 12`,
+    [ownerId],
+  )
+  return (await withImages(rows)).map(({ ownerId: hidden, rejectionReason, ...project }) => project)
+}
+
 // GET /api/projects/:id — the public sees live projects; the lister and the team see any status
 router.get('/:id', optionalAuth, async (req, res) => {
   const row = await findProject(req.params.id)

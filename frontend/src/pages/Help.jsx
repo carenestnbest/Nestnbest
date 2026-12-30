@@ -40,6 +40,10 @@ const TOPICS = [
         a: 'Yes. Tick "Compare" on up to three properties in the search results or in your shortlist, then open the comparison to see them side by side.',
       },
       {
+        q: 'I cannot find what I want. Can owners come to me?',
+        a: 'Yes. In Account → My requirements, post what you are looking for: the kind of property, the city, your budget. Owners and agents see it without your phone number or email. When one of them has something suitable, they write to you with their name and phone, and you decide whom to call.',
+      },
+      {
         q: 'Is there a limit on how many owners I can contact?',
         a: 'To stop spam, each account can contact a limited number of new listings per day. If you reach the limit, you can continue the next day.',
       },
@@ -80,6 +84,10 @@ const TOPICS = [
       {
         q: 'Where do I see the buyers who contacted me?',
         a: 'In Dashboard → Leads. You can set a status for each buyer, keep private notes, and download the list for Excel. Visit requests are under Dashboard → Visits.',
+      },
+      {
+        q: 'Where do I find buyers who are looking for a property like mine?',
+        a: 'In Dashboard → Buyer requests. It lists what buyers and tenants have asked for. Click "I have this" to send a message; your name and phone number go to the buyer with it.',
       },
       {
         q: 'How do I know how my listing is doing?',

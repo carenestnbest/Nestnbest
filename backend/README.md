@@ -426,3 +426,31 @@ Each account keeps its latest 200.
 - Settings: `GET /api/me/two-step`, `POST /api/me/two-step/setup`, `/enable { code }`, `/disable { password, code }`.
 - The key is stored encrypted (with a key derived from `JWT_SECRET`, so changing `JWT_SECRET` means everyone sets two-step login up again); backup codes are stored as hashes. A code cannot be used twice; five wrong codes lock the second step for 15 minutes.
 - Lost phone and backup codes: another admin clicks Reset in Admin → Users (`POST /api/admin/users/:id/two-step-off`, logged), or on the server run `npm run two-step-off -- person@example.com`.
+
+## Notification settings (30 Dec)
+
+- Migration `024_notification_settings.sql` adds `users.notifications_off` (entries like `searches.email`, `leads.bell`).
+- Kinds: `leads`, `visits`, `listings`, `searches`, `prices`. `sendEmail({ notify: { kind } })` skips the email or the bell entry when the person switched it off.
+- Always sent (no kind): one-time codes, password resets, and a listing or project rejected, taken down or removed by the team.
+- `GET /api/me/notification-settings`, `PUT /api/me/notification-settings { off: [...] }`.
+
+## Buyer requirements (30 Dec)
+
+- Migration `025_requirements.sql`: `requirements` and `requirement_responses`.
+- Buyer: `POST /api/requirements`, `GET /api/requirements/mine` (with the answers), `POST /api/requirements/:id/status { status }`, `DELETE /api/requirements/:id`. At most 5 open at a time; a request is shown to listers for 60 days.
+- Lister (owner, builder, consultant) and staff: `GET /api/requirements?city=&for=&category=&page=` shows open requests with the buyer's first name only, never their phone or email.
+- Lister: `POST /api/requirements/:id/respond { message, propertyId? }`, once per request, 20 a day. The buyer gets the message with the lister's name and phone (email and bell, kind `requirements`).
+- Staff can delete any requirement.
+
+## Branded emails (30 Dec)
+
+- `services/emailTemplate.js` `renderEmail({ subject, text, canSwitchOff })` builds the HTML version of every email: Nestnbest header, the text as paragraphs, the first link to our own site as a button, a one-time code in large digits, and a footer.
+- `sendEmail` sends both the plain text and the HTML. Everything typed by people is escaped, so it can never become HTML.
+- Staff can look at samples at `/api/admin/email-preview` (made-up content).
+
+## Going online (30 Dec)
+
+- `DEPLOY.md` (this folder): the step-by-step checklist for putting the site on the internet, backups, updates and common problems.
+- `.env.production.example`: the settings for the live server, with every value explained.
+- `npm run check-live`: reads the settings and the database and prints OK / WARN / FAIL lines (production mode, secret, addresses, email login, database updates, admin accounts and two-step login, test accounts, photos folder, built website). It changes nothing and prints no secrets.
+- `npm run backup`: saves a compressed copy of the database in `backend/backups` (ignored by git) and keeps the newest 14.

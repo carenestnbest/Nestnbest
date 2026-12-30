@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2 } from 'lucide-react'
+import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2, TrendingDown, Star } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 import { areaText, propertyLink } from '../lib/search'
 import HeartButton from './HeartButton'
@@ -22,9 +22,21 @@ const PropertyCard = ({ property: p, compact = false }) => (
           <span className="text-xs mt-2">No photos yet</span>
         </div>
       )}
-      <span className="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold text-white bg-black/60">
-        {p.listingFor === 'rent' ? 'For Rent' : 'For Sale'}
-      </span>
+      <div className="absolute top-3 left-3 right-14 flex flex-wrap items-center gap-1.5">
+        <span className="px-3 py-1 rounded-full text-xs font-bold text-white bg-black/60">
+          {p.listingFor === 'rent' ? 'For Rent' : 'For Sale'}
+        </span>
+        {p.featured && (
+          <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-amber-900 bg-amber-300 shadow">
+            <Star size={12} fill="currentColor" /> Featured
+          </span>
+        )}
+      </div>
+      {p.priceDrop && (
+        <span className="absolute bottom-3 left-3 flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-white bg-emerald-600 shadow">
+          <TrendingDown size={13} /> Price reduced
+        </span>
+      )}
       <HeartButton propertyId={p.id} className="absolute top-3 right-3" />
     </div>
 
@@ -49,7 +61,10 @@ const PropertyCard = ({ property: p, compact = false }) => (
         </div>
       )}
       <div className={`mt-auto flex items-center justify-between gap-3 ${compact ? '' : 'pt-4 border-t border-slate-100'}`}>
-        <p className={`${compact ? 'text-sm' : 'text-xl'} font-bold`} style={{ color: NAVY }}>{p.priceDisplay}</p>
+        <p className={`${compact ? 'text-sm' : 'text-xl'} font-bold`} style={{ color: NAVY }}>
+          {p.priceDisplay}
+          {p.priceDrop && <span className="block text-xs font-medium text-slate-400 line-through">{p.priceDrop.wasDisplay}</span>}
+        </p>
         {!compact && (
           <span className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-[#193C06] whitespace-nowrap">
             View Details

@@ -5,6 +5,7 @@
 import nodemailer from 'nodemailer'
 import config from '../config.js'
 import { query } from '../db/pool.js'
+import { renderEmail } from './emailTemplate.js'
 
 let transporter = null
 if (config.smtp.host) {
@@ -42,16 +43,33 @@ const saveNotification = async (to, subject, text, notify) => {
   ).catch(() => {})
 }
 
+// The kinds of alert a person can switch off in Account -> Profile. Anything sent without a kind
+// (one-time codes, password resets, a listing rejected or taken down by the team) always goes out.
+export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements']
+
+// What the account behind an email address has switched off, e.g. ['searches.email']
+const switchedOff = async (to) => {
+  const { rows } = await query('SELECT notifications_off FROM users WHERE lower(email) = lower($1)', [to]).catch(() => ({ rows: [] }))
+  return rows[0]?.notifications_off || []
+}
+
 export const sendEmail = async ({ to, subject, text, notify }) => {
+  const off = notify?.kind ? await switchedOff(to) : []
+  const wantsEmail = !off.includes(`${notify?.kind}.email`)
+  const wantsBell = !off.includes(`${notify?.kind}.bell`)
+  // The branded version; the plain text goes along for mail programs that do not show HTML
+  const html = renderEmail({ subject, text, canSwitchOff: Boolean(notify?.kind) })
   // Started first and not waited for here, so the email itself is never held up by it
-  const saved = notify ? saveNotification(to, subject, text, notify) : null
+  const saved = notify && wantsBell ? saveNotification(to, subject, text, notify) : null
   try {
-    if (config.env === 'test') {
-      testOutbox.push({ to, subject, text })
+    if (!wantsEmail) {
+      // The person asked not to be emailed about this
+    } else if (config.env === 'test') {
+      testOutbox.push({ to, subject, text, html })
     } else if (!transporter) {
       logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
     } else {
-      await transporter.sendMail({ from: config.smtp.from, to, subject, text })
+      await transporter.sendMail({ from: config.smtp.from, to, subject, text, html })
     }
   } finally {
     await saved
@@ -84,6 +102,8 @@ export const sendListingDecision = async ({ to, name, title, approved, reason, l
   await sendEmail({
     to,
     notify: {
+      // An approval can be switched off; a refusal always reaches the lister
+      kind: approved ? 'listings' : undefined,
       link,
       title: approved ? `"${title}" is approved and live` : `"${title}" was not approved`,
       body: approved ? 'Buyers can now see it on Nestnbest.' : `Reason: ${reason}`,
@@ -109,7 +129,7 @@ export const sendListingTakenDown = async ({ to, name, title, reason, deleted })
 export const sendListingExpired = async ({ to, name, title }) => {
   await sendEmail({
     to,
-    notify: { link: '/dashboard', body: 'Buyers can no longer see it. Renew it with one click if it is still available.' },
+    notify: { kind: 'listings', link: '/dashboard', body: 'Buyers can no longer see it. Renew it with one click if it is still available.' },
     subject: `Your listing "${title}" has expired`,
     text: `Hi ${name},\n\nYour listing "${title}" has been on Nestnbest for ${config.listingDays} days, so it is no longer shown to buyers.\n\nIf the property is still available, renew it with one click from your dashboard: ${config.appUrl}/dashboard`,
   })
@@ -117,13 +137,13 @@ export const sendListingExpired = async ({ to, name, title }) => {
 
 // One email for every step of a visit: asked, confirmed, new time suggested, declined, cancelled
 export const sendVisitUpdate = async ({ to, name, subject, lines, link }) => {
-  await sendEmail({ to, subject, text: `Hi ${name},\n\n${lines.join('\n\n')}`, notify: { link } })
+  await sendEmail({ to, subject, text: `Hi ${name},\n\n${lines.join('\n\n')}`, notify: { kind: 'visits', link } })
 }
 
 export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPhone, buyerEmail, message }) => {
   await sendEmail({
     to,
-    notify: { link: '/dashboard?tab=leads', body: `${buyerName}: ${message}` },
+    notify: { kind: 'leads', link: '/dashboard?tab=leads', body: `${buyerName}: ${message}` },
     subject: `New enquiry for "${title}"`,
     text: `Hi ${ownerName},\n\n${buyerName} is interested in your listing "${title}".\n\nMessage: ${message}\n\nPhone: ${buyerPhone || 'not given'}\nEmail: ${buyerEmail}\n\nReply soon: buyers usually choose the owner who answers first.\n\nYour dashboard: ${config.appUrl}/dashboard`,
   })

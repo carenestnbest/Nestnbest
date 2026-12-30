@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import ShareButton from '../components/ShareButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { MapPin, Building2, ShieldCheck, CalendarDays, Home, Layers, Ruler, CheckCircle2, AlertCircle, ChevronRight } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -107,9 +108,16 @@ const ProjectPage = () => {
                 {[p.address, p.location, p.pincode].filter(Boolean).join(', ')}
               </p>
             </div>
-            <div className="lg:text-right flex-shrink-0">
-              <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
-              <p className="text-slate-500 text-xs mt-0.5">{p.stage}</p>
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 flex-shrink-0">
+              <div className="lg:text-right">
+                <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
+                <p className="text-slate-500 text-xs mt-0.5">{p.stage}</p>
+              </div>
+              <ShareButton
+                title={p.name}
+                text={`${p.name} by ${p.builderName}, ${p.location}. See it on Nestnbest:`}
+                className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+              />
             </div>
           </div>
           {facts.length > 0 && (

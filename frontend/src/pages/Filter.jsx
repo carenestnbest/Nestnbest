@@ -25,6 +25,7 @@ import {
   Bell,
   BellRing,
   Scale,
+  Star,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
@@ -136,7 +137,9 @@ const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
 
         <div className="flex-1 min-w-0 p-5">
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+            {p.featured && <Pill text="Featured" bg="#FCD34D" color="#78350F" icon={Star} />}
             <Pill text={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} bg="#EFF6FF" color="#1D4ED8" />
+            {p.priceDrop && <Pill text="Price reduced" bg="#D1FAE5" color="#047857" />}
             {p.hasRera && <Pill text="RERA number given" bg="#ECFDF5" color="#047857" icon={ShieldCheck} />}
             {p.constructionStatus && <Pill text={p.constructionStatus} bg="#F1F5F9" color="#334155" icon={Clock} />}
             {p.postedBy && <Pill text={`By ${p.postedBy}`} bg="#F1F5F9" color="#334155" />}
@@ -152,6 +155,7 @@ const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
             </div>
             <div className="sm:text-right flex-shrink-0">
               <div className="font-bold text-xl whitespace-nowrap" style={{ color: NAVY }}>{p.priceDisplay}</div>
+              {p.priceDrop && <div className="text-xs text-slate-400 line-through whitespace-nowrap">{p.priceDrop.wasDisplay}</div>}
               <div className="text-xs text-slate-500">{p.subType}{p.priceNegotiable ? ' · Negotiable' : ''}</div>
             </div>
           </div>

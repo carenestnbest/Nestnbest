@@ -199,6 +199,7 @@ test('a buyer enquires about a project and it reaches the builder\'s leads', asy
 
   testOutbox.length = 0
   assert.equal((await ask(buyer)).status, 201)
+  await new Promise((resolve) => setTimeout(resolve, 100)) // the email goes out just after the answer
   assert.ok(testOutbox.some((m) => m.to === builder.user.email && m.subject.includes('Green Meadows')))
   // Asking again changes the same lead
   assert.equal((await ask(buyer, { message: 'Is a 3 BHK available?' })).status, 200)

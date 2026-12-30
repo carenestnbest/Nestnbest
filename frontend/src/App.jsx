@@ -1,4 +1,5 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
+import ErrorBoundary from './components/ErrorBoundary'
 import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
@@ -27,6 +28,7 @@ const Auth = lazy(() => import('./pages/Auth'))
 const Insight = lazy(() => import('./pages/Insight'))
 const Help = lazy(() => import('./pages/Help'))
 const Area = lazy(() => import('./pages/Area'))
+const Lister = lazy(() => import('./pages/Lister'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const PostProperty = lazy(() => import('./pages/PostProperty'))
 const BlogDetail = lazy(() => import('./pages/BlogDetail'))
@@ -84,6 +86,7 @@ const App = () => {
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}
           <main>
+            <ErrorBoundary key={location.pathname}>
             <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />
@@ -103,6 +106,7 @@ const App = () => {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />
               <Route path="/help" element={<Help />} />
+              <Route path="/lister/:id" element={<Lister />} />
               <Route path="/property-in/:city" element={<Area />} />
               <Route path="/property-in/:city/:locality" element={<Area />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
@@ -118,6 +122,7 @@ const App = () => {
               <Route path="*" element={<NotFound />} />
             </Routes>
             </Suspense>
+            </ErrorBoundary>
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}

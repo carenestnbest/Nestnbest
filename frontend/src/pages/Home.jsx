@@ -9,6 +9,7 @@ import ProjectRow from '../components/ProjectRow'
 // Every section shows live listings and hides itself while it has none.
 const Home = () => (
   <div className="overflow-x-clip">
+    <ListingRow title="Featured Properties" description="Hand-picked by our team" search="featured=1" viewAllText="View All Featured" />
     <ListingRow always title="Newly Added Properties" description="The latest homes, plots and commercial spaces" viewAllText="View All Properties" />
     <ListingRow
       title="New Launches and EOI Projects"

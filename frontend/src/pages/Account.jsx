@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react'
+import MyRequirements from '../components/MyRequirements'
+import NotificationSettings from '../components/NotificationSettings'
 import TwoStepBox from '../components/TwoStepBox'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
   CheckCircle2, Trash2, Search, ShieldCheck, Lock,
+  ClipboardList,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
@@ -20,6 +23,7 @@ const TABS = [
   { id: 'enquiries', label: 'My enquiries', icon: MessageSquare },
   { id: 'visits', label: 'My visits', icon: CalendarDays },
   { id: 'searches', label: 'Saved searches', icon: Bell },
+  { id: 'requirements', label: 'My requirements', icon: ClipboardList },
   { id: 'recent', label: 'Recently viewed', icon: Clock },
   { id: 'profile', label: 'Profile', icon: User },
 ]
@@ -502,6 +506,10 @@ const ProfileTab = () => {
         </form>
       </Card>
 
+      <Card title="Notifications" text="Choose what we tell you about, by email and in the bell at the top of the page.">
+        <NotificationSettings isLister={['owner', 'builder', 'consultant'].includes(user.role)} />
+      </Card>
+
       <Card title="Two-step login" text="After your password, signing in also asks for a 6-digit code from an app on your phone. A stolen password alone can then not open your account.">
         <TwoStepBox onChange={(on) => login({ ...user, twoStep: on })} />
       </Card>
@@ -609,6 +617,7 @@ const Account = () => {
         {tab === 'enquiries' && <EnquiriesTab />}
         {tab === 'visits' && <VisitsList side="buyer" />}
         {tab === 'searches' && <SearchesTab />}
+        {tab === 'requirements' && <MyRequirements />}
         {tab === 'recent' && <RecentTab />}
         {tab === 'profile' && <ProfileTab />}
       </div>

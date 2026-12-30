@@ -244,3 +244,62 @@ test('the activity log lists what staff did, newest first, for admins only', asy
   assert.equal((await admin.api('GET', '/admin/activity?group=downloads')).body.total, 0)
   assert.equal((await admin.api('GET', '/admin/activity?group=nonsense')).status, 400)
 })
+
+test('staff can feature a live listing; featured ones come first and carry a badge', async () => {
+  const owner = await signUp('owner')
+  const mod = await signUp('moderator')
+  const older = await post(owner, { title: 'Older villa' })
+  const newer = await post(owner, { title: 'Newer villa' })
+  const draft = await post(owner, { title: 'Waiting villa' })
+  await mod.api('POST', `/admin/properties/${older.id}/approve`)
+  await mod.api('POST', `/admin/properties/${newer.id}/approve`)
+  await pool.query("UPDATE properties SET published_at = now() - interval '5 days' WHERE id = $1", [older.id])
+
+  assert.equal((await owner.api('POST', `/admin/properties/${older.id}/feature`, { days: 7 })).status, 403)
+  assert.equal((await mod.api('POST', `/admin/properties/${draft.id}/feature`, { days: 7 })).status, 409)
+  assert.equal((await mod.api('POST', `/admin/properties/${older.id}/feature`, { days: 9 })).status, 400)
+
+  const visitor = (path) => fetch(base + path).then((r) => r.json())
+  assert.deepEqual((await visitor('/properties')).properties.map((p) => p.title), ['Newer villa', 'Older villa'])
+
+  const done = await mod.api('POST', `/admin/properties/${older.id}/feature`, { days: 7 })
+  assert.equal(done.status, 200)
+  assert.equal(done.body.property.featured, true)
+  const days = (new Date(done.body.property.featuredUntil) - Date.now()) / 86_400_000
+  assert.equal(days > 6.9 && days < 7.1, true)
+
+  const first = await visitor('/properties')
+  assert.deepEqual(first.properties.map((p) => [p.title, p.featured]), [['Older villa', true], ['Newer villa', false]])
+  // An order the visitor chose is respected
+  assert.deepEqual((await visitor('/properties?sort=newest')).properties.map((p) => p.title), ['Newer villa', 'Older villa'])
+  assert.deepEqual((await visitor('/properties?featured=1')).properties.map((p) => p.title), ['Older villa'])
+
+  // The time runs out, or the team removes it
+  await pool.query("UPDATE properties SET featured_until = now() - interval '1 minute' WHERE id = $1", [older.id])
+  assert.equal((await visitor('/properties?featured=1')).properties.length, 0)
+  await mod.api('POST', `/admin/properties/${older.id}/feature`, { days: 30 })
+  assert.equal((await mod.api('POST', `/admin/properties/${older.id}/feature`, { days: 0 })).body.property.featured, false)
+  const log = await pool.query("SELECT action, note FROM admin_actions WHERE action LIKE 'property.%feature' ORDER BY created_at")
+  assert.deepEqual(log.rows.map((r) => [r.action, r.note]), [['property.feature', '7 days'], ['property.feature', '30 days'], ['property.unfeature', null]])
+})
+
+test('the overview charts count new users, listings and leads per India day', async () => {
+  const owner = await signUp('owner')
+  const mod = await signUp('moderator')
+  const listing = await post(owner, { title: 'Garden villa' })
+  await pool.query("UPDATE properties SET status = 'live', published_at = now() WHERE id = $1", [listing.id])
+  const buyer = await signUp('buyer')
+  await buyer.api('POST', `/properties/${listing.id}/enquiries`, { message: 'Is it still available?' })
+  // One more user, 3 days ago and one 40 days ago (outside the chart)
+  await pool.query("UPDATE users SET created_at = now() - interval '3 days' WHERE id = $1", [buyer.user.id])
+  await pool.query("UPDATE users SET created_at = now() - interval '40 days' WHERE id = $1", [owner.user.id])
+
+  assert.equal((await owner.api('GET', '/admin/stats/daily')).status, 403)
+  const res = await mod.api('GET', '/admin/stats/daily')
+  assert.equal(res.status, 200)
+  assert.equal(res.body.days.length, 30)
+  assert.deepEqual(res.body.totals, { users: 2, listings: 1, leads: 1 })
+  const today = res.body.days.at(-1)
+  assert.deepEqual({ users: today.users, listings: today.listings, leads: today.leads }, { users: 1, listings: 1, leads: 1 })
+  assert.equal(res.body.days.at(-4).users, 1)
+})

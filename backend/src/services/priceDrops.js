@@ -12,6 +12,22 @@ const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replac
 // Same address as listingPath in routes/site.js
 const pathOf = (p) => `/${DETAIL_PATHS[p.category] || 'property'}/${slugOf(p.title) ? `${slugOf(p.title)}-` : ''}${p.id}`
 
+// How long a listing keeps its "Price reduced" badge
+export const BADGE_DAYS = 30
+
+// What the website shows for a recent price cut; null when there is none to show
+export const priceDropOf = (row) => {
+  if (!row.price_dropped_at || row.previous_price === null || row.previous_price === undefined) return null
+  const was = Number(row.previous_price)
+  const now = Number(row.price_amount)
+  if (now >= was || Date.now() - new Date(row.price_dropped_at).getTime() > BADGE_DAYS * 24 * 60 * 60 * 1000) return null
+  return {
+    wasDisplay: rupeesText(was) + (row.listing_for === 'rent' ? ' /month' : ''),
+    percent: Math.round(((was - now) / was) * 100),
+    at: row.price_dropped_at,
+  }
+}
+
 // 8500000 -> "₹85 Lakh", 12500000 -> "₹1.25 Crore", 25000 -> "₹25,000"
 export const rupeesText = (amount) => {
   const n = Number(amount)
@@ -32,7 +48,11 @@ export const checkPriceDrop = async (propertyId) => {
   const before = p.shown_price === null ? null : Number(p.shown_price)
   const now = Number(p.price_amount)
   if (before !== now) await query('UPDATE properties SET shown_price = price_amount WHERE id = $1', [p.id])
-  if (before === null || now > before * (1 - MIN_DROP)) return 0
+  const dropped = before !== null && now <= before * (1 - MIN_DROP)
+  // The listing carries a "Price reduced" badge after a cut; any other price change removes it
+  if (dropped) await query('UPDATE properties SET previous_price = $1, price_dropped_at = now() WHERE id = $2', [before, p.id])
+  else if (before !== now) await query('UPDATE properties SET previous_price = NULL, price_dropped_at = NULL WHERE id = $1', [p.id])
+  if (!dropped) return 0
 
   const savers = await query(
     `SELECT u.email, u.first_name FROM shortlists s JOIN users u ON u.id = s.user_id
@@ -49,7 +69,7 @@ export const checkPriceDrop = async (propertyId) => {
     savers.rows.map((u) =>
       sendEmail({
         to: u.email,
-        notify: { link, title: `Price reduced: ${p.title}`, body: `Now ${is}, was ${was}.` },
+        notify: { kind: 'prices', link, title: `Price reduced: ${p.title}`, body: `Now ${is}, was ${was}.` },
         subject: `Price reduced on a property you saved: ${p.title}`,
         text: `Hi ${u.first_name},\n\nThe price of "${p.title}", which you saved on Nestnbest, has come down${percent >= 1 ? ` by about ${percent}%` : ''}.\n\nNow: ${is}\nWas: ${was}\n\nSee it here: ${config.appUrl.replace(/\/$/, '')}${link}\n\nYou are getting this because the property is in your shortlist. Remove it from your shortlist to stop these messages.`,
       }).catch((err) => console.error('Could not send a price-drop alert:', err.message)),

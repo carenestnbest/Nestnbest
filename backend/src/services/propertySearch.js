@@ -14,6 +14,7 @@ export const TYPES = {
   land: `(p.category = 'land' OR p.sub_type IN ('Residential Plots', 'Commercial Plots', 'Industrial Plots', 'Industrial Land'))`,
 }
 
+const FEATURED_FIRST = 'coalesce(p.featured_until > now(), false) DESC'
 const SORTS = {
   newest: 'coalesce(p.published_at, p.created_at) DESC',
   price_asc: 'p.price_amount ASC',
@@ -146,6 +147,9 @@ export const buildSearch = (input) => {
   const days = /^\d{1,3}$/.test(input.since || '') ? Number(input.since) : 0
   if (days > 0) where.push(`coalesce(p.published_at, p.created_at) >= now() - make_interval(days => ${add(days)})`)
   if (input.rera === '1') where.push(`p.rera_id IS NOT NULL`)
+  if (input.featured === '1') where.push(`p.featured_until > now()`)
+  // Everything from one lister (used by their profile page)
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.owner || '')) where.push(`p.owner_id = ${add(input.owner)}`)
   if (input.photos === '1') where.push(`EXISTS (SELECT 1 FROM property_images i WHERE i.property_id = p.id)`)
 
   const page = /^[1-9]\d{0,3}$/.test(input.page || '') ? Number(input.page) : 1
@@ -153,7 +157,8 @@ export const buildSearch = (input) => {
     from: `FROM properties p JOIN users u ON u.id = p.owner_id WHERE ${where.join(' AND ')}`,
     params,
     // The id keeps the order steady between pages when two listings are equal
-    orderBy: `${Object.hasOwn(SORTS, input.sort) ? SORTS[input.sort] : SORTS.newest}, p.id`,
+    // When the visitor has not chosen an order, featured listings come first
+    orderBy: `${Object.hasOwn(SORTS, input.sort) ? SORTS[input.sort] : `${FEATURED_FIRST}, ${SORTS.newest}`}, p.id`,
     page,
     limit: `LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
   }

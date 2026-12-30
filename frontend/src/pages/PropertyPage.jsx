@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
+import ShareButton from '../components/ShareButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   MapPin,
@@ -7,7 +8,6 @@ import {
   Bath,
   Maximize,
   Calendar,
-  Share2,
   CheckCircle2,
   ShieldCheck,
   Dumbbell,
@@ -30,6 +30,7 @@ import {
   User,
   Flame,
   EyeOff,
+  TrendingDown,
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
@@ -160,7 +161,6 @@ const PropertyPage = () => {
   const [property, setProperty] = useState(null)
   const [similar, setSimilar] = useState([])
   const [error, setError] = useState(null)
-  const [copied, setCopied] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -220,21 +220,6 @@ const PropertyPage = () => {
   const mapQuery = [p.locality, p.city, p.state, p.pincode].filter(Boolean).join(', ')
   const listedBy = { owner: 'Owner', builder: 'Builder', consultant: 'Consultant' }[p.lister.role] || 'Nestnbest'
 
-  const share = async () => {
-    const url = window.location.href
-    if (navigator.share) {
-      navigator.share({ title: p.title, url }).catch(() => {})
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      window.prompt('Copy this link:', url)
-    }
-  }
-
   return (
     <div className="w-full bg-slate-50 pt-28">
       {/* Breadcrumb */}
@@ -279,16 +264,25 @@ const PropertyPage = () => {
             <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 flex-shrink-0">
               <div className="lg:text-right">
                 <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
+                {p.priceDrop && (
+                  <p className="flex items-center lg:justify-end gap-2 mt-1 text-sm">
+                    <span className="text-slate-400 line-through">{p.priceDrop.wasDisplay}</span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-bold">
+                      <TrendingDown size={13} /> Price reduced{p.priceDrop.percent >= 1 ? ` ${p.priceDrop.percent}%` : ''}
+                    </span>
+                  </p>
+                )}
                 <p className="text-slate-500 text-xs mt-0.5">
                   {[p.listingFor === 'sale' && area && `₹${Math.round(p.priceAmount / area).toLocaleString('en-IN')} per ${p.areaUnit}`, p.priceNegotiable && 'Negotiable'].filter(Boolean).join(' · ')}
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
                 {p.status === 'live' && <HeartButton propertyId={p.id} variant="pill" />}
-                <button onClick={share} className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
-                  <Share2 size={16} />
-                  {copied ? 'Link copied' : 'Share'}
-                </button>
+                <ShareButton
+                  title={p.title}
+                  text={`${p.title} - ${p.priceDisplay}, ${p.location}. See it on Nestnbest:`}
+                  className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                />
               </div>
             </div>
           </div>
@@ -362,7 +356,7 @@ const PropertyPage = () => {
 
           {/* Sidebar */}
           <aside className="space-y-6">
-            {p.status === 'live' && <ContactPanel key={p.id} property={p} listedBy={listedBy} />}
+            {p.status === 'live' && <ContactPanel key={`contact-${p.id}`} property={p} listedBy={listedBy} />}
             {p.status === 'live' && <VisitPanel key={`visit-${p.id}`} property={p} />}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
               <h2 className="font-bold text-base mb-4" style={{ color: NAVY }}>Listed by</h2>
@@ -371,13 +365,22 @@ const PropertyPage = () => {
                   <User size={20} style={{ color: NAVY }} />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
+                  {p.lister.profileId ? (
+                    <Link to={`/lister/${p.lister.profileId}`} className="block font-semibold text-sm truncate hover:underline" style={{ color: NAVY }}>{p.lister.name}</Link>
+                  ) : (
+                    <p className="font-semibold text-sm truncate" style={{ color: NAVY }}>{p.lister.name}</p>
+                  )}
                   <p className="text-slate-500 text-xs mt-0.5">{listedBy} · Member since {new Date(p.lister.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</p>
                 </div>
               </div>
+              {p.lister.profileId && (
+                <Link to={`/lister/${p.lister.profileId}`} className="inline-flex items-center gap-1.5 mt-4 text-sm font-semibold hover:underline" style={{ color: BLUE }}>
+                  See all properties by {p.lister.name.split(' ')[0]}
+                </Link>
+              )}
             </div>
 
-            {p.listingFor === 'sale' && p.priceAmount >= 100_000 && <EmiCalculator key={p.id} price={p.priceAmount} />}
+            {p.listingFor === 'sale' && p.priceAmount >= 100_000 && <EmiCalculator key={`emi-${p.id}`} price={p.priceAmount} />}
 
             <div className="rounded-2xl p-6" style={{ background: `linear-gradient(120deg, ${NAVY}, #2E5C10)` }}>
               <span className="w-11 h-11 rounded-xl flex items-center justify-center mb-4 bg-white/10">

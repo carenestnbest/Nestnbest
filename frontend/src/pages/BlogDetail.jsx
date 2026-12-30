@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import ShareButton from '../components/ShareButton'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -6,7 +7,6 @@ import {
   Calendar,
   Clock,
   User,
-  Share2,
   CheckCircle2,
   Phone,
 } from 'lucide-react'
@@ -102,14 +102,6 @@ const BlogDetail = () => {
     )
   }
 
-  const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({ title: post.title, url: window.location.href }).catch(() => {})
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href)
-    }
-  }
-
   return (
     <div className="w-full bg-white pt-20">
       {/* ---- Hero ---- */}
@@ -153,14 +145,12 @@ const BlogDetail = () => {
                 <ArrowLeft size={15} />
                 All articles
               </Link>
-              <button
-                type="button"
-                onClick={handleShare}
+              <ShareButton
+                title={post.title}
+                text={`${post.title} (Nestnbest blog)`}
+                iconSize={14}
                 className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors duration-200"
-              >
-                <Share2 size={14} />
-                Share
-              </button>
+              />
             </div>
 
             <p className="text-lg text-slate-600 leading-relaxed pb-6 mb-8 border-b border-slate-100">{post.excerpt}</p>
