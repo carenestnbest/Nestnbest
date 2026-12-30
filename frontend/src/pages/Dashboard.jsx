@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import QualityMeter, { QualityBar } from '../components/QualityMeter'
-import { useNavigate, useLocation, useSearchParams } from 'react-router-dom'
+import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
@@ -23,6 +23,7 @@ import {
   Phone,
   Mail,
   LogOut,
+  UserCog,
   Menu,
   X,
   Search,
@@ -321,6 +322,13 @@ const Dashboard = () => {
                   <span className="font-medium">Open Admin Panel</span>
                 </button>
               )}
+              <Link
+                to="/account?tab=profile"
+                className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-slate-600 hover:bg-slate-100 transition-all duration-200"
+              >
+                <UserCog size={20} />
+                <span className="font-medium">My profile and settings</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all duration-200"

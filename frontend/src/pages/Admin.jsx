@@ -10,6 +10,7 @@ import {
   Building,
   Users,
   LogOut,
+  UserCog,
   Menu,
   X,
   Search,
@@ -1565,6 +1566,13 @@ const Admin = () => {
             </nav>
 
             <div className="p-4 border-t border-slate-100">
+              <Link
+                to="/account?tab=profile"
+                className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-slate-600 hover:bg-slate-100 transition-all duration-200"
+              >
+                <UserCog size={20} />
+                <span className="font-medium">My profile and settings</span>
+              </Link>
               <button
                 onClick={handleLogout}
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-all duration-200"

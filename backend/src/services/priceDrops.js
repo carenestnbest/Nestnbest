@@ -69,7 +69,7 @@ export const checkPriceDrop = async (propertyId) => {
     savers.rows.map((u) =>
       sendEmail({
         to: u.email,
-        notify: { link, title: `Price reduced: ${p.title}`, body: `Now ${is}, was ${was}.` },
+        notify: { kind: 'prices', link, title: `Price reduced: ${p.title}`, body: `Now ${is}, was ${was}.` },
         subject: `Price reduced on a property you saved: ${p.title}`,
         text: `Hi ${u.first_name},\n\nThe price of "${p.title}", which you saved on Nestnbest, has come down${percent >= 1 ? ` by about ${percent}%` : ''}.\n\nNow: ${is}\nWas: ${was}\n\nSee it here: ${config.appUrl.replace(/\/$/, '')}${link}\n\nYou are getting this because the property is in your shortlist. Remove it from your shortlist to stop these messages.`,
       }).catch((err) => console.error('Could not send a price-drop alert:', err.message)),

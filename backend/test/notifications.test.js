@@ -136,3 +136,40 @@ test('listing decisions notify the owner; codes and password resets do not', asy
   await owner.api('POST', '/auth/forgot-password', { email: owner.user.email })
   assert.equal((await bell(owner)).total, before)
 })
+
+test('a person can switch off the email or the bell for one kind of alert', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const buyer = await signUp('buyer', 'Meena')
+  const id = await post(owner, { title: 'Lake villa' })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 120))
+
+  assert.deepEqual((await owner.api('GET', '/me/notification-settings')).body.off, [])
+  assert.equal((await owner.api('PUT', '/me/notification-settings', { off: ['leads.sms'] })).status, 400)
+
+  // No email for enquiries, but still the bell
+  assert.deepEqual((await owner.api('PUT', '/me/notification-settings', { off: ['leads.email', 'leads.email'] })).body.off, ['leads.email'])
+  testOutbox.length = 0
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  await settle()
+  assert.equal(testOutbox.filter((m) => m.to === owner.user.email).length, 0)
+  assert.equal((await owner.api('GET', '/me/notifications')).body.notifications.length, 1)
+
+  // The other way round: email, no bell
+  await owner.api('PUT', '/me/notification-settings', { off: ['visits.bell'] })
+  const visit = await buyer.api('POST', `/properties/${id}/visits`, { date: day(3), time: '16:30' })
+  assert.equal(visit.status, 201, JSON.stringify(visit.body))
+  await settle()
+  assert.equal(testOutbox.filter((m) => m.to === owner.user.email).length, 1)
+  assert.equal((await owner.api('GET', '/me/notifications')).body.notifications.length, 1)
+
+  // A refusal by the team always arrives, whatever is switched off
+  await owner.api('PUT', '/me/notification-settings', { off: ['listings.email', 'listings.bell'] })
+  const { sendListingDecision } = await import('../src/services/notifier.js')
+  testOutbox.length = 0
+  await sendListingDecision({ to: owner.user.email, name: 'Test', title: 'Lake villa', approved: true })
+  assert.equal(testOutbox.length, 0)
+  await sendListingDecision({ to: owner.user.email, name: 'Test', title: 'Lake villa', approved: false, reason: 'Photos are missing' })
+  assert.equal(testOutbox.length, 1)
+  const bell = await owner.api('GET', '/me/notifications')
+  assert.equal(bell.body.notifications[0].title, '"Lake villa" was not approved')
+})
