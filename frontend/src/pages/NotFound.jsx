@@ -6,9 +6,9 @@ const NAVY = '#193C06'
 const BLUE = '#1E88E5'
 
 const QUICK_LINKS = [
-  { icon: Building2, label: 'Browse properties', description: 'Homes, plots, commercial and industrial', to: '/filter' },
-  { icon: Calculator, label: 'Insights & calculators', description: 'EMI, stamp duty, rent vs buy', to: '/insight' },
-  { icon: MapPinned, label: 'Contact us', description: 'Talk to our property experts', to: '/contact' },
+  { icon: Building2, label: 'Browse properties', description: 'Homes, plots, commercial and industrial', to: '/filter?type=buy' },
+  { icon: Calculator, label: 'Property tools', description: 'EMI, stamp duty, rent vs buy', to: '/insight' },
+  { icon: MapPinned, label: 'Help and contact', description: 'Answers to common questions', to: '/help' },
 ]
 
 const NotFound = () => (

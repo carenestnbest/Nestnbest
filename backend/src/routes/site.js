@@ -9,6 +9,7 @@ import config from '../config.js'
 import { query } from '../db/pool.js'
 import { loadImages, toPublicProperty } from './properties.js'
 import { areaPath, areaPathsWithListings, areaSummary, findArea } from './areas.js'
+import { findLister } from './listers.js'
 
 const router = Router()
 const site = config.appUrl.replace(/\/$/, '')
@@ -150,6 +151,14 @@ export const areaMeta = async (citySlug, localitySlug) => {
   }
 }
 
+// Every address the website has a page for (the ones with an id in them are matched separately).
+// Keep in step with the routes in frontend/src/App.jsx.
+const PAGES = new Set([
+  '/', '/about', '/contact', '/career', '/blog', '/filter', '/auth', '/reset-password', '/insight', '/help', '/dashboard',
+  '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies',
+])
+const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
+
 const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?\/?$/
 // Title, summary and cover photo for one published article; null when it cannot be shown
 export const articleMeta = async (slug) => {
@@ -185,6 +194,7 @@ if (hasWebsite) {
     const project = PROJECT.exec(req.path)
     const areaMatch = AREA.exec(req.path)
     const article = ARTICLE.exec(req.path)
+    const lister = LISTER.exec(req.path)
     if (areaMatch) {
       const meta = await areaMeta(areaMatch[1], areaMatch[2] || null)
       if (meta) tags = headTags(meta)
@@ -213,6 +223,17 @@ if (hasWebsite) {
         status = 404
         tags = headTags({ title: 'Property not found | Nestnbest', url, noindex: true })
       }
+    } else if (lister) {
+      // The page fills in its own title; here we only say whether there is such a profile
+      if (await findLister(lister[1])) tags = headTags({ url })
+      else {
+        status = 404
+        tags = headTags({ title: 'Profile not found | Nestnbest', url, noindex: true })
+      }
+    } else if (!PAGES.has(req.path.replace(/\/+$/, '') || '/')) {
+      // No such page: the website shows its "not found" screen, and search engines are told so
+      status = 404
+      tags = headTags({ title: 'Page not found | Nestnbest', url, noindex: true })
     } else {
       tags = headTags({ url, noindex: PRIVATE.test(req.path) })
     }

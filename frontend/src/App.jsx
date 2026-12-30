@@ -1,4 +1,5 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
+import ErrorBoundary from './components/ErrorBoundary'
 import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
@@ -85,6 +86,7 @@ const App = () => {
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}
           <main>
+            <ErrorBoundary key={location.pathname}>
             <Suspense fallback={<PageLoading />}>
             <Routes>
               <Route path="/" element={<Home />} />
@@ -120,6 +122,7 @@ const App = () => {
               <Route path="*" element={<NotFound />} />
             </Routes>
             </Suspense>
+            </ErrorBoundary>
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}
