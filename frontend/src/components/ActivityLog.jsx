@@ -20,6 +20,7 @@ const LABELS = {
   'user.activate': ['Reactivated a user', 'good'],
   'user.role': ['Changed a user’s role', 'plain'],
   'user.delete': ['Deleted a user', 'bad'],
+  'requirement.delete': ['Deleted a buyer requirement', 'bad'],
   'review.hide': ['Hid a review', 'bad'],
   'review.show': ['Put a review back', 'plain'],
   'user.two_step_off': ['Turned off a user’s two-step login', 'plain'],

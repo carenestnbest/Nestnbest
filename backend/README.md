@@ -469,3 +469,9 @@ Each account keeps its latest 200.
 - The rating (`{ count, average }`) is also on `/api/listers/:id`, in the `lister` part of a listing and on the home page experts.
 - Staff: `GET /api/admin/reviews?status=published|hidden`, `POST /api/admin/reviews/:id/status { status }` (logged as `review.hide` / `review.show`). A hidden review cannot be rewritten by its author.
 - The lister is told about a new review by email and in the bell (kind `reviews`).
+
+## Requirement alerts and the staff screen (30 Dec)
+
+- When a requirement is posted, up to 50 listers who have a fitting live listing (same city, kind and purpose, price up to 10% over the budget, enough bedrooms) get an email and a bell entry (kind `requests`). The message says nothing about who the buyer is.
+- `GET /api/requirements` now gives each request `myMatches`: how many of the lister's own live listings fit.
+- Staff: `GET /api/admin/requirements?page=` lists every requirement with the buyer's name and email and the number of answers. A deletion by staff is logged as `requirement.delete`.

@@ -4,6 +4,7 @@ import api from '../lib/api'
 // The alerts a person can switch off. "listers" marks the ones only owners, builders and consultants get.
 const KINDS = [
   { id: 'leads', label: 'New enquiries', text: 'A buyer sends an enquiry about your listing or project.', listers: true },
+  { id: 'requests', label: 'Buyer requests', text: 'A buyer posts a requirement that one of your live listings may fit.', listers: true },
   { id: 'listings', label: 'Your listings', text: 'A listing is approved, is about to expire, or has expired.', listers: true },
   { id: 'reviews', label: 'Reviews', text: 'Someone who contacted you writes a review of you.', business: true },
   { id: 'visits', label: 'Visits', text: 'A visit is requested, confirmed, changed or cancelled, and a reminder the day before.' },

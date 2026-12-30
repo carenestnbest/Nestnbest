@@ -26,6 +26,40 @@ const OPEN = `r.status = 'open' AND r.created_at > now() - interval '${OPEN_DAYS
 const slugOf = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
 const DETAIL_PATHS = { residential: 'property', commercial: 'commercial', industrial: 'industrial', land: 'land', pg: 'pg' }
 
+// A live listing "fits" a request when it is in the same city, of the same kind and purpose,
+// costs no more than 10% above the budget, and has at least the bedrooms asked for.
+const FITS = `p.status = 'live' AND lower(trim(p.city)) = lower(trim(r.city)) AND p.listing_for = r.listing_for AND p.category = r.category
+  AND p.price_amount <= r.budget_max * 1.1
+  AND (r.bedrooms IS NULL OR coalesce(NULLIF(regexp_replace(coalesce(p.bedrooms, ''), '\D', '', 'g'), '')::int, 0) >= r.bedrooms)`
+const MAX_ALERTS = 50 // listers told about one new request
+
+const KIND_WORDS = { residential: 'flat, house or villa', commercial: 'office or shop', industrial: 'warehouse or factory', land: 'plot or land', pg: 'PG or co-living' }
+const inWords = (r) =>
+  `${r.bedrooms ? `${r.bedrooms}+ BHK ` : ''}${KIND_WORDS[r.category]} to ${r.listing_for === 'rent' ? 'rent' : 'buy'} in ${r.locality ? `${r.locality}, ` : ''}${r.city}`
+
+// Tells the listers who have a fitting live listing that a buyer is looking for something like it
+const alertListers = async (requirement) => {
+  const { rows } = await query(
+    `SELECT u.email, u.first_name, count(*)::int AS listings
+     FROM requirements r JOIN properties p ON ${FITS} JOIN users u ON u.id = p.owner_id
+     WHERE r.id = $1 AND u.status = 'active' AND u.id <> r.user_id AND u.role = ANY($2)
+     GROUP BY u.id ORDER BY max(p.published_at) DESC NULLS LAST LIMIT ${MAX_ALERTS}`,
+    [requirement.id, LISTERS],
+  )
+  const budget = `${rupeesText(requirement.budget_max)}${requirement.listing_for === 'rent' ? ' /month' : ''}`
+  await Promise.all(
+    rows.map((u) =>
+      sendEmail({
+        to: u.email,
+        notify: { kind: 'requests', link: '/dashboard?tab=requests', title: 'A buyer is looking for a property like yours', body: `${inWords(requirement)}, up to ${budget}.` },
+        subject: 'A buyer is looking for a property like yours',
+        text: `Hi ${u.first_name},\n\nA buyer on Nestnbest is looking for a ${inWords(requirement)}, with a budget up to ${budget}.\n\nYou have ${u.listings} live ${u.listings === 1 ? 'listing' : 'listings'} that may fit. Answer the request and your name and phone number are sent to the buyer.\n\nSee the request: ${config.appUrl.replace(/\/$/, '')}/dashboard?tab=requests`,
+      }).catch((err) => console.error('Could not tell a lister about a request:', err.message)),
+    ),
+  )
+  return rows.length
+}
+
 // What everyone allowed to see a request gets
 const toRequirement = (r) => ({
   id: r.id,
@@ -76,6 +110,7 @@ router.post('/', requireVerified, async (req, res) => {
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
     [req.user.id, data.listingFor, data.category, data.city, data.locality, ['residential', 'pg'].includes(data.category) ? data.bedrooms : null, data.budget * UNITS[data.budgetUnit], data.note],
   )
+  alertListers(rows[0]).catch((err) => console.error('Could not send request alerts:', err.message))
   res.status(201).json({ requirement: { ...toRequirement(rows[0]), responses: [] } })
 })
 
@@ -127,8 +162,9 @@ router.post('/:id/status', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   if (STAFF.includes(req.user.role)) {
     if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Requirement not found.', 'not_found')
-    const gone = await query('DELETE FROM requirements WHERE id = $1 RETURNING id', [req.params.id])
+    const gone = await query('DELETE FROM requirements r WHERE id = $1 RETURNING r.*', [req.params.id])
     if (!gone.rows[0]) throw new ApiError(404, 'Requirement not found.', 'not_found')
+    await query("INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'requirement.delete', 'user', $2, $3)", [req.user.id, gone.rows[0].user_id, inWords(gone.rows[0]).slice(0, 200)])
   } else {
     const before = await findOwn(req.params.id, req.user.id)
     await query('DELETE FROM requirements WHERE id = $1', [before.id])
@@ -152,13 +188,14 @@ router.get('/', requireRole(...LISTERS, ...STAFF), async (req, res) => {
     query(`SELECT count(*)::int AS count ${from}`, params),
     query(
       `SELECT r.*, u.first_name,
-              (SELECT a.created_at FROM requirement_responses a WHERE a.requirement_id = r.id AND a.lister_id = $1) AS answered_at
+              (SELECT a.created_at FROM requirement_responses a WHERE a.requirement_id = r.id AND a.lister_id = $1) AS answered_at,
+              (SELECT count(*)::int FROM properties p WHERE p.owner_id = $1 AND ${FITS}) AS my_matches
        ${from} ORDER BY r.created_at DESC, r.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
       params,
     ),
   ])
   res.json({
-    requirements: found.rows.map((r) => ({ ...toRequirement(r), buyerName: r.first_name, answeredAt: r.answered_at })),
+    requirements: found.rows.map((r) => ({ ...toRequirement(r), buyerName: r.first_name, answeredAt: r.answered_at, myMatches: r.my_matches })),
     total: total.rows[0].count,
     page,
     pageSize: PAGE_SIZE,
