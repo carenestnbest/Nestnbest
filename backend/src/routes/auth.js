@@ -6,10 +6,11 @@ import { z } from 'zod'
 import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
-import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
+import { optionalAuth, requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { createOtp, verifyOtp, wasRecentlyVerified } from '../services/otp.js'
 import { sendPasswordReset } from '../services/notifier.js'
-import { clearSessionCookie, randomToken, setSessionCookie, sha256 } from '../services/tokens.js'
+import { randomToken, sha256 } from '../services/tokens.js'
+import { startSession, endSession } from '../services/sessions.js'
 import { checkSecondStep, readTicket, signTicket } from '../services/twoStep.js'
 
 const router = Router()
@@ -162,7 +163,7 @@ router.post('/register', authLimiter, async (req, res) => {
     throw err
   })
 
-  setSessionCookie(res, user)
+  await startSession(req, res, user)
   res.status(201).json({ user: toPublicUser(user) })
 })
 
@@ -190,7 +191,7 @@ router.post('/login', authLimiter, loginLimiter, async (req, res) => {
   }
 
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id])
-  setSessionCookie(res, user)
+  await startSession(req, res, user)
   res.json({ user: toPublicUser(user) })
 })
 
@@ -209,13 +210,13 @@ router.post('/login/two-step', authLimiter, async (req, res) => {
   await checkSecondStep(user.id, data.code)
 
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id])
-  setSessionCookie(res, user)
+  await startSession(req, res, user)
   res.json({ user: toPublicUser(user) })
 })
 
 // POST /api/auth/logout
-router.post('/logout', (req, res) => {
-  clearSessionCookie(res)
+router.post('/logout', optionalAuth, async (req, res) => {
+  await endSession(req, res)
   res.json({ message: 'Signed out.' })
 })
 
@@ -272,6 +273,7 @@ router.post('/reset-password', authLimiter, async (req, res) => {
       `UPDATE users SET password_hash = $1, updated_at = now(), sessions_valid_from = date_trunc('second', now()) WHERE id = $2`,
       [passwordHash, rows[0].user_id],
     )
+    await client.query('DELETE FROM user_sessions WHERE user_id = $1', [rows[0].user_id])
     // Cancel any other open reset links for this user
     await client.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [rows[0].user_id])
   })

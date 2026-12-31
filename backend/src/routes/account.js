@@ -13,6 +13,7 @@ import { NOTIFICATION_KINDS } from '../services/notifier.js'
 import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
+import { deviceName, isPhone } from '../services/sessions.js'
 import { loadImages, toCard } from './properties.js'
 import { cleanQuery, countNew } from '../services/savedSearches.js'
 import { createOtp, verifyOtp } from '../services/otp.js'
@@ -384,10 +385,104 @@ router.post('/password', passwordLimiter, async (req, res) => {
     `UPDATE users SET password_hash = $1, updated_at = now(), sessions_valid_from = date_trunc('second', now()) WHERE id = $2`,
     [await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS), req.user.id],
   )
-  setSessionCookie(res, req.user)
+  await query('DELETE FROM user_sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [req.user.id, req.sessionId || null])
+  setSessionCookie(res, req.user, req.sessionId)
   // Any reset links emailed earlier stop working
   await query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [req.user.id])
   res.json({ message: 'Your password has been changed.' })
+})
+
+/* ---------- Signed-in devices (F1.8) ---------- */
+
+// GET /api/me/sessions — where this account is signed in, this device first
+router.get('/sessions', async (req, res) => {
+  const { rows } = await query('SELECT id, user_agent, ip, created_at, last_seen_at FROM user_sessions WHERE user_id = $1 ORDER BY last_seen_at DESC', [req.user.id])
+  const devices = rows.map((r) => ({
+    id: r.id, device: deviceName(r.user_agent), phone: isPhone(r.user_agent), ip: r.ip,
+    signedInAt: r.created_at, lastSeenAt: r.last_seen_at, current: r.id === req.sessionId,
+  }))
+  res.set('Cache-Control', 'no-store')
+  res.json({ devices: [...devices.filter((d) => d.current), ...devices.filter((d) => !d.current)] })
+})
+
+// POST /api/me/sessions/sign-out-others — every other device is signed out; this one stays
+router.post('/sessions/sign-out-others', async (req, res) => {
+  const { rowCount } = await query('DELETE FROM user_sessions WHERE user_id = $1 AND id IS DISTINCT FROM $2', [req.user.id, req.sessionId || null])
+  // Also ends sign-ins made before devices were recorded; this device gets a fresh cookie
+  await query(`UPDATE users SET sessions_valid_from = date_trunc('second', now()) WHERE id = $1`, [req.user.id])
+  setSessionCookie(res, req.user, req.sessionId)
+  res.json({ message: rowCount ? `Signed out of ${rowCount} other ${rowCount === 1 ? 'device' : 'devices'}.` : 'No other device was signed in.' })
+})
+
+// DELETE /api/me/sessions/:id — signs one other device out
+router.delete('/sessions/:id', async (req, res) => {
+  if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'That device is not signed in any more.', 'not_found')
+  if (req.params.id === req.sessionId) throw new ApiError(400, 'This is the device you are using. Use Logout to sign out here.', 'current_device')
+  const { rowCount } = await query('DELETE FROM user_sessions WHERE id = $1 AND user_id = $2', [req.params.id, req.user.id])
+  if (!rowCount) throw new ApiError(404, 'That device is not signed in any more.', 'not_found')
+  res.json({ message: 'That device has been signed out.' })
+})
+
+/* ---------- Download my data ---------- */
+
+// One download every few minutes is plenty, and it keeps the database from being asked too often
+const exportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => config.env === 'test',
+  keyGenerator: (req) => `export:${req.user.id}`,
+  message: { error: { message: 'You have downloaded your data several times. Please try again in a few minutes.', code: 'too_many_requests' } },
+})
+
+// GET /api/me/export — everything the site holds about the signed-in person, as one file (F1.7).
+// It holds their own things only: never the password, sign-in secrets, an owner's private notes
+// about them, or the contact details of other people.
+router.get('/export', exportLimiter, async (req, res) => {
+  const id = req.user.id
+  const rowsOf = async (sql) => (await query(sql, [id])).rows
+  const [account, listings, projects, saved, enquiries, visits, searches, requirements, reviews, reports, recent, notifications] = await Promise.all([
+    rowsOf(`SELECT first_name, middle_name, last_name, email, country_code, phone, role, email_verified, phone_verified,
+                   company_name, about, rera_number, notifications_off, (totp_enabled_at IS NOT NULL) AS two_step_login,
+                   created_at, last_login_at FROM users WHERE id = $1`),
+    rowsOf(`SELECT title, listing_for, category, sub_type, description, city, locality, pincode, shown_price AS price, status,
+                   views, created_at, published_at FROM properties WHERE owner_id = $1 ORDER BY created_at`),
+    rowsOf('SELECT name, builder_name, city, locality, stage, status, created_at FROM projects WHERE owner_id = $1 ORDER BY created_at'),
+    rowsOf(`SELECT p.title, s.created_at AS saved_at FROM shortlists s JOIN properties p ON p.id = s.property_id WHERE s.user_id = $1 ORDER BY s.created_at`),
+    rowsOf(`SELECT property_title, message, enquired_at, phone_viewed_at, whatsapp_at, created_at FROM leads WHERE buyer_id = $1 ORDER BY created_at`),
+    rowsOf('SELECT property_title, visit_at, note, status, created_at FROM visits WHERE buyer_id = $1 ORDER BY created_at'),
+    rowsOf('SELECT name, query, alerts, created_at FROM saved_searches WHERE user_id = $1 ORDER BY created_at'),
+    rowsOf('SELECT listing_for, category, city, locality, bedrooms, budget_max, note, status, created_at FROM requirements WHERE user_id = $1 ORDER BY created_at'),
+    rowsOf(`SELECT trim(u.first_name || ' ' || u.last_name) AS about, r.rating, r.comment, r.status, r.created_at
+            FROM lister_reviews r JOIN users u ON u.id = r.lister_id WHERE r.author_id = $1 ORDER BY r.created_at`),
+    rowsOf(`SELECT p.title AS property_title, r.reason, r.details, r.status, r.created_at
+            FROM property_reports r LEFT JOIN properties p ON p.id = r.property_id WHERE r.reporter_id = $1 ORDER BY r.created_at`),
+    rowsOf('SELECT p.title, v.viewed_at FROM recent_views v JOIN properties p ON p.id = v.property_id WHERE v.user_id = $1 ORDER BY v.viewed_at'),
+    rowsOf('SELECT title, body, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500'),
+  ])
+  const file = {
+    about_this_file: 'Everything Nestnbest holds about your account. Your password and sign-in secrets are never included.',
+    downloaded_at: new Date().toISOString(),
+    account: account[0],
+    my_listings: listings,
+    my_projects: projects,
+    saved_properties: saved,
+    enquiries_i_sent: enquiries,
+    visits_i_asked_for: visits,
+    saved_searches: searches,
+    my_requirements: requirements,
+    reviews_i_wrote: reviews,
+    listings_i_reported: reports,
+    recently_viewed: recent,
+    notifications,
+  }
+  res.set({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="nestnbest-my-data.json"',
+    'Cache-Control': 'no-store',
+  })
+  res.send(JSON.stringify(file, null, 2))
 })
 
 // POST /api/me/delete  { password } — removes the account for good, with its listings,

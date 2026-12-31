@@ -6,10 +6,11 @@ import TwoStepBox from '../components/TwoStepBox'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
-  CheckCircle2, Trash2, Search, ShieldCheck, Lock,
+  CheckCircle2, Trash2, Search, ShieldCheck, Lock, Download,
   ClipboardList,
 } from 'lucide-react'
-import api, { fileUrl } from '../lib/api'
+import api, { fileUrl, downloadUrl } from '../lib/api'
+import Devices from '../components/Devices'
 import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
@@ -545,6 +546,18 @@ const ProfileTab = () => {
             {password.note}
           </div>
         </form>
+      </Card>
+
+      <Card title="Where you are signed in" text="Every phone and computer where your account is open right now.">
+        <Devices />
+      </Card>
+
+      <Card title="Download my data" text="Get one file with everything Nestnbest holds about you: your profile, listings, saved properties, enquiries, visits, searches and reviews. Your password is never included.">
+        <a href={downloadUrl('/me/export')} download className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50">
+          <Download size={14} />
+          Download my data
+        </a>
+        <p className="text-xs text-slate-400 mt-3">The file is in JSON format. It opens in any browser or in Notepad.</p>
       </Card>
 
       {!isTeam && (

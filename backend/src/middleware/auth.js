@@ -1,6 +1,7 @@
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { verifySession } from '../services/tokens.js'
+import { sessionIsOpen } from '../services/sessions.js'
 import { ApiError } from './errors.js'
 
 export const USER_COLUMNS = `id, first_name, middle_name, last_name, email, country_code, phone,
@@ -39,6 +40,11 @@ const loadUser = async (req) => {
   if (!user || user.status !== 'active') return null
   // A login made before the password was last changed no longer counts
   if (user.sessions_valid_from && payload.iat * 1000 < new Date(user.sessions_valid_from).getTime()) return null
+  // This device was signed out from another one. (Sign-ins made before devices were recorded carry no id.)
+  if (payload.sid) {
+    if (!(await sessionIsOpen(payload.sid, user.id))) return null
+    req.sessionId = payload.sid
+  }
   return user
 }
 
