@@ -284,12 +284,6 @@ const COUNTRY_CODES = [
   { code: '+263', country: 'Zimbabwe', countryCode: 'zw' },
 ]
 
-const SPEC_SHEET = [
-  { value: '2.4L+', label: 'Listings posted' },
-  { value: '18L+', label: 'Verified buyers' },
-  { value: '35+', label: 'Cities covered' },
-]
-
 const getPasswordStrength = (password) => {
   if (!password) return { score: 0, label: '', color: PAPER_LINE }
   let score = 0
@@ -706,29 +700,20 @@ const Auth = () => {
             </div>
 
           
-            {/* Testimonial tag */}
+            {/* What the site promises. No customer quotes here until they are real ones. */}
             <div className="mt-7 relative pl-5 py-4 pr-4 border" style={{ borderColor: 'rgba(215,173,108,0.35)', borderStyle: 'dashed' }}>
               <span
                 className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full"
                 style={{ backgroundColor: INK, border: `1px solid ${BRASS}` }}
               />
-              <Quote size={14} style={{ color: BRASS }} className="mb-2 opacity-70" />
-              <p className="text-sm text-white/85 leading-relaxed mb-3 font-body">
-                Posted the listing on a Monday, had three verified enquiries by the weekend — sold within three weeks.
+              <p className="text-sm text-white/85 leading-relaxed font-body">
+                Every listing is checked by our team before it goes live. Posting a property is free, and buyers contact you directly.
               </p>
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-mono-ui uppercase tracking-wide text-white/50">Rakesh Malhotra — Owner</p>
-                <div className="flex items-center gap-0.5">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <Star key={n} size={10} fill={BRASS} strokeWidth={0} />
-                  ))}
-                </div>
-              </div>
             </div>
           </div>
 
           <p className={`text-white/35 text-[10px] font-mono-ui tracking-wider transition-all duration-700 delay-200 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
-            EST. LISTINGS PLATFORM — VERIFIED SINCE DAY ONE
+            NOIDA AND GREATER NOIDA — LISTINGS CHECKED BEFORE THEY GO LIVE
           </p>
         </div>
       </div>

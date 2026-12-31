@@ -114,6 +114,9 @@ const WAREHOUSE_SUBTYPES = ['Warehouse', 'Industrial Shed']
 const PRICE_UNIT_OPTIONS = ['Thousand', 'Lakh', 'Crore']
 const GST_OPTIONS = ['Not Applicable', '1%', '5%', '12%', '18%', 'Other']
 
+// Switch on once uploaded papers are really saved and checked (listing verification, F12.3)
+const SHOW_DOCUMENT_UPLOAD = false
+
 const IMAGE_CATEGORIES = [
   { id: 'bedroom', label: 'Bedroom', icon: Bed, description: 'Upload bedroom images' },
   { id: 'bathroom', label: 'Bathroom', icon: Bath, description: 'Upload bathroom images' },
@@ -1756,6 +1759,8 @@ const PostPropertyForm = ({ editId }) => {
           />
         </div>
 
+        {/* Bills and ownership papers are not stored yet (they need private storage), so the boxes are not shown */}
+        {SHOW_DOCUMENT_UPLOAD && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 hover:border-[#1E88E5] transition-colors">
             <div className="flex items-center justify-between">
@@ -1821,6 +1826,7 @@ const PostPropertyForm = ({ editId }) => {
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   )

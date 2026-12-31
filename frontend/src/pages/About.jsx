@@ -1,5 +1,6 @@
 
 import React from 'react'
+import { COMPANY } from '../data/company'
 import {
   ArrowRight,
   Building2,
@@ -20,82 +21,29 @@ import {
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
 
-const STATS = [
-  { icon: Building2, value: '1000+', label: 'Properties Listed' },
-  { icon: Users, value: '5000+', label: 'Happy Customers' },
-  { icon: MapPin, value: '10+', label: 'Cities Covered' },
-  { icon: Award, value: '12+', label: 'Years of Trust' },
-]
+// Numbers, history, team and customer quotes come from src/data/company.js. Each part shows only when it has real entries.
+const { stats: STATS, milestones: MILESTONES, team: TEAM, testimonials: TESTIMONIALS } = COMPANY
 
 const VALUES = [
   {
     icon: ShieldCheck,
-    title: 'Verified Listings',
-    description: 'Every property on Nestnbest is owner-verified and quality-checked before it goes live, so you never waste time on stale or fake listings.',
+    title: 'Checked Before It Goes Live',
+    description: 'Our team reviews every listing before it appears on the site, and takes down listings that are reported and found to be wrong.',
   },
   {
     icon: Handshake,
-    title: 'Transparent Dealing',
-    description: 'No hidden brokerage, no fine print. We believe every buyer, tenant, and owner deserves a clear, honest picture before they commit.',
+    title: 'Direct Contact',
+    description: 'You get in touch with the owner, builder or consultant yourself. Searching, sending enquiries and posting a property are free.',
   },
   {
     icon: TrendingUp,
-    title: 'Data-Backed Decisions',
-    description: 'Locality insights, price trends, and resident reviews help you make a confident decision instead of a rushed one.',
+    title: 'Facts To Decide With',
+    description: 'Price history, feedback from people who visited, reviews of builders and consultants, and calculators for EMI, stamp duty and total cost.',
   },
   {
     icon: Home,
-    title: 'End-to-End Support',
-    description: 'From the first search to the final registry, our relationship managers stay with you through site visits, paperwork, and loans.',
-  },
-]
-
-const MILESTONES = [
-  { year: '2013', title: 'Founded in Gurgaon', description: 'Started as a two-person team helping local families find honest, verified listings.' },
-  { year: '2016', title: 'Crossed 1,000 Listings', description: 'Expanded into Delhi NCR with a growing network of verified owners and dealers.' },
-  { year: '2019', title: 'Launched Insights & Price Trends', description: 'Introduced locality analytics so buyers could compare neighbourhoods with real data.' },
-  { year: '2022', title: 'Went Pan-India', description: 'Grew to 50+ cities, adding commercial, industrial, and plot listings alongside residential.' },
-  { year: '2025', title: '25,000+ Happy Customers', description: 'Became one of the most trusted names in verified real estate across India.' },
-]
-
-const TEAM = [
-  {
-    name: 'Arjun Malhotra',
-    role: 'Founder & CEO',
-    image: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=400&h=400&fit=crop',
-  },
-  {
-    name: 'Priya Nair',
-    role: 'Head of Operations',
-    image: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=400&h=400&fit=crop',
-  },
-  {
-    name: 'Rohan Kapoor',
-    role: 'Head of Sales',
-    image: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&h=400&fit=crop',
-  },
-  {
-    name: 'Simran Kaur',
-    role: 'Head of Customer Experience',
-    image: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=400&h=400&fit=crop',
-  },
-]
-
-const TESTIMONIALS = [
-  {
-    quote: 'They found us a verified 3 BHK within our budget in under two weeks — no brokerage surprises, no runaround.',
-    name: 'Kavita Sharma',
-    role: 'Home Buyer, Gurgaon',
-  },
-  {
-    quote: 'As a first-time landlord, their team handled tenant verification and paperwork end to end. Genuinely stress-free.',
-    name: 'Deepak Verma',
-    role: 'Property Owner, Noida',
-  },
-  {
-    quote: 'The locality insights and price trend data helped us pick the right sector before construction even finished.',
-    name: 'Ananya Iyer',
-    role: 'Investor, Delhi NCR',
+    title: 'Tools That Save Time',
+    description: 'Book site visits online, save and compare properties, get alerts for new matches and price drops, and reach our team from the Contact page.',
   },
 ]
 
@@ -133,15 +81,16 @@ const About = () => {
             Real estate, made honest again.
           </h1>
           <p className="text-white/85 text-base sm:text-lg mt-4 max-w-xl leading-relaxed">
-            For over a decade, Nestnbest has helped families and businesses find verified properties without the noise — no fake listings, no hidden brokerage, just clarity.
+            Nestnbest is a property marketplace for Noida and Greater Noida that puts buyers and tenants directly in touch with owners, builders and consultants.
           </p>
         </div>
       </div>
 
       {/* ---- Stats strip — overlaps hero edge ---- */}
+      {STATS.length > 0 && (
       <div className="relative z-10 max-w-8xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-white rounded-2xl shadow-xl border border-slate-100 -translate-y-10 grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 divide-x-0 md:divide-x divide-slate-100">
-          {STATS.map(({ icon: Icon, value, label }, i) => (
+          {STATS.map(({ icon: Icon = Award, value, label }, i) => (
             <div key={label} className={`flex items-center gap-3 px-6 py-6 ${i % 2 === 0 ? 'border-r md:border-r-0 border-slate-100' : ''}`}>
               <span className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'rgba(30,136,229,0.1)' }}>
                 <Icon size={20} style={{ color: BLUE }} />
@@ -154,6 +103,7 @@ const About = () => {
           ))}
         </div>
       </div>
+      )}
 
       {/* ---- Our story ---- */}
       <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 mt-4">
@@ -181,10 +131,10 @@ const About = () => {
               Built by people who were tired of bad real estate experiences
             </h2>
             <p className="text-slate-600 leading-relaxed mb-4">
-              Nestnbest started in 2013 with a simple frustration: finding a home shouldn't mean sifting through fake listings, chasing brokers, or paying commissions nobody explains. We set out to build a platform where every listing is verified and every step is transparent.
+              Nestnbest started from a simple frustration: finding a home should not mean sifting through fake listings, chasing brokers, or paying commissions nobody explains. So every listing is checked by our team before it goes live, and you contact the lister directly.
             </p>
             <p className="text-slate-600 leading-relaxed mb-8">
-              Today, we help thousands of buyers, tenants, owners, and businesses across 50+ cities find the right property — backed by real data, real people, and real accountability.
+              We are starting with Noida and Greater Noida, and will add more cities as we grow. Posting a property is free.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -232,11 +182,11 @@ const About = () => {
       </div>
 
       {/* ---- Timeline / milestones ---- */}
+      {MILESTONES.length > 0 && (
       <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <SectionHeading
           eyebrow="Our Journey"
-          title="Over a decade of building trust"
-          description="From a two-person team to a pan-India platform — here's how we got here."
+          title="How we got here"
         />
 
         <div className="relative">
@@ -261,8 +211,10 @@ const About = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* ---- Team ---- */}
+      {TEAM.length > 0 && (
       <div className="bg-slate-50 py-8">
         <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8">
           <SectionHeading
@@ -291,8 +243,10 @@ const About = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* ---- Testimonials ---- */}
+      {TESTIMONIALS.length > 0 && (
       <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <SectionHeading
           eyebrow="Customer Stories"
@@ -318,6 +272,7 @@ const About = () => {
           ))}
         </div>
       </div>
+      )}
 
    
     </div>
