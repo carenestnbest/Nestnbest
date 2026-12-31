@@ -222,3 +222,36 @@ test('a buyer enquires about a project and it reaches the builder\'s leads', asy
   const kept = (await builder.api('GET', '/leads')).body.leads[0]
   assert.deepEqual([kept.project, kept.propertyTitle], [null, 'Green Meadows'])
 })
+
+test('a project lists its unit types with size and price, and its payment plan', async () => {
+  const builder = await signUp('builder')
+  const admin = await signUp('admin')
+  const made = await builder.api('POST', '/projects', {
+    ...project,
+    units: [
+      { name: '2 BHK', area: '950', price: 6500000 },
+      { name: ' 3 BHK ', area: 1400, price: '9800000' },
+      { name: 'Penthouse', area: '', price: '' },
+      { name: '', area: 500, price: 100 }, // an empty row from the form
+    ],
+    paymentPlan: '10% on booking, 80% linked to construction, 10% on possession.',
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  assert.deepEqual(made.body.project.units, [
+    { name: '2 BHK', area: 950, price: 6500000, priceDisplay: '₹65 Lakh' },
+    { name: '3 BHK', area: 1400, price: 9800000, priceDisplay: '₹98 Lakh' },
+    { name: 'Penthouse', area: null, price: null, priceDisplay: 'Price on request' },
+  ])
+  const id = made.body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.project
+  assert.equal(shown.units.length, 3)
+  assert.equal(shown.paymentPlan, '10% on booking, 80% linked to construction, 10% on possession.')
+
+  // Saving again replaces the list; a project without units is fine; a nonsense price is refused
+  const edited = await builder.api('PUT', `/projects/${id}`, { ...project, units: [{ name: '4 BHK', area: 2100, price: 21000000 }] })
+  assert.deepEqual(edited.body.project.units.map((u) => [u.name, u.priceDisplay]), [['4 BHK', '₹2.1 Cr']])
+  assert.equal(edited.body.project.paymentPlan, null)
+  assert.deepEqual((await builder.api('POST', '/projects', project)).body.project.units, [])
+  assert.equal((await builder.api('POST', '/projects', { ...project, units: [{ name: '2 BHK', price: -5 }] })).status, 400)
+})

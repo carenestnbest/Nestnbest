@@ -141,6 +141,40 @@ const ProjectPage = () => {
           </Section>
         )}
 
+        {p.units?.length > 0 && (
+          <Section title="Unit types and prices">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-slate-400 border-b border-slate-100">
+                    <th className="py-2 pr-4 font-semibold">Unit type</th>
+                    <th className="py-2 pr-4 font-semibold">Size</th>
+                    <th className="py-2 pr-4 font-semibold">Price</th>
+                    <th className="py-2 font-semibold">Per sq.ft</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {p.units.map((u, i) => (
+                    <tr key={`${u.name}-${i}`} className="border-b border-slate-50 last:border-b-0">
+                      <td className="py-3 pr-4 font-semibold text-slate-800 break-words">{u.name}</td>
+                      <td className="py-3 pr-4 text-slate-600 whitespace-nowrap">{u.area ? `${u.area.toLocaleString('en-IN')} sq.ft` : '-'}</td>
+                      <td className="py-3 pr-4 font-semibold whitespace-nowrap" style={{ color: NAVY }}>{u.priceDisplay}</td>
+                      <td className="py-3 text-slate-600 whitespace-nowrap">{u.area && u.price ? `₹${Math.round(u.price / u.area).toLocaleString('en-IN')}` : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs text-slate-400 mt-3">Prices are as given by the builder and can change. Taxes, registration and other charges are extra unless stated.</p>
+          </Section>
+        )}
+
+        {p.paymentPlan && (
+          <Section title="Payment plan">
+            <p className="text-slate-600 leading-relaxed whitespace-pre-line break-words">{p.paymentPlan}</p>
+          </Section>
+        )}
+
         {p.amenities.length > 0 && (
           <Section title="Amenities">
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">

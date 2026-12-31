@@ -41,6 +41,17 @@ const projectSchema = z
     totalUnits: count(100000),
     landArea: text(60),
     unitTypes: text(120),
+    // Each kind of unit with its size in sq.ft and its price; empty rows from the form are dropped
+    units: z
+      .array(z.object({
+        name: z.string().trim().max(40).default(''),
+        area: z.coerce.number().min(0).max(1_000_000).nullish().transform((v) => (v ? Math.round(v) : null)),
+        price: rupees,
+      }))
+      .max(30, 'A project can list up to 30 unit types')
+      .default([])
+      .transform((list) => list.filter((u) => u.name)),
+    paymentPlan: text(1500),
     priceMin: rupees,
     priceMax: rupees,
     amenities: z.array(z.string().trim().min(1).max(60)).max(60).default([]),
@@ -51,8 +62,10 @@ const COLUMNS = {
   name: 'name', builderName: 'builder_name', description: 'description', city: 'city', locality: 'locality',
   address: 'address', pincode: 'pincode', stage: 'stage', possession: 'possession', reraId: 'rera_id',
   totalTowers: 'total_towers', totalUnits: 'total_units', landArea: 'land_area', unitTypes: 'unit_types',
-  priceMin: 'price_min', priceMax: 'price_max', amenities: 'amenities',
+  priceMin: 'price_min', priceMax: 'price_max', amenities: 'amenities', units: 'units', paymentPlan: 'payment_plan',
 }
+// The list of unit types is kept as JSON in one column
+const stored = (data, key) => (key === 'units' ? JSON.stringify(data.units) : data[key])
 
 const money = (n) => {
   const trim = (v) => String(Number(v.toFixed(2)))
@@ -89,6 +102,8 @@ export const toProject = (row, images = []) => ({
   priceMax: row.price_max === null ? null : Number(row.price_max),
   priceDisplay: priceText(Number(row.price_min), Number(row.price_max)),
   amenities: row.amenities,
+  units: (row.units || []).map((u) => ({ name: u.name, area: u.area || null, price: u.price || null, priceDisplay: u.price ? money(u.price) : 'Price on request' })),
+  paymentPlan: row.payment_plan,
   status: row.status,
   rejectionReason: row.rejection_reason,
   publishedAt: row.published_at,
@@ -152,7 +167,7 @@ router.post('/', requireAuth, requireRole(...PROJECT_ROLES), requireVerified, as
   const { rows } = await query(
     `INSERT INTO projects (owner_id, ${keys.map((k) => COLUMNS[k]).join(', ')})
      VALUES ($1, ${keys.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING *`,
-    [req.user.id, ...keys.map((k) => data[k])],
+    [req.user.id, ...keys.map((k) => stored(data, k))],
   )
   res.status(201).json({ project: toProject(rows[0]) })
 })
@@ -167,7 +182,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     `UPDATE projects SET ${keys.map((k, i) => `${COLUMNS[k]} = $${i + 1}`).join(', ')}, updated_at = now(),
             status = $${keys.length + 2}, rejection_reason = CASE WHEN $${keys.length + 2} = 'in_review' THEN NULL ELSE rejection_reason END
      WHERE id = $${keys.length + 1} RETURNING *`,
-    [...keys.map((k) => data[k]), project.id, byTeam ? project.status : 'in_review'],
+    [...keys.map((k) => stored(data, k)), project.id, byTeam ? project.status : 'in_review'],
   )
   res.json({ project: (await withImages(rows))[0] })
 })

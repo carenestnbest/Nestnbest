@@ -46,6 +46,10 @@ const Field = ({ label, required, children }) => (
 const ProjectForm = ({ project, listings, onDone, onCancel }) => {
   const { popularCities, localitiesOf } = useLocations()
   const [form, setForm] = useState(() => (project ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, project[k] ?? EMPTY[k]])) } : EMPTY))
+  // Unit types with size and price: one row each, with an empty row ready to fill in
+  const [units, setUnits] = useState(() => [...(project?.units || []).map((u) => ({ name: u.name, area: u.area ?? '', price: u.price ?? '' })), { name: '', area: '', price: '' }])
+  const setUnit = (index, field, value) => setUnits((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+  const [paymentPlan, setPaymentPlan] = useState(project?.paymentPlan || '')
   const [priceMin, setPriceMin] = useState(() => splitPrice(project?.priceMin))
   const [priceMax, setPriceMax] = useState(() => splitPrice(project?.priceMax))
   const [attached, setAttached] = useState(() => listings.filter((l) => project && l.projectId === project.id).map((l) => l.id))
@@ -79,7 +83,11 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
     setBusy(true)
     setError('')
     try {
-      const body = { ...form, priceMin: joinPrice(priceMin), priceMax: joinPrice(priceMax), totalTowers: form.totalTowers || null, totalUnits: form.totalUnits || null }
+      const body = {
+        ...form, priceMin: joinPrice(priceMin), priceMax: joinPrice(priceMax), totalTowers: form.totalTowers || null, totalUnits: form.totalUnits || null,
+        units: units.filter((u) => u.name.trim()).map((u) => ({ name: u.name, area: u.area || null, price: u.price || null })),
+        paymentPlan,
+      }
       const saved = project ? (await api.put(`/projects/${project.id}`, body)).project : (await api.post('/projects', body)).project
       await api.put(`/projects/${saved.id}/listings`, { propertyIds: attached })
       if (newPhotos.length > 0) {
@@ -149,6 +157,30 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
           {priceInput('Highest price', priceMax, setPriceMax)}
         </div>
         <Field label="About the project"><textarea className={`${FIELD} mt-1.5`} rows={5} value={form.description} onChange={set('description')} maxLength={4000} placeholder="Location advantages, design, what makes it different" /></Field>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+        <h3 className="font-bold" style={{ color: NAVY }}>Unit types and prices</h3>
+        <p className="text-sm text-slate-500 mt-1 mb-4">One row for each kind of unit, for example 2 BHK, 950 sq.ft, 6500000. Leave the price empty to show "Price on request".</p>
+        <div className="space-y-3">
+          {units.map((unit, index) => (
+            <div key={index} className="grid grid-cols-2 sm:grid-cols-[1fr_9rem_11rem_auto] gap-2 items-center">
+              <input className={`${FIELD} col-span-2 sm:col-span-1`} value={unit.name} onChange={(e) => setUnit(index, 'name', e.target.value)} maxLength={40} placeholder="Unit type, e.g. 2 BHK" aria-label={`Unit type ${index + 1}`} />
+              <input type="number" min="0" className={FIELD} value={unit.area} onChange={(e) => setUnit(index, 'area', e.target.value)} placeholder="Size (sq.ft)" aria-label={`Size of unit type ${index + 1} in square feet`} />
+              <input type="number" min="0" className={FIELD} value={unit.price} onChange={(e) => setUnit(index, 'price', e.target.value)} placeholder="Price in ₹" aria-label={`Price of unit type ${index + 1} in rupees`} />
+              <button type="button" onClick={() => setUnits((rows) => (rows.length > 1 ? rows.filter((_, i) => i !== index) : [{ name: '', area: '', price: '' }]))}
+                className="col-span-2 sm:col-span-1 justify-self-start px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label={`Remove unit type ${index + 1}`}>Remove</button>
+            </div>
+          ))}
+        </div>
+        {units.length < 30 && (
+          <button type="button" onClick={() => setUnits((rows) => [...rows, { name: '', area: '', price: '' }])} className="mt-3 text-sm font-semibold text-[#1E88E5] hover:underline">+ Add another unit type</button>
+        )}
+        <div className="mt-5">
+          <Field label="Payment plan">
+            <textarea className={`${FIELD} mt-1.5`} rows={3} value={paymentPlan} onChange={(e) => setPaymentPlan(e.target.value)} maxLength={1500} placeholder="E.g., 10% on booking, 80% linked to construction stages, 10% on possession." />
+          </Field>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 space-y-4">
