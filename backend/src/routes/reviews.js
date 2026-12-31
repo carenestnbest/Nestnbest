@@ -40,7 +40,7 @@ router.get('/', optionalAuth, async (req, res) => {
   const lister = await mustFind(req.params.id)
   const page = /^[1-9]\d{0,3}$/.test(req.query.page || '') ? Number(req.query.page) : 1
   const { rows } = await query(
-    `SELECT r.id, r.rating, r.comment, r.created_at, r.updated_at, u.first_name, u.last_name
+    `SELECT r.id, r.rating, r.comment, r.created_at, r.updated_at, r.reply, r.replied_at, u.first_name, u.last_name
      FROM lister_reviews r JOIN users u ON u.id = r.author_id
      WHERE r.lister_id = $1 AND r.status = 'published'
      ORDER BY r.created_at DESC, r.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
@@ -62,7 +62,12 @@ router.get('/', optionalAuth, async (req, res) => {
   }
   res.json({
     rating: await ratingOf(lister.id),
-    reviews: rows.map((r) => ({ id: r.id, rating: r.rating, comment: r.comment, author: authorName(r), at: r.created_at, edited: r.updated_at > r.created_at })),
+    reviews: rows.map((r) => ({
+      id: r.id, rating: r.rating, comment: r.comment, author: authorName(r), at: r.created_at, edited: r.updated_at > r.created_at,
+      reply: r.reply, repliedAt: r.replied_at,
+    })),
+    // The person this page is about may answer each review
+    canReply: req.user?.id === lister.id,
     page,
     pageSize: PAGE_SIZE,
     mine,
@@ -104,6 +109,42 @@ router.post('/', requireAuth, async (req, res) => {
     }).catch((err) => console.error('Could not tell the lister about a review:', err.message))
   }
   res.status(before.rows[0] ? 200 : 201).json({ mine: rows[0], rating: await ratingOf(lister.id) })
+})
+
+// PUT /api/listers/:id/reviews/:reviewId/reply  { reply } — the lister answers a review, or changes the answer
+router.put('/:reviewId/reply', requireAuth, async (req, res) => {
+  const lister = await mustFind(req.params.id)
+  if (req.user.id !== lister.id) throw new ApiError(403, 'Only the person who was reviewed can reply.', 'forbidden')
+  const data = z.object({ reply: z.string().trim().min(2, 'Please write your reply').max(600, 'Please keep the reply under 600 characters') }).parse(req.body)
+  if (!z.uuid().safeParse(req.params.reviewId).success) throw new ApiError(404, 'That review is not on the site any more.', 'not_found')
+  const before = await query("SELECT id, author_id, reply FROM lister_reviews WHERE id = $1 AND lister_id = $2 AND status = 'published'", [req.params.reviewId, lister.id])
+  if (!before.rows[0]) throw new ApiError(404, 'That review is not on the site any more.', 'not_found')
+  const { rows } = await query('UPDATE lister_reviews SET reply = $1, replied_at = now() WHERE id = $2 RETURNING reply, replied_at', [data.reply, before.rows[0].id])
+
+  // The reviewer hears about the first reply, not about every correction of it
+  if (!before.rows[0].reply) {
+    const to = (await query("SELECT email, first_name FROM users WHERE id = $1 AND status = 'active'", [before.rows[0].author_id])).rows[0]
+    const who = lister.company_name || `${lister.first_name} ${lister.last_name}`
+    if (to) {
+      sendEmail({
+        to: to.email,
+        notify: { kind: 'reviews', link: `/lister/${lister.id}`, title: `${who} replied to your review`, body: data.reply },
+        subject: `${who} replied to your review on Nestnbest`,
+        text: `Hi ${to.first_name},\n\n${who} has replied to the review you wrote on Nestnbest:\n\n"${data.reply}"\n\nSee it here: ${config.appUrl.replace(/\/$/, '')}/lister/${lister.id}\n\nNestnbest`,
+      }).catch((err) => console.error('Could not tell the reviewer about a reply:', err.message))
+    }
+  }
+  res.json({ reply: rows[0].reply, repliedAt: rows[0].replied_at })
+})
+
+// DELETE /api/listers/:id/reviews/:reviewId/reply — the lister takes the answer back
+router.delete('/:reviewId/reply', requireAuth, async (req, res) => {
+  const lister = await mustFind(req.params.id)
+  if (req.user.id !== lister.id) throw new ApiError(403, 'Only the person who was reviewed can do this.', 'forbidden')
+  if (z.uuid().safeParse(req.params.reviewId).success) {
+    await query('UPDATE lister_reviews SET reply = NULL, replied_at = NULL WHERE id = $1 AND lister_id = $2', [req.params.reviewId, lister.id])
+  }
+  res.json({ reply: null })
 })
 
 // DELETE /api/listers/:id/reviews — take back my own review
