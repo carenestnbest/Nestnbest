@@ -512,6 +512,13 @@ router.get('/:id', optionalAuth, async (req, res) => {
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
   result.priceHistory = await priceHistoryOf(property)
+  // How many visitors said the property matched its photos and details (S6)
+  result.visitFeedback = (await query(
+    `SELECT count(*)::int AS count, count(*) FILTER (WHERE feedback_match = 'yes')::int AS yes,
+            count(*) FILTER (WHERE feedback_match = 'partly')::int AS partly, count(*) FILTER (WHERE feedback_match = 'no')::int AS no
+     FROM visits WHERE property_id = $1 AND feedback_at IS NOT NULL`,
+    [property.id],
+  )).rows[0]
   // The project this listing belongs to, once that project is live
   if (property.project_id) {
     const project = (await query(`SELECT id, name FROM projects WHERE id = $1 AND status = 'live'`, [property.project_id])).rows[0]

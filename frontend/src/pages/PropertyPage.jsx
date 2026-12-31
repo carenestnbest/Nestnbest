@@ -352,6 +352,21 @@ const PropertyPage = () => {
               </SectionCard>
             )}
 
+            {p.visitFeedback?.count > 0 && (
+              <SectionCard eyebrow="Visitors" title="Does it match the listing?">
+                <p className="text-sm text-slate-600">
+                  {p.visitFeedback.count === 1 ? '1 person who visited this property has' : `${p.visitFeedback.count} people who visited this property have`} told us whether it matched its photos and details.
+                </p>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {[['yes', 'Matched', 'bg-emerald-50 text-emerald-700 border-emerald-200'], ['partly', 'Partly matched', 'bg-amber-50 text-amber-700 border-amber-200'], ['no', 'Did not match', 'bg-red-50 text-red-700 border-red-200']]
+                    .filter(([key]) => p.visitFeedback[key] > 0)
+                    .map(([key, label, className]) => (
+                      <span key={key} className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-semibold ${className}`}>{label}<span>{p.visitFeedback[key]}</span></span>
+                    ))}
+                </div>
+              </SectionCard>
+            )}
+
             {p.priceHistory?.length > 1 && (
               <SectionCard eyebrow="Price" title="Price history">
                 <PriceHistory history={p.priceHistory} />

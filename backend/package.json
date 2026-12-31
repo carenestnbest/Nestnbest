@@ -15,6 +15,7 @@
     "make-admin": "node src/scripts/make-admin.js",
     "reprocess-photos": "node src/scripts/reprocess-photos.js",
     "two-step-off": "node src/scripts/two-step-off.js",
+    "visit-in-past": "node src/scripts/visit-in-past.js",
     "check-live": "node src/scripts/check-live.js",
     "backup": "node src/scripts/backup.js",
     "test": "node --test --test-concurrency=1 \"test/*.test.js\""
