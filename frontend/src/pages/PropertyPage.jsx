@@ -35,6 +35,7 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
+import { FloorPlans, VideoTour } from '../components/ListingMedia'
 import { TYPES, areaText, formatMoney, idFromLink, projectLink, propertyLink } from '../lib/search'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
@@ -215,6 +216,9 @@ const PropertyPage = () => {
   }
 
   const p = property
+  // Floor plan drawings are shown in their own section, not among the photos
+  const floorPlans = (p.images || []).filter((img) => img.category === 'floorPlan')
+  const photos = (p.images || []).filter((img) => img.category !== 'floorPlan')
   const type = typeOf(p)
   const area = p.builtUpArea || p.superArea
   const facts = headline(p)
@@ -248,7 +252,7 @@ const PropertyPage = () => {
           </div>
         )}
 
-        <Gallery key={p.id} images={p.images} title={p.title} badge={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} />
+        <Gallery key={p.id} images={photos.length ? photos : p.images} title={p.title} badge={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} />
 
         {/* Title and price */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 sm:p-7">
@@ -338,6 +342,18 @@ const PropertyPage = () => {
                     )
                   })}
                 </div>
+              </SectionCard>
+            )}
+
+            {p.videoId && (
+              <SectionCard eyebrow="Video" title="Video tour">
+                <VideoTour key={p.videoId} videoId={p.videoId} title={p.title} />
+              </SectionCard>
+            )}
+
+            {photos.length > 0 && floorPlans.length > 0 && (
+              <SectionCard eyebrow="Layout" title={floorPlans.length === 1 ? 'Floor plan' : 'Floor plans'}>
+                <FloorPlans plans={floorPlans} title={p.title} />
               </SectionCard>
             )}
 

@@ -121,7 +121,8 @@ const IMAGE_CATEGORIES = [
   { id: 'kitchen', label: 'Kitchen', icon: Sparkles, description: 'Upload kitchen images' },
   { id: 'balcony', label: 'Balcony', icon: Trees, description: 'Upload balcony images' },
   { id: 'parking', label: 'Parking', icon: Car, description: 'Upload parking images' },
-  { id: 'other', label: 'Other', icon: ImageOff, description: 'Upload other property images' }
+  { id: 'other', label: 'Other', icon: ImageOff, description: 'Upload other property images' },
+  { id: 'floorPlan', label: 'Floor Plan', icon: FileText, description: 'Upload the floor plan drawing' },
 ]
 
 // Additional filter options from website
@@ -353,7 +354,7 @@ const ToggleField = ({ label, icon: Icon, value, onChange }) => (
 const CORE_FIELDS = [
   'title', 'description', 'subType', 'country', 'pincode', 'state', 'district', 'city', 'locality',
   'neighbourhood', 'projectName', 'builderName', 'societyName', 'towerBlock', 'floorNumber', 'totalFloors',
-  'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
+  'videoUrl', 'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
   'constructionStatus', 'postedBy', 'saleType', 'price', 'priceUnit', 'priceNegotiable', 'securityDeposit',
   'superArea', 'builtUpArea', 'areaUnit', 'contactName', 'contactPhone', 'contactEmail', 'contactTime',
 ]
@@ -375,7 +376,8 @@ const PostPropertyForm = ({ editId }) => {
     kitchen: [],
     balcony: [],
     parking: [],
-    other: []
+    other: [],
+    floorPlan: [],
   })
   const [selectedAmenities, setSelectedAmenities] = useState([])
   const [documents, setDocuments] = useState({ allotmentLetter: null, maintenanceBill: null, electricityBill: null })
@@ -405,6 +407,7 @@ const PostPropertyForm = ({ editId }) => {
     locality: '',
     neighbourhood: '',
     projectName: '',
+    videoUrl: '',
     reraId: '',
     builderName: '',
     societyName: '',
@@ -1816,7 +1819,18 @@ const PostPropertyForm = ({ editId }) => {
         <StepHeader icon={Images} title="Property Images" description="Upload high-quality images of your property by category (max 10 total)" />
 
         <div className="space-y-6">
-       
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+            <Label>Video link (optional)</Label>
+            <input
+              type="url"
+              name="videoUrl"
+              value={formData.videoUrl || ''}
+              onChange={handleChange}
+              placeholder="https://youtu.be/..."
+              className="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
+            />
+            <p className="text-xs text-slate-500 mt-2">Upload a short video of the property to YouTube and paste its link here. Buyers can play it on your listing page.</p>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {IMAGE_CATEGORIES.map((category) => {

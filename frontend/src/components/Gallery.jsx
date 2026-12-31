@@ -3,7 +3,7 @@ import { Camera, ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 
 const NAVY = '#193C06'
-const ROOM_NAMES = { bedroom: 'Bedroom', bathroom: 'Bathroom', livingRoom: 'Living room', kitchen: 'Kitchen', balcony: 'Balcony', parking: 'Parking' }
+const ROOM_NAMES = { bedroom: 'Bedroom', bathroom: 'Bathroom', livingRoom: 'Living room', kitchen: 'Kitchen', balcony: 'Balcony', parking: 'Parking', floorPlan: 'Floor plan' }
 
 // Large photo with up to four smaller ones beside it. Clicking opens all photos full screen.
 const Gallery = ({ images, title, badge }) => {

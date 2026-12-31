@@ -31,6 +31,9 @@ import api, { fileUrl } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { AppContext } from '../context/AppContext'
 import { useLocations } from '../lib/locations'
+import LocalityPicker from '../components/LocalityPicker'
+import SearchShortcuts from '../components/SearchShortcuts'
+import { readRecentSearches, rememberSearch, clearRecentSearches } from '../lib/recentSearches'
 import HeartButton from '../components/HeartButton'
 import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
 
@@ -192,7 +195,7 @@ const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
 }
 
 const Filter = () => {
-  const { launchCities: LAUNCH_CITIES } = useLocations()
+  const { launchCities: LAUNCH_CITIES, localitiesOf } = useLocations()
   // The page address holds the whole search, so Back, refresh and shared links all work
   const [params, setParams] = useSearchParams()
   const address = params.toString()
@@ -312,6 +315,28 @@ const Filter = () => {
   ).toString()
   const searchName = [TYPES.find((t) => t.id === type)?.label, ...chips.map((c) => c.label)].filter(Boolean).join(' · ').slice(0, 120)
   const [savedKeys, setSavedKeys] = useState([]) // searches this person has already saved
+
+  /* ----- Recent and popular searches (F2.11) ----- */
+  const [recent, setRecent] = useState(readRecentSearches)
+  const [popular, setPopular] = useState([])
+  // A search is remembered once the visitor has stayed on it for a few seconds and it has a filter beyond the type
+  const hasFilters = chips.length > 0
+  useEffect(() => {
+    if (!hasFilters || !searchKey) return undefined
+    const timer = setTimeout(() => setRecent(rememberSearch(searchKey, searchName)), 3000)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey, hasFilters])
+  useEffect(() => {
+    let cancelled = false
+    api.get(`/properties/popular?type=${encodeURIComponent(type)}`).then((d) => { if (!cancelled) setPopular(d.popular) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [type])
+  const chosenLocalities = listOf(params, 'locality').map((v) => v.toLowerCase())
+  const pickPopular = (place) => change((next) => {
+    next.set('city', place.city)
+    next.set('locality', place.locality)
+  })
   const [saveState, setSaveState] = useState('') // '', 'saving' or an error message
   const [saveAfterLogin, setSaveAfterLogin] = useState(false)
   const [savedLoaded, setSavedLoaded] = useState(false)
@@ -467,7 +492,7 @@ const Filter = () => {
 
           {/* Results */}
           <div className="flex-1 min-w-0">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-6">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
               <div className="flex flex-col sm:flex-row gap-4">
                 <div className="flex-1 relative">
                   <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -484,7 +509,12 @@ const Filter = () => {
                   <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
                   <select
                     value={city}
-                    onChange={(e) => setValue('city', e.target.value)}
+                    onChange={(e) => change((next) => {
+                      // Localities belong to a city, so a new city starts without them
+                      if (e.target.value) next.set('city', e.target.value)
+                      else next.delete('city')
+                      next.delete('locality')
+                    })}
                     aria-label="City"
                     className="w-full pl-12 pr-10 py-3 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all duration-200 appearance-none bg-white sm:min-w-[200px]"
                   >
@@ -493,8 +523,21 @@ const Filter = () => {
                   </select>
                   <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 </div>
+                <LocalityPicker
+                  options={localitiesOf(city)}
+                  selected={listOf(params, 'locality')}
+                  onToggle={(name) => toggle('locality', name)}
+                  onClear={() => setValue('locality', '')}
+                />
               </div>
             </div>
+
+            <SearchShortcuts
+              recent={recent.filter((r) => r.query !== searchKey)}
+              onClearRecent={() => setRecent(clearRecentSearches())}
+              popular={popular.filter((p) => !(p.city.toLowerCase() === city.toLowerCase() && chosenLocalities.includes(p.locality.toLowerCase())))}
+              onPickPopular={pickPopular}
+            />
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
               <p className="text-slate-600 text-sm" aria-live="polite">
