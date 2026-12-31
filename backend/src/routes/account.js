@@ -52,12 +52,14 @@ router.get('/shortlist/ids', async (req, res) => {
 // stay in the list marked available: false, so the buyer knows what happened to them.
 router.get('/shortlist', async (req, res) => {
   const { rows } = await query(
-    `SELECT p.*, ${AVAILABLE} AS available
+    `SELECT p.*, ${AVAILABLE} AS available, s.note AS saved_note
      FROM shortlists s JOIN properties p ON p.id = s.property_id JOIN users u ON u.id = p.owner_id
      WHERE s.user_id = $1 ORDER BY s.created_at DESC`,
     [req.user.id],
   )
-  res.json({ properties: await cardsOf(rows) })
+  const cards = await cardsOf(rows)
+  // The person's own private note on each saved property
+  res.json({ properties: cards.map((card, i) => ({ ...card, note: rows[i].saved_note || '' })) })
 })
 
 // PUT /api/me/shortlist/:propertyId — save a live listing
@@ -77,6 +79,15 @@ router.put('/shortlist/:propertyId', async (req, res) => {
 })
 
 // DELETE /api/me/shortlist/:propertyId
+// PUT /api/me/shortlist/:propertyId/note  { note } — a private note on a saved property; empty removes it
+router.put('/shortlist/:propertyId/note', async (req, res) => {
+  const propertyId = uuid(req.params.propertyId)
+  const data = z.object({ note: z.string().trim().max(500, 'Please keep the note under 500 characters') }).parse(req.body)
+  const { rows } = await query('UPDATE shortlists SET note = $1 WHERE user_id = $2 AND property_id = $3 RETURNING note', [data.note || null, req.user.id, propertyId])
+  if (!rows[0]) throw new ApiError(404, 'This property is not in your shortlist.', 'not_found')
+  res.json({ note: rows[0].note || '' })
+})
+
 router.delete('/shortlist/:propertyId', async (req, res) => {
   await query('DELETE FROM shortlists WHERE user_id = $1 AND property_id = $2', [req.user.id, uuid(req.params.propertyId)])
   res.json({ saved: false })
@@ -449,7 +460,7 @@ router.get('/export', exportLimiter, async (req, res) => {
     rowsOf(`SELECT title, listing_for, category, sub_type, description, city, locality, pincode, price_amount AS price, status,
                    views, created_at, published_at FROM properties WHERE owner_id = $1 ORDER BY created_at`),
     rowsOf('SELECT name, builder_name, city, locality, stage, status, created_at FROM projects WHERE owner_id = $1 ORDER BY created_at'),
-    rowsOf(`SELECT p.title, s.created_at AS saved_at FROM shortlists s JOIN properties p ON p.id = s.property_id WHERE s.user_id = $1 ORDER BY s.created_at`),
+    rowsOf(`SELECT p.title, s.note, s.created_at AS saved_at FROM shortlists s JOIN properties p ON p.id = s.property_id WHERE s.user_id = $1 ORDER BY s.created_at`),
     rowsOf(`SELECT property_title, message, enquired_at, phone_viewed_at, whatsapp_at, created_at FROM leads WHERE buyer_id = $1 ORDER BY created_at`),
     rowsOf('SELECT property_title, visit_at, note, status, created_at FROM visits WHERE buyer_id = $1 ORDER BY created_at'),
     rowsOf('SELECT name, query, alerts, created_at FROM saved_searches WHERE user_id = $1 ORDER BY created_at'),

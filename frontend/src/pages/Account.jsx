@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import api, { fileUrl, downloadUrl } from '../lib/api'
 import Devices from '../components/Devices'
+import SavedNote from '../components/SavedNote'
 import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
@@ -105,6 +106,7 @@ const ShortlistTab = () => {
           {open.map((p) => (
             <div key={p.id} className="flex flex-col">
               <div className="flex-1"><PropertyCard property={p} /></div>
+              <SavedNote propertyId={p.id} initial={p.note} />
               {open.length > 1 && (
                 <label className={`flex items-center gap-2 mt-3 px-4 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer transition-colors ${chosen.includes(p.id) ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 bg-white text-slate-600'} ${!chosen.includes(p.id) && chosen.length >= 3 ? 'opacity-50 cursor-not-allowed' : ''}`}>
                   <input type="checkbox" checked={chosen.includes(p.id)} disabled={!chosen.includes(p.id) && chosen.length >= 3} onChange={() => pick(p.id)} className="w-4 h-4 accent-[#193C06]" />

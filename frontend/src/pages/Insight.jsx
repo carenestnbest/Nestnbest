@@ -6,6 +6,8 @@ import {
   Sofa,
   FileText,
   Ruler,
+  TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 
@@ -78,6 +80,8 @@ const NAV_GROUPS = [
     items: [
       { key: "rentbuy", label: "Rent vs Buy", Icon: ArrowLeftRight },
       { key: "interior", label: "Interior Budget", Icon: Sofa },
+      { key: "totalcost", label: "True Total Cost", Icon: Wallet },
+      { key: "yield", label: "Rental Yield", Icon: TrendingUp },
     ],
   },
   {
@@ -211,6 +215,38 @@ export default function InsightsPage() {
     const reg = (sdPrice * UP_STAMP.registration) / 100;
     return { dutyPct, duty, reg, total: duty + reg, overLimit: sdGender === "female" && !rebate };
   }, [sdPrice, sdGender]);
+
+  /* ---------- True total cost (F10.5): the price plus everything paid around it ---------- */
+  const [tcPrice, setTcPrice] = useState(7500000);
+  const [tcGender, setTcGender] = useState("male");
+  const [tcBrokerage, setTcBrokerage] = useState(1);
+  const [tcGst, setTcGst] = useState(false);
+  const [tcArea, setTcArea] = useState(1200);
+  const [tcInterior, setTcInterior] = useState("none");
+  const [tcOther, setTcOther] = useState(50000);
+  const totalCost = useMemo(() => {
+    const rebate = tcGender === "female" && tcPrice <= UP_STAMP.womenLimit;
+    const dutyPct = rebate ? UP_STAMP.womenDuty : UP_STAMP.duty;
+    const duty = (tcPrice * dutyPct) / 100;
+    const reg = (tcPrice * UP_STAMP.registration) / 100;
+    const brokerage = (tcPrice * tcBrokerage) / 100;
+    const gst = tcGst ? (tcPrice * 5) / 100 : 0;
+    const level = INTERIOR_LEVELS.find((l) => l.key === tcInterior);
+    const interiors = level ? tcArea * level.rate : 0;
+    const extra = duty + reg + brokerage + gst + interiors + tcOther;
+    return { dutyPct, duty, reg, brokerage, gst, interiors, extra, total: tcPrice + extra, extraPct: (extra / tcPrice) * 100 };
+  }, [tcPrice, tcGender, tcBrokerage, tcGst, tcArea, tcInterior, tcOther]);
+
+  /* ---------- Rental yield (F10.7): what a rented-out property earns in a year ---------- */
+  const [ryPrice, setRyPrice] = useState(7500000);
+  const [ryRent, setRyRent] = useState(25000);
+  const [ryCosts, setRyCosts] = useState(40000);
+  const [ryEmpty, setRyEmpty] = useState(1);
+  const rentalYield = useMemo(() => {
+    const yearRent = ryRent * 12;
+    const earned = ryRent * (12 - ryEmpty) - ryCosts;
+    return { yearRent, gross: (yearRent / ryPrice) * 100, earned, net: (earned / ryPrice) * 100, years: earned > 0 ? ryPrice / earned : null };
+  }, [ryPrice, ryRent, ryCosts, ryEmpty]);
 
   /* ---------- Area Converter ---------- */
   const [acValue, setAcValue] = useState(1000);
@@ -614,6 +650,115 @@ export default function InsightsPage() {
               <div className="nb-note">
                 {stamp.overLimit && <>The lower rate for women buyers applies to property valued up to ₹ 1 crore, so the standard 7% is used here. </>}
                 An estimate only. Duty is charged on the sale price or the government circle rate value, whichever is higher, and the rules change from time to time. Confirm with the sub-registrar office before you pay.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tool === "totalcost" && (
+          <div className="nb-panel" key="totalcost">
+            <h1 className="nb-title">True Total Cost of Buying</h1>
+            <p className="nb-desc">The price is not the whole bill. See what you really pay once stamp duty, registration, brokerage, interiors and moving are added.</p>
+            <div className="nb-card">
+              <div className="nb-card-row">
+                <div>
+                  <Field label="Property price" value={fmtINR(tcPrice)}>
+                    <Range min={1000000} max={50000000} step={100000} value={tcPrice} onChange={(e) => setTcPrice(+e.target.value)} />
+                  </Field>
+                  <div className="field">
+                    <div className="field-label"><span>Buyer (for stamp duty in Uttar Pradesh)</span></div>
+                    <div className="nb-segmented">
+                      <button className={tcGender === "male" ? "active" : ""} onClick={() => setTcGender("male")}>Male</button>
+                      <button className={tcGender === "female" ? "active" : ""} onClick={() => setTcGender("female")}>Female</button>
+                    </div>
+                  </div>
+                  <Field label="Brokerage" value={tcBrokerage === 0 ? "None (direct from owner)" : `${tcBrokerage}%`}>
+                    <Range min={0} max={2} step={0.5} value={tcBrokerage} onChange={(e) => setTcBrokerage(+e.target.value)} />
+                  </Field>
+                  <div className="field">
+                    <div className="field-label"><span>Under-construction flat bought from a builder?</span></div>
+                    <div className="nb-segmented">
+                      <button className={!tcGst ? "active" : ""} onClick={() => setTcGst(false)}>No</button>
+                      <button className={tcGst ? "active" : ""} onClick={() => setTcGst(true)}>Yes, add 5% GST</button>
+                    </div>
+                  </div>
+                  <div className="field">
+                    <div className="field-label"><span>Interiors</span></div>
+                    <div className="nb-segmented">
+                      <button className={tcInterior === "none" ? "active" : ""} onClick={() => setTcInterior("none")}>None</button>
+                      {INTERIOR_LEVELS.map((l) => (
+                        <button key={l.key} className={tcInterior === l.key ? "active" : ""} onClick={() => setTcInterior(l.key)}>{l.label}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {tcInterior !== "none" && (
+                    <Field label="Carpet area for interiors" value={`${fmtINRshort(tcArea)} sq.ft`}>
+                      <Range min={300} max={5000} step={50} value={tcArea} onChange={(e) => setTcArea(+e.target.value)} />
+                    </Field>
+                  )}
+                  <Field label="Moving, deposits and other one-time costs" value={fmtINR(tcOther)}>
+                    <Range min={0} max={500000} step={5000} value={tcOther} onChange={(e) => setTcOther(+e.target.value)} />
+                  </Field>
+                </div>
+                <div>
+                  <div className="ledger">
+                    <LedgerRow k="Property price" v={fmtINR(tcPrice)} />
+                    <LedgerRow k={`Stamp duty (${totalCost.dutyPct}%)`} v={fmtINR(totalCost.duty)} />
+                    <LedgerRow k="Registration fee (1%)" v={fmtINR(totalCost.reg)} />
+                    {totalCost.brokerage > 0 && <LedgerRow k={`Brokerage (${tcBrokerage}%)`} v={fmtINR(totalCost.brokerage)} />}
+                    {totalCost.gst > 0 && <LedgerRow k="GST (5%)" v={fmtINR(totalCost.gst)} />}
+                    {totalCost.interiors > 0 && <LedgerRow k="Interiors" v={fmtINR(totalCost.interiors)} />}
+                    {tcOther > 0 && <LedgerRow k="Moving and other costs" v={fmtINR(tcOther)} />}
+                    <LedgerRow k="True total cost" v={fmtINR(totalCost.total)} strong />
+                  </div>
+                  <p className="nb-desc" style={{ marginTop: 14 }}>
+                    That is <b>{fmtINR(totalCost.extra)}</b> on top of the price, about <b>{totalCost.extraPct.toFixed(1)}%</b> more. Keep this much ready besides your loan: banks lend against the price, not against these costs.
+                  </p>
+                </div>
+              </div>
+              <div className="nb-note">
+                An estimate only. Stamp duty is charged on the sale price or the circle rate value, whichever is higher. GST depends on the kind of project (ready-to-move homes with a completion certificate carry none), and brokerage and interior rates vary. Confirm each amount before you pay.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tool === "yield" && (
+          <div className="nb-panel" key="yield">
+            <h1 className="nb-title">Rental Yield Calculator</h1>
+            <p className="nb-desc">For investors: how much a property earns in rent each year, as a share of what it costs.</p>
+            <div className="nb-card">
+              <div className="nb-card-row">
+                <div>
+                  <Field label="Property price" value={fmtINR(ryPrice)}>
+                    <Range min={1000000} max={50000000} step={100000} value={ryPrice} onChange={(e) => setRyPrice(+e.target.value)} />
+                  </Field>
+                  <Field label="Monthly rent" value={fmtINR(ryRent)}>
+                    <Range min={5000} max={300000} step={1000} value={ryRent} onChange={(e) => setRyRent(+e.target.value)} />
+                  </Field>
+                  <Field label="Yearly costs (maintenance, repairs, property tax)" value={fmtINR(ryCosts)}>
+                    <Range min={0} max={500000} step={5000} value={ryCosts} onChange={(e) => setRyCosts(+e.target.value)} />
+                  </Field>
+                  <Field label="Months empty in a year" value={ryEmpty === 0 ? "None" : `${ryEmpty} ${ryEmpty === 1 ? "month" : "months"}`}>
+                    <Range min={0} max={6} step={1} value={ryEmpty} onChange={(e) => setRyEmpty(+e.target.value)} />
+                  </Field>
+                </div>
+                <div>
+                  <div className="ledger">
+                    <LedgerRow k="Rent in a full year" v={fmtINR(rentalYield.yearRent)} />
+                    <LedgerRow k="Gross yield" v={`${rentalYield.gross.toFixed(2)}%`} />
+                    <LedgerRow k="Kept after costs and empty months" v={fmtINR(rentalYield.earned)} />
+                    <LedgerRow k="Net yield" v={`${rentalYield.net.toFixed(2)}%`} strong />
+                  </div>
+                  <p className="nb-desc" style={{ marginTop: 14 }}>
+                    {rentalYield.years
+                      ? <>At this rate the rent pays back the price in about <b>{Math.round(rentalYield.years)} years</b>, before any rise in rent or in the property&apos;s value.</>
+                      : <>With these numbers the costs are higher than the rent you keep.</>}
+                  </p>
+                </div>
+              </div>
+              <div className="nb-note">
+                Gross yield is a year&apos;s rent divided by the price. Net yield first takes away your yearly costs and the months without a tenant. Income tax on rent and loan interest are not included.
               </div>
             </div>
           </div>

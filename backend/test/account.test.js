@@ -291,3 +291,33 @@ test('signed-in devices: listed with this one first; one or all others can be si
   await laptop.api('POST', '/auth/logout')
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE u.email = $1', [email])).rows[0].n, 0)
 })
+
+test('a private note on a saved property: only its owner sees it, and it goes when the property is un-saved', async () => {
+  const owner = await signUp('owner')
+  const listing = await post(owner, { title: 'Lake villa' })
+  const buyer = await signUp('buyer', 'Meena')
+  const other = await signUp('buyer', 'Arun')
+
+  // Not saved yet: nothing to put a note on
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'Good light' })).status, 404)
+  await buyer.api('PUT', `/me/shortlist/${listing}`)
+  await other.api('PUT', `/me/shortlist/${listing}`)
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, '')
+
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'x'.repeat(501) })).status, 400)
+  const saved = await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: '  Good light, small kitchen.  ' })
+  assert.equal(saved.body.note, 'Good light, small kitchen.')
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, 'Good light, small kitchen.')
+  // Someone else who saved the same property has their own, empty note; the public listing shows none
+  assert.equal((await other.api('GET', '/me/shortlist')).body.properties[0].note, '')
+  assert.equal(JSON.stringify((await client()('GET', `/properties/${listing}`)).body).includes('small kitchen'), false)
+  // It is part of "Download my data"
+  assert.equal((await buyer.api('GET', '/me/export')).body.saved_properties[0].note, 'Good light, small kitchen.')
+
+  // An empty note removes it; un-saving and saving again starts clean
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: '' })).body.note, '')
+  await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'Visit on Sunday' })
+  await buyer.api('DELETE', `/me/shortlist/${listing}`)
+  await buyer.api('PUT', `/me/shortlist/${listing}`)
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, '')
+})

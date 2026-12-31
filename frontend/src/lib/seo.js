@@ -67,7 +67,7 @@ const PAGES = [
   [/^\/career/, { title: 'Careers', description: 'Work with the Nestnbest team.' }],
   [/^\/blog/, { title: 'Blog and Insights', description: 'Guides and market insights for buying, renting and selling property.' }],
   [/^\/help/, { title: 'Help and FAQ', description: 'Answers to common questions about buying, renting and listing a property on Nestnbest.' }],
-  [/^\/insight/, { title: 'Property Tools: EMI, Loan Eligibility, Stamp Duty, Area Converter', description: 'Free property calculators: home loan EMI, loan eligibility, rent vs buy, interior budget, stamp duty and area converter.' }],
+  [/^\/insight/, { title: 'Property Tools: EMI, Loan Eligibility, Stamp Duty, Area Converter', description: 'Free property calculators: home loan EMI, loan eligibility, rent vs buy, true total cost, rental yield, interior budget, stamp duty and area converter.' }],
   [/^\/privacy/, { title: 'Privacy Policy' }],
   [/^\/terms/, { title: 'Terms of Service' }],
   [/^\/cookies/, { title: 'Cookie Policy' }],
