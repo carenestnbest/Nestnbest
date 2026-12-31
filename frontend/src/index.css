@@ -40,3 +40,22 @@
   -ms-overflow-style: auto;
   scrollbar-width: auto;
 }
+/* Printing a page (the Print button on a listing): only the content, on white paper.
+   Menus, the announcement strip and floating bars are all "fixed", so they are left out together. */
+@media print {
+  .fixed,
+  footer,
+  iframe,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  * {
+    box-shadow: none !important;
+  }
+  @page {
+    margin: 12mm;
+  }
+}

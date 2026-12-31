@@ -9,7 +9,7 @@ import { optionalAuth, requireAuth, requireRole, requireVerified } from '../midd
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
-import { checkPriceDrop, priceDropOf } from '../services/priceDrops.js'
+import { checkPriceDrop, priceDropOf, priceHistoryOf } from '../services/priceDrops.js'
 
 // Average and count of a lister's published reviews (kept here so this file does not depend on the reviews routes)
 const listerRating = async (listerId) => {
@@ -492,6 +492,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
+  result.priceHistory = await priceHistoryOf(property)
   // The project this listing belongs to, once that project is live
   if (property.project_id) {
     const project = (await query(`SELECT id, name FROM projects WHERE id = $1 AND status = 'live'`, [property.project_id])).rows[0]
@@ -544,6 +545,8 @@ router.put('/:id', requireAuth, async (req, res) => {
      WHERE id = $${columns.length + 1} RETURNING *`,
     [...columns.map((c) => row[c]), property.id],
   )
+  // ...and so is the list of earlier prices
+  if (row.listing_for !== property.listing_for) await query('DELETE FROM property_price_history WHERE property_id = $1', [property.id])
   if (byTeam) {
     await query(
       `INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'property.edit', 'property', $2, NULL)`,

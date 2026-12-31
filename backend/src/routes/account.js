@@ -446,7 +446,7 @@ router.get('/export', exportLimiter, async (req, res) => {
     rowsOf(`SELECT first_name, middle_name, last_name, email, country_code, phone, role, email_verified, phone_verified,
                    company_name, about, rera_number, notifications_off, (totp_enabled_at IS NOT NULL) AS two_step_login,
                    created_at, last_login_at FROM users WHERE id = $1`),
-    rowsOf(`SELECT title, listing_for, category, sub_type, description, city, locality, pincode, shown_price AS price, status,
+    rowsOf(`SELECT title, listing_for, category, sub_type, description, city, locality, pincode, price_amount AS price, status,
                    views, created_at, published_at FROM properties WHERE owner_id = $1 ORDER BY created_at`),
     rowsOf('SELECT name, builder_name, city, locality, stage, status, created_at FROM projects WHERE owner_id = $1 ORDER BY created_at'),
     rowsOf(`SELECT p.title, s.created_at AS saved_at FROM shortlists s JOIN properties p ON p.id = s.property_id WHERE s.user_id = $1 ORDER BY s.created_at`),

@@ -28,6 +28,24 @@ export const priceDropOf = (row) => {
   }
 }
 
+// The prices a listing has been shown at, oldest first, for its page. Empty until the price has changed at least once.
+export const priceHistoryOf = async (property) => {
+  const { rows } = await query('SELECT amount, shown_at FROM property_price_history WHERE property_id = $1 ORDER BY shown_at, id LIMIT 50', [property.id])
+  if (rows.length < 2) return []
+  const perMonth = property.listing_for === 'rent' ? ' /month' : ''
+  return rows.map((r, i) => {
+    const before = i > 0 ? Number(rows[i - 1].amount) : null
+    const amount = Number(r.amount)
+    return {
+      amount,
+      display: rupeesText(amount) + perMonth,
+      at: r.shown_at,
+      // Against the price before it: -5 means 5% cheaper; null for the first price
+      changePercent: before ? Math.round(((amount - before) / before) * 1000) / 10 : null,
+    }
+  })
+}
+
 // 8500000 -> "₹85 Lakh", 12500000 -> "₹1.25 Crore", 25000 -> "₹25,000"
 export const rupeesText = (amount) => {
   const n = Number(amount)
@@ -47,7 +65,11 @@ export const checkPriceDrop = async (propertyId) => {
 
   const before = p.shown_price === null ? null : Number(p.shown_price)
   const now = Number(p.price_amount)
-  if (before !== now) await query('UPDATE properties SET shown_price = price_amount WHERE id = $1', [p.id])
+  if (before !== now) {
+    await query('UPDATE properties SET shown_price = price_amount WHERE id = $1', [p.id])
+    // Kept for the "Price history" on the listing page
+    await query('INSERT INTO property_price_history (property_id, amount) VALUES ($1, $2)', [p.id, now])
+  }
   const dropped = before !== null && now <= before * (1 - MIN_DROP)
   // The listing carries a "Price reduced" badge after a cut; any other price change removes it
   if (dropped) await query('UPDATE properties SET previous_price = $1, price_dropped_at = now() WHERE id = $2', [before, p.id])
