@@ -8,7 +8,7 @@ import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { loadImages, toCard, uploadImages } from './properties.js'
-import { buyerName, buyerPhone, checkDailyLimit, enquirySchema } from './leads.js'
+import { buyerName, buyerPhone, checkDailyLimit, checkNotBlocked, enquirySchema } from './leads.js'
 import { sendNewEnquiry } from '../services/notifier.js'
 
 const router = Router()
@@ -316,6 +316,7 @@ router.post('/:id/enquiries', requireAuth, requireVerified, async (req, res) => 
   const { project, owner, open } = await findOpenProject(req)
   if (!open) throw new ApiError(404, 'Project not found.', 'not_found')
   if (owner.id === req.user.id) throw new ApiError(400, 'This is your own project.', 'own_listing')
+  await checkNotBlocked(owner.id, req.user.id)
   const before = await findProjectLead(project.id, req.user.id)
   await checkDailyLimit(req.user, before)
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import VisitFeedback from './VisitFeedback'
 import { Link } from 'react-router-dom'
 import { CalendarDays, Clock, Phone, Mail, MessageCircle, CheckCircle2, XCircle, AlertCircle, CalendarClock } from 'lucide-react'
 import api from '../lib/api'
@@ -144,6 +145,8 @@ const Visit = ({ visit, onChange }) => {
           )}
         </div>
       )}
+
+      <VisitFeedback visit={visit} onChange={onChange} />
 
       {error && (
         <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-red-600 mt-3">

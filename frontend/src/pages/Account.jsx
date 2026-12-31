@@ -6,10 +6,12 @@ import TwoStepBox from '../components/TwoStepBox'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Heart, MessageSquare, Clock, User, MapPin, CalendarDays, Bell, ArrowRight, Scale, Pencil, Send, Eye, MessageCircle, ImageOff, AlertCircle,
-  CheckCircle2, Trash2, Search, ShieldCheck, Lock,
+  CheckCircle2, Trash2, Search, ShieldCheck, Lock, Download,
   ClipboardList,
 } from 'lucide-react'
-import api, { fileUrl } from '../lib/api'
+import api, { fileUrl, downloadUrl } from '../lib/api'
+import Devices from '../components/Devices'
+import SavedNote from '../components/SavedNote'
 import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
@@ -104,6 +106,7 @@ const ShortlistTab = () => {
           {open.map((p) => (
             <div key={p.id} className="flex flex-col">
               <div className="flex-1"><PropertyCard property={p} /></div>
+              <SavedNote propertyId={p.id} initial={p.note} />
               {open.length > 1 && (
                 <label className={`flex items-center gap-2 mt-3 px-4 py-2.5 rounded-xl border text-sm font-semibold cursor-pointer transition-colors ${chosen.includes(p.id) ? 'border-[#193C06] bg-[#193C06]/5 text-[#193C06]' : 'border-slate-200 bg-white text-slate-600'} ${!chosen.includes(p.id) && chosen.length >= 3 ? 'opacity-50 cursor-not-allowed' : ''}`}>
                   <input type="checkbox" checked={chosen.includes(p.id)} disabled={!chosen.includes(p.id) && chosen.length >= 3} onChange={() => pick(p.id)} className="w-4 h-4 accent-[#193C06]" />
@@ -545,6 +548,18 @@ const ProfileTab = () => {
             {password.note}
           </div>
         </form>
+      </Card>
+
+      <Card title="Where you are signed in" text="Every phone and computer where your account is open right now.">
+        <Devices />
+      </Card>
+
+      <Card title="Download my data" text="Get one file with everything Nestnbest holds about you: your profile, listings, saved properties, enquiries, visits, searches and reviews. Your password is never included.">
+        <a href={downloadUrl('/me/export')} download className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50">
+          <Download size={14} />
+          Download my data
+        </a>
+        <p className="text-xs text-slate-400 mt-3">The file is in JSON format. It opens in any browser or in Notepad.</p>
       </Card>
 
       {!isTeam && (

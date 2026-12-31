@@ -2,8 +2,9 @@ import crypto from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import config from '../config.js'
 
-export const signSession = (user) =>
-  jwt.sign({ sub: user.id, role: user.role }, config.jwtSecret, { expiresIn: `${config.jwtExpiresDays}d` })
+// sid is the device's row in user_sessions (services/sessions.js)
+export const signSession = (user, sessionId) =>
+  jwt.sign({ sub: user.id, role: user.role, ...(sessionId ? { sid: sessionId } : {}) }, config.jwtSecret, { expiresIn: `${config.jwtExpiresDays}d` })
 
 export const verifySession = (token) => jwt.verify(token, config.jwtSecret)
 
@@ -16,8 +17,8 @@ export const sessionCookieOptions = () => ({
   path: '/',
 })
 
-export const setSessionCookie = (res, user) => {
-  res.cookie(config.cookieName, signSession(user), sessionCookieOptions())
+export const setSessionCookie = (res, user, sessionId) => {
+  res.cookie(config.cookieName, signSession(user, sessionId), sessionCookieOptions())
 }
 
 export const clearSessionCookie = (res) => {

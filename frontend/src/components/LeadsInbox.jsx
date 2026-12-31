@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
-import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check } from 'lucide-react'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
 
@@ -46,6 +46,21 @@ const Lead = ({ lead, onChange }) => {
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
       }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving('')
+    }
+  }
+
+  // Block: this person can no longer send enquiries, see the number or book visits on my listings
+  const setBlocked = async (block) => {
+    if (block && !window.confirm(`Block ${lead.buyer.name}? They will not be able to contact you again on any of your listings. You can unblock them later.`)) return
+    setSaving('block')
+    setError('')
+    try {
+      const { lead: updated } = block ? await api.post(`/leads/${lead.id}/block`) : await api.delete(`/leads/${lead.id}/block`)
+      onChange(updated, false)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -125,7 +140,17 @@ const Lead = ({ lead, onChange }) => {
           <Mail size={14} className="flex-shrink-0" />
           <span className="truncate">{buyer.email}</span>
         </a>
+        <button type="button" onClick={() => setBlocked(!lead.blocked)} disabled={saving === 'block'}
+          className={`sm:ml-auto inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-colors disabled:opacity-50 ${lead.blocked ? 'border-slate-200 text-slate-700 hover:bg-slate-50' : 'border-red-200 text-red-600 hover:bg-red-50'}`}>
+          <Ban size={14} />
+          {saving === 'block' ? 'Please wait...' : lead.blocked ? 'Unblock' : 'Block this person'}
+        </button>
       </div>
+      {lead.blocked && (
+        <p className="mt-3 px-4 py-2.5 rounded-xl bg-red-50 border border-red-100 text-xs font-medium text-red-700">
+          You have blocked this person. They cannot send you enquiries, see your number or book visits on your listings.
+        </p>
+      )}
 
       <div className="mt-4 pt-4 border-t border-slate-100">
         <label className="block text-xs font-semibold text-slate-500 mb-1.5" htmlFor={`notes-${lead.id}`}>Your notes (only you can see these)</label>

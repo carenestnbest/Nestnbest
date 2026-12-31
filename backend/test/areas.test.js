@@ -9,7 +9,7 @@ process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123'
 const { default: app } = await import('../src/app.js')
 const { default: pool } = await import('../src/db/pool.js')
 const { migrate } = await import('../src/db/migrate.js')
-const { areaMeta } = await import('../src/routes/site.js')
+const { areaMeta, listingMeta, articleMeta, listerMeta } = await import('../src/routes/site.js')
 
 let server
 let base
@@ -131,4 +131,38 @@ test('Google gets a title for each place, and only places with listings are in t
   assert.equal(sitemap.includes('/property-in/noida/sector-62</loc>'), true)
   assert.equal(sitemap.includes('/property-in/noida/sector-137'), false)
   assert.equal(sitemap.includes('/property-in/greater-noida'), false)
+})
+
+test('pages carry structured data for search engines: breadcrumbs, listing, article and lister', async () => {
+  const api = await owner()
+  const id = await live(api)
+
+  const area = await areaMeta('noida', 'sector-62')
+  assert.equal(area.jsonLd['@type'], 'BreadcrumbList')
+  assert.deepEqual(area.jsonLd.itemListElement.map((step) => step.name), ['Home', 'Noida', 'Sector 62'])
+  assert.match(area.jsonLd.itemListElement[2].item, /\/property-in\/noida\/sector-62$/)
+
+  const listing = await listingMeta(id)
+  assert.deepEqual(listing.jsonLd.map((part) => part['@type']), ['RealEstateListing', 'BreadcrumbList'])
+  assert.deepEqual(listing.jsonLd[1].itemListElement.map((step) => step.name), ['Home', 'Noida', 'Sector 62', 'Lake villa'])
+
+  await pool.query(
+    `INSERT INTO blog_posts (slug, title, excerpt, body, category, author_name, status, published_at)
+     VALUES ('how-to-buy', 'How to buy a flat', 'A short guide.', 'Text', 'Guides', 'Asha Verma', 'published', now())`,
+  )
+  const article = await articleMeta('how-to-buy')
+  assert.equal(article.jsonLd[0]['@type'], 'BlogPosting')
+  assert.equal(article.jsonLd[0].headline, 'How to buy a flat')
+  assert.equal(article.jsonLd[0].author.name, 'Asha Verma')
+  assert.ok(article.jsonLd[0].datePublished)
+  assert.equal(await articleMeta('no-such-article'), null)
+
+  // Owners have no profile page; a builder has one, named after the company when there is one
+  const { rows } = await pool.query("SELECT id FROM users WHERE email LIKE 'area%' ORDER BY created_at DESC LIMIT 1")
+  assert.equal(await listerMeta(rows[0].id), null)
+  await pool.query("UPDATE users SET role = 'builder', company_name = 'Lake Homes' WHERE id = $1", [rows[0].id])
+  const lister = await listerMeta(rows[0].id)
+  assert.equal(lister.jsonLd['@type'], 'RealEstateAgent')
+  assert.equal(lister.jsonLd.name, 'Lake Homes')
+  assert.equal(lister.jsonLd.aggregateRating, undefined) // no reviews yet, so no stars are claimed
 })

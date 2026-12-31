@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useState } from 'react'
+import ReviewReply from './ReviewReply'
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { AppContext } from '../context/AppContext'
@@ -121,6 +122,13 @@ const ListerReviews = ({ listerId, name, onRating }) => {
               </div>
               <p className="text-sm text-slate-700 mt-3 leading-relaxed break-words">{r.comment}</p>
               <p className="text-sm font-semibold text-slate-800 mt-3">{r.author}</p>
+              <ReviewReply
+                listerId={listerId}
+                review={r}
+                name={name}
+                canReply={Boolean(data.canReply)}
+                onChange={(change) => setReviews((old) => old.map((x) => (x.id === r.id ? { ...x, ...change } : x)))}
+              />
             </li>
           ))}
         </ul>

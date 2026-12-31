@@ -150,3 +150,33 @@ test('a correction by the team to a live listing announces the lower price at on
   await settle()
   assert.deepEqual(alerts().map((m) => m.to), [saver.user.email])
 })
+
+test('price history: every price the listing was live at, oldest first, shown once it has changed', async () => {
+  const owner = await signUp('owner')
+  const admin = await signUp('admin')
+  const visitor = client()
+  const history = async (id) => (await visitor('GET', `/properties/${id}`)).body.property.priceHistory
+  const relist = async (id, changes) => {
+    assert.equal((await owner.api('PUT', `/properties/${id}`, details(changes))).status, 200)
+    assert.equal((await admin.api('POST', `/admin/properties/${id}/approve`)).status, 200)
+    await settle()
+  }
+
+  const id = (await owner.api('POST', '/properties', details())).body.property.id
+  await admin.api('POST', `/admin/properties/${id}/approve`)
+  await settle()
+  assert.deepEqual(await history(id), []) // one price only: nothing to show yet
+
+  await relist(id, { price: '1.8' })
+  await relist(id, { price: '1.8', title: 'Lake villa, park facing' }) // no price change: no new line
+  await relist(id, { price: '1.9' })
+  const lines = await history(id)
+  assert.deepEqual(lines.map((l) => [l.display, l.changePercent]), [['₹2 Crore', null], ['₹1.8 Crore', -10], ['₹1.9 Crore', 5.6]])
+  assert.ok(lines.every((l) => l.at))
+
+  // Sale and rent cannot be compared, so the history starts again
+  await relist(id, { listingFor: 'rent', price: '60', priceUnit: 'Thousand' })
+  assert.deepEqual(await history(id), [])
+  await relist(id, { listingFor: 'rent', price: '55', priceUnit: 'Thousand' })
+  assert.deepEqual((await history(id)).map((l) => l.display), ['₹60,000 /month', '₹55,000 /month'])
+})

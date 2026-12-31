@@ -334,6 +334,16 @@ const Dashboard = () => {
                   <span className="font-medium">Open Admin Panel</span>
                 </button>
               )}
+              {/* Builders and consultants have a public page with their listings and reviews */}
+              {['builder', 'consultant'].includes(user?.role) && (
+                <Link
+                  to={`/lister/${user.id}`}
+                  className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-slate-600 hover:bg-slate-100 transition-all duration-200"
+                >
+                  <Star size={20} />
+                  <span className="font-medium">My public page and reviews</span>
+                </Link>
+              )}
               <Link
                 to="/account?tab=profile"
                 className="w-full flex items-center gap-3 px-4 py-3 mb-1 rounded-xl text-slate-600 hover:bg-slate-100 transition-all duration-200"

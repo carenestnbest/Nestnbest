@@ -27,6 +27,18 @@ router.get('/locations', async (req, res) => {
   })
 })
 
+// GET /api/meta/announcement — the message shown at the top of every page, or null when there is none
+router.get('/announcement', async (req, res) => {
+  const { rows } = await query(
+    `SELECT message, link_url, link_label, tone, version FROM site_announcement
+     WHERE active AND message <> '' AND (ends_at IS NULL OR ends_at > now())`,
+  )
+  const a = rows[0]
+  // Not kept by browsers: a message switched on or off should show or go at the next page load
+  res.set('Cache-Control', 'no-cache')
+  res.json({ announcement: a ? { message: a.message, linkUrl: a.link_url, linkLabel: a.link_label, tone: a.tone, version: a.version } : null })
+})
+
 // An unknown PIN code is asked from an outside service, so one address may not ask too often
 const pincodeLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,

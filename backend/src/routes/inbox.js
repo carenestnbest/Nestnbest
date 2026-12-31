@@ -15,6 +15,7 @@ export const LEAD_STATUSES = ['new', 'contacted', 'visit_planned', 'closed', 'lo
 
 const SELECT = `
   SELECT l.*, b.email AS buyer_email,
+         EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.blocker_id = l.owner_id AND ub.blocked_id = l.buyer_id) AS buyer_blocked,
          p.category, p.listing_for, p.status AS property_status, p.title AS current_title,
          pr.name AS project_name, pr.status AS project_status
   FROM leads l
@@ -28,6 +29,8 @@ const toLead = (row) => ({
   notes: row.notes || '',
   message: row.message,
   buyer: { name: row.buyer_name, phone: row.buyer_phone, email: row.buyer_email },
+  // This lister has blocked the person: nothing new from them arrives
+  blocked: row.buyer_blocked,
   enquiredAt: row.enquired_at,
   phoneViewedAt: row.phone_viewed_at,
   whatsappAt: row.whatsapp_at,
@@ -108,6 +111,27 @@ router.patch('/:id', async (req, res) => {
   if (!updated.rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
   const { rows } = await query(`${SELECT} WHERE l.id = $1`, [req.params.id])
   res.json({ lead: toLead(rows[0]) })
+})
+
+// POST /api/leads/:id/block — stop the person behind this lead from contacting me again
+// DELETE /api/leads/:id/block — let them contact me again
+const ownLead = async (req) => {
+  if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Lead not found.', 'not_found')
+  const { rows } = await query('SELECT id, buyer_id FROM leads WHERE id = $1 AND owner_id = $2', [req.params.id, req.user.id])
+  if (!rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
+  return rows[0]
+}
+router.post('/:id/block', async (req, res) => {
+  const lead = await ownLead(req)
+  await query('INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, lead.buyer_id])
+  const { rows } = await query(`${SELECT} WHERE l.id = $1`, [lead.id])
+  res.json({ lead: toLead(rows[0]), message: 'Blocked. This person cannot contact you again.' })
+})
+router.delete('/:id/block', async (req, res) => {
+  const lead = await ownLead(req)
+  await query('DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2', [req.user.id, lead.buyer_id])
+  const { rows } = await query(`${SELECT} WHERE l.id = $1`, [lead.id])
+  res.json({ lead: toLead(rows[0]), message: 'Unblocked.' })
 })
 
 export default router

@@ -10,6 +10,7 @@ import { query } from '../db/pool.js'
 import { loadImages, toPublicProperty } from './properties.js'
 import { areaPath, areaPathsWithListings, areaSummary, findArea } from './areas.js'
 import { findLister } from './listers.js'
+import { ratingOf } from './reviews.js'
 
 const router = Router()
 const site = config.appUrl.replace(/\/$/, '')
@@ -76,6 +77,40 @@ const headTags = ({ title = DEFAULT_TITLE, description = DEFAULT_DESCRIPTION, im
   jsonLd ? `<script type="application/ld+json" data-seo="jsonld">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : '',
 ].filter(Boolean).join('\n    ')
 
+/* ---------- Structured data: facts in a form search engines read directly ---------- */
+
+// "Home > Noida > Sector 62 > this page", shown by Google above the result instead of a long address
+const breadcrumbs = (steps) => ({
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: steps.map(([name, url], index) => ({ '@type': 'ListItem', position: index + 1, name, item: url })),
+})
+const placeSteps = (city, locality) => [
+  ['Home', `${site}/`],
+  ...(city ? [[city, site + areaPath(city)]] : []),
+  ...(city && locality ? [[locality, site + areaPath(city, locality)]] : []),
+]
+const COMPANY = { '@type': 'Organization', name: 'Nestnbest', url: `${site}/`, logo: `${site}/icon-512.png` }
+// The front page: who runs the site
+const homeJsonLd = [
+  { '@context': 'https://schema.org', ...COMPANY },
+  { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Nestnbest', url: `${site}/` },
+]
+// The Help page's questions and answers, written by the website build (frontend/vite.config.js)
+const helpJsonLd = () => {
+  try {
+    const items = JSON.parse(fs.readFileSync(path.join(config.frontendDist, 'help-faq.json'), 'utf8'))
+    if (!Array.isArray(items) || !items.length) return undefined
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: items.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+    }
+  } catch {
+    return undefined // an older build without the file: the page still works, only without this extra
+  }
+}
+
 // Title, description, photo and structured data for one live listing; null when it cannot be shown
 export const listingMeta = async (id) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
@@ -96,7 +131,7 @@ export const listingMeta = async (id) => {
     description: `${kind} ${purpose} in ${p.location}${area ? `, ${Number(area).toLocaleString('en-IN')} ${p.areaUnit}` : ''}. Price ${p.priceDisplay}. See photos and details and contact the lister directly on Nestnbest.`,
     image: photos[0],
     url,
-    jsonLd: {
+    jsonLd: [{
       '@context': 'https://schema.org',
       '@type': 'RealEstateListing',
       name: p.title,
@@ -109,7 +144,7 @@ export const listingMeta = async (id) => {
         '@type': 'Place',
         address: { '@type': 'PostalAddress', addressLocality: p.city || undefined, streetAddress: p.locality || undefined, postalCode: p.pincode || undefined, addressCountry: 'IN' },
       },
-    },
+    }, breadcrumbs([...placeSteps(p.city, p.locality), [p.title, url]])],
   }
 }
 
@@ -130,6 +165,14 @@ export const projectMeta = async (id) => {
     description: `${p.name} is a ${p.stage.toLowerCase()} project by ${p.builder_name} in ${place}${p.unit_types ? ` with ${p.unit_types}` : ''}. See photos, prices, amenities and available units on Nestnbest.`,
     image: p.cover ? site + p.cover : undefined,
     url: site + projectPath(p),
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'Place',
+      name: p.name,
+      url: site + projectPath(p),
+      ...(p.cover ? { image: site + p.cover } : {}),
+      address: { '@type': 'PostalAddress', addressLocality: p.city || undefined, streetAddress: p.locality || undefined, addressCountry: 'IN' },
+    }, breadcrumbs([['Home', `${site}/`], ['New projects', `${site}/projects`], [p.name, site + projectPath(p)]])],
   }
 }
 
@@ -148,6 +191,7 @@ export const areaMeta = async (citySlug, localitySlug) => {
     url: site + areaPath(area.city.name, area.locality),
     // An empty page is not worth showing on Google
     noindex: total === 0,
+    jsonLd: breadcrumbs(placeSteps(area.city.name, area.locality)),
   }
 }
 
@@ -162,10 +206,58 @@ const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
 const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?\/?$/
 // Title, summary and cover photo for one published article; null when it cannot be shown
 export const articleMeta = async (slug) => {
-  const { rows } = await query("SELECT slug, title, excerpt, cover_url FROM blog_posts WHERE slug = $1 AND status = 'published'", [slug])
+  const { rows } = await query(
+    "SELECT slug, title, excerpt, cover_url, author_name, published_at, updated_at FROM blog_posts WHERE slug = $1 AND status = 'published'",
+    [slug],
+  )
   const a = rows[0]
   if (!a) return null
-  return { title: `${a.title} | Nestnbest`, description: a.excerpt, image: a.cover_url ? site + a.cover_url : undefined, url: `${site}/blog/${a.slug}` }
+  const url = `${site}/blog/${a.slug}`
+  const image = a.cover_url ? site + a.cover_url : undefined
+  return {
+    title: `${a.title} | Nestnbest`,
+    description: a.excerpt,
+    image,
+    url,
+    jsonLd: [{
+      '@context': 'https://schema.org',
+      '@type': 'BlogPosting',
+      headline: a.title.slice(0, 110),
+      ...(a.excerpt ? { description: a.excerpt } : {}),
+      ...(image ? { image: [image] } : {}),
+      ...(a.published_at ? { datePublished: a.published_at.toISOString() } : {}),
+      dateModified: a.updated_at.toISOString(),
+      author: { '@type': 'Person', name: a.author_name },
+      publisher: COMPANY,
+      mainEntityOfPage: url,
+    }, breadcrumbs([['Home', `${site}/`], ['Blog', `${site}/blog`], [a.title, url]])],
+  }
+}
+
+// Name, logo and rating of one builder or consultant; null when there is no such profile
+export const listerMeta = async (id) => {
+  const lister = await findLister(id)
+  if (!lister) return null
+  const person = `${lister.first_name} ${lister.last_name}`.trim()
+  const name = lister.company_name || person
+  const role = lister.role === 'builder' ? 'Builder' : 'Property consultant'
+  const url = `${site}/lister/${lister.id}`
+  const rating = await ratingOf(lister.id)
+  return {
+    title: `${name}: ${role} on Nestnbest | Nestnbest`,
+    description: (lister.about || `See the properties and projects listed by ${name} on Nestnbest, and what buyers say about them.`).slice(0, 200),
+    image: lister.logo_url ? site + lister.logo_url : undefined,
+    url,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'RealEstateAgent',
+      name,
+      url,
+      ...(lister.logo_url ? { image: site + lister.logo_url } : {}),
+      ...(lister.about ? { description: lister.about.slice(0, 500) } : {}),
+      ...(rating.count ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: rating.average, reviewCount: rating.count, bestRating: 5, worstRating: 1 } } : {}),
+    },
+  }
 }
 
 const ARTICLE = /^\/blog\/([a-z0-9-]{1,120})\/?$/
@@ -224,8 +316,8 @@ if (hasWebsite) {
         tags = headTags({ title: 'Property not found | Nestnbest', url, noindex: true })
       }
     } else if (lister) {
-      // The page fills in its own title; here we only say whether there is such a profile
-      if (await findLister(lister[1])) tags = headTags({ url })
+      const meta = await listerMeta(lister[1])
+      if (meta) tags = headTags(meta)
       else {
         status = 404
         tags = headTags({ title: 'Profile not found | Nestnbest', url, noindex: true })
@@ -235,7 +327,8 @@ if (hasWebsite) {
       status = 404
       tags = headTags({ title: 'Page not found | Nestnbest', url, noindex: true })
     } else {
-      tags = headTags({ url, noindex: PRIVATE.test(req.path) })
+      const here = req.path.replace(/\/+$/, '') || '/'
+      tags = headTags({ url, noindex: PRIVATE.test(req.path), jsonLd: here === '/' ? homeJsonLd : here === '/help' ? helpJsonLd() : undefined })
     }
     res.status(status).type('html').set('Cache-Control', 'no-cache').send(page(tags))
   })

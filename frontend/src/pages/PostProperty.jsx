@@ -114,6 +114,9 @@ const WAREHOUSE_SUBTYPES = ['Warehouse', 'Industrial Shed']
 const PRICE_UNIT_OPTIONS = ['Thousand', 'Lakh', 'Crore']
 const GST_OPTIONS = ['Not Applicable', '1%', '5%', '12%', '18%', 'Other']
 
+// Switch on once uploaded papers are really saved and checked (listing verification, F12.3)
+const SHOW_DOCUMENT_UPLOAD = false
+
 const IMAGE_CATEGORIES = [
   { id: 'bedroom', label: 'Bedroom', icon: Bed, description: 'Upload bedroom images' },
   { id: 'bathroom', label: 'Bathroom', icon: Bath, description: 'Upload bathroom images' },
@@ -121,7 +124,8 @@ const IMAGE_CATEGORIES = [
   { id: 'kitchen', label: 'Kitchen', icon: Sparkles, description: 'Upload kitchen images' },
   { id: 'balcony', label: 'Balcony', icon: Trees, description: 'Upload balcony images' },
   { id: 'parking', label: 'Parking', icon: Car, description: 'Upload parking images' },
-  { id: 'other', label: 'Other', icon: ImageOff, description: 'Upload other property images' }
+  { id: 'other', label: 'Other', icon: ImageOff, description: 'Upload other property images' },
+  { id: 'floorPlan', label: 'Floor Plan', icon: FileText, description: 'Upload the floor plan drawing' },
 ]
 
 // Additional filter options from website
@@ -353,7 +357,7 @@ const ToggleField = ({ label, icon: Icon, value, onChange }) => (
 const CORE_FIELDS = [
   'title', 'description', 'subType', 'country', 'pincode', 'state', 'district', 'city', 'locality',
   'neighbourhood', 'projectName', 'builderName', 'societyName', 'towerBlock', 'floorNumber', 'totalFloors',
-  'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
+  'videoUrl', 'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
   'constructionStatus', 'postedBy', 'saleType', 'price', 'priceUnit', 'priceNegotiable', 'securityDeposit',
   'superArea', 'builtUpArea', 'areaUnit', 'contactName', 'contactPhone', 'contactEmail', 'contactTime',
 ]
@@ -375,11 +379,13 @@ const PostPropertyForm = ({ editId }) => {
     kitchen: [],
     balcony: [],
     parking: [],
-    other: []
+    other: [],
+    floorPlan: [],
   })
   const [selectedAmenities, setSelectedAmenities] = useState([])
   const [documents, setDocuments] = useState({ allotmentLetter: null, maintenanceBill: null, electricityBill: null })
   const [error, setError] = useState('')
+  const [duplicates, setDuplicates] = useState([]) // the person's own listings that look like this one
   const [fieldErrors, setFieldErrors] = useState({})
   const [loading, setLoading] = useState(false)
   const [parkingDropdownOpen, setParkingDropdownOpen] = useState(false)
@@ -405,6 +411,7 @@ const PostPropertyForm = ({ editId }) => {
     locality: '',
     neighbourhood: '',
     projectName: '',
+    videoUrl: '',
     reraId: '',
     builderName: '',
     societyName: '',
@@ -715,6 +722,21 @@ const PostPropertyForm = ({ editId }) => {
     setStep(step - 1)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  // On the last step: ask whether this person already has a listing that looks like this one (F4.12)
+  useEffect(() => {
+    if (step !== 8) return undefined
+    let cancelled = false
+    api
+      .post('/properties/duplicate-check', {
+        listingFor, category: selectedType, city: formData.city, locality: formData.locality, bedrooms: formData.bedrooms,
+        price: formData.price, priceUnit: formData.priceUnit, excludeId: savedIdRef.current || editId || null,
+      })
+      .then((data) => { if (!cancelled) setDuplicates(data.duplicates) })
+      .catch(() => { if (!cancelled) setDuplicates([]) })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
 
   const buildPayload = () => {
     const payload = { listingFor, category: selectedType, details: {} }
@@ -1737,6 +1759,8 @@ const PostPropertyForm = ({ editId }) => {
           />
         </div>
 
+        {/* Bills and ownership papers are not stored yet (they need private storage), so the boxes are not shown */}
+        {SHOW_DOCUMENT_UPLOAD && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 hover:border-[#1E88E5] transition-colors">
             <div className="flex items-center justify-between">
@@ -1802,6 +1826,7 @@ const PostPropertyForm = ({ editId }) => {
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   )
@@ -1816,7 +1841,18 @@ const PostPropertyForm = ({ editId }) => {
         <StepHeader icon={Images} title="Property Images" description="Upload high-quality images of your property by category (max 10 total)" />
 
         <div className="space-y-6">
-       
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+            <Label>Video link (optional)</Label>
+            <input
+              type="url"
+              name="videoUrl"
+              value={formData.videoUrl || ''}
+              onChange={handleChange}
+              placeholder="https://youtu.be/..."
+              className="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
+            />
+            <p className="text-xs text-slate-500 mt-2">Upload a short video of the property to YouTube and paste its link here. Buyers can play it on your listing page.</p>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {IMAGE_CATEGORIES.map((category) => {
@@ -1953,6 +1989,24 @@ const PostPropertyForm = ({ editId }) => {
       <StepHeader icon={BadgeCheck} title="Review & Submit" description="Double-check the details before this goes live" />
 
       <div className="space-y-6">
+        {duplicates.length > 0 && (
+          <div className="flex items-start gap-3 p-5 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900">
+            <AlertCircle size={20} className="text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="text-sm min-w-0">
+              <p className="font-semibold">You may have posted this property already</p>
+              <p className="mt-1">You have {duplicates.length === 1 ? 'a listing' : 'listings'} in the same locality with the same bedrooms and almost the same price:</p>
+              <ul className="mt-2 space-y-1">
+                {duplicates.map((d) => (
+                  <li key={d.id}>
+                    <a href={`/listing/${d.id}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline break-words">{d.title}</a>
+                    {' '}({d.status === 'live' ? 'live on the site' : 'waiting for review'})
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2">If it is the same property, please edit that listing instead. The same property posted twice can be removed by our team. If it is a different one, you can go ahead.</p>
+            </div>
+          </div>
+        )}
         <div className="bg-slate-50 rounded-2xl p-6">
           <h3 className="font-bold text-lg mb-3" style={{ color: NAVY }}>Property Summary</h3>
           <SummaryRow label="Listing For" value={listingFor && (isRent ? 'Rent / Lease' : 'Sale')} />

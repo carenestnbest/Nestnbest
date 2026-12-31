@@ -9,7 +9,8 @@ import { optionalAuth, requireAuth, requireRole, requireVerified } from '../midd
 import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
-import { checkPriceDrop, priceDropOf } from '../services/priceDrops.js'
+import { checkPriceDrop, priceDropOf, priceHistoryOf } from '../services/priceDrops.js'
+import { similarListings } from '../services/duplicates.js'
 
 // Average and count of a lister's published reviews (kept here so this file does not depend on the reviews routes)
 const listerRating = async (listerId) => {
@@ -21,7 +22,19 @@ const router = Router()
 
 const LISTER_ROLES = ['owner', 'builder', 'consultant', 'admin']
 const STAFF_ROLES = ['admin', 'moderator', 'support']
-const IMAGE_CATEGORIES = ['bedroom', 'bathroom', 'livingRoom', 'kitchen', 'balcony', 'parking', 'other']
+const IMAGE_CATEGORIES = ['bedroom', 'bathroom', 'livingRoom', 'kitchen', 'balcony', 'parking', 'other', 'floorPlan']
+
+// The 11-letter id inside a YouTube address (watch, youtu.be, shorts, embed, live); null for anything else
+export const youtubeId = (value) => {
+  let url
+  try { url = new URL(String(value || '').trim()) } catch { return null }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  const host = url.hostname.replace(/^(www|m)\./, '')
+  const id = host === 'youtu.be' ? url.pathname.slice(1)
+    : host === 'youtube.com' ? (url.pathname === '/watch' ? url.searchParams.get('v') : (/^\/(shorts|embed|live)\/([^/?]+)/.exec(url.pathname) || [])[2])
+      : null
+  return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null
+}
 const PRICE_MULTIPLIERS = { Thousand: 1_000, Lakh: 100_000, Crore: 10_000_000 }
 
 /* ---------- Input rules ---------- */
@@ -65,6 +78,10 @@ const propertyFields = {
   state: text(), district: text(), city, locality: text(), neighbourhood: text(),
   projectName: text(), builderName: text(), societyName: text(), towerBlock: text(),
   floorNumber: text(40), totalFloors: text(40), reraId: text(60),
+  // Stored in one clean form, whatever kind of YouTube address was pasted
+  videoUrl: z.string().trim().max(300).nullish()
+    .refine((v) => !v || youtubeId(v), 'Please paste a YouTube link, for example https://youtu.be/abc123XYZ_0')
+    .transform((v) => (v ? `https://www.youtube.com/watch?v=${youtubeId(v)}` : null)),
 
   bedrooms: text(10), bathrooms: text(10), balconies: text(10),
   furnishing: text(60), facing: text(40), possession: text(100),
@@ -130,6 +147,7 @@ export const toPublicProperty = (row, images = []) => ({
   locality: row.locality, neighbourhood: row.neighbourhood, projectName: row.project_name,
   builderName: row.builder_name, societyName: row.society_name, towerBlock: row.tower_block,
   floorNumber: row.floor_number, totalFloors: row.total_floors, reraId: row.rera_id,
+  videoUrl: row.video_url, videoId: youtubeId(row.video_url),
   location: [row.locality, row.city].filter(Boolean).join(', ') || row.pincode,
   projectId: row.project_id,
   bedrooms: row.bedrooms, bathrooms: row.bathrooms, balconies: row.balconies,
@@ -176,7 +194,7 @@ const COLUMNS = {
   country: 'country', pincode: 'pincode', state: 'state', district: 'district', city: 'city', locality: 'locality',
   neighbourhood: 'neighbourhood', projectName: 'project_name', builderName: 'builder_name',
   societyName: 'society_name', towerBlock: 'tower_block', floorNumber: 'floor_number', totalFloors: 'total_floors',
-  reraId: 'rera_id', bedrooms: 'bedrooms', bathrooms: 'bathrooms', balconies: 'balconies', furnishing: 'furnishing',
+  reraId: 'rera_id', videoUrl: 'video_url', bedrooms: 'bedrooms', bathrooms: 'bathrooms', balconies: 'balconies', furnishing: 'furnishing',
   facing: 'facing', possession: 'possession', ownershipType: 'ownership_type',
   constructionStatus: 'construction_status', postedBy: 'posted_by', saleType: 'sale_type', amenities: 'amenities',
   priceNegotiable: 'price_negotiable', securityDeposit: 'security_deposit', superArea: 'super_area',
@@ -202,7 +220,7 @@ export const loadImages = async (propertyIds) => {
   if (propertyIds.length === 0) return new Map()
   const { rows } = await query(
     `SELECT id, property_id, category, url, thumb_url FROM property_images
-     WHERE property_id = ANY($1) ORDER BY sort_order, created_at`,
+     WHERE property_id = ANY($1) ORDER BY (category = 'floorPlan'), sort_order, created_at`, // floor plans last, so a photo is the cover
     [propertyIds],
   )
   const byProperty = new Map()
@@ -232,6 +250,24 @@ const findOwnProperty = async (req) => {
 /* ---------- Routes ---------- */
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
+// POST /api/properties/duplicate-check { listingFor, category, city, locality, bedrooms, price, priceUnit, excludeId }
+// Asked by the post form before submitting: the person's own listings that look like this one.
+router.post('/duplicate-check', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+  const data = z.object({
+    listingFor: z.enum(['sale', 'rent']), category: z.string().max(40), city: z.string().max(200).default(''), locality: z.string().max(200).nullish(),
+    bedrooms: z.union([z.string(), z.number()]).nullish(), price: z.coerce.number().positive(), priceUnit: z.enum(['Thousand', 'Lakh', 'Crore']),
+    excludeId: z.uuid().nullish(),
+  }).safeParse(req.body)
+  // An unfinished form simply has nothing to compare yet
+  if (!data.success) return res.json({ duplicates: [] })
+  const d = data.data
+  const found = await similarListings(
+    { listingFor: d.listingFor, category: d.category, city: d.city, locality: d.locality, bedrooms: d.bedrooms, priceAmount: d.price * PRICE_MULTIPLIERS[d.priceUnit] },
+    { excludeId: d.excludeId || null, ownerId: req.user.id },
+  )
+  res.json({ duplicates: found.map((p) => ({ id: p.id, title: p.title, status: p.status, category: p.category })) })
+})
+
 router.post('/', requireAuth, requireRole(...LISTER_ROLES), requireVerified, async (req, res) => {
   if (req.user.role !== 'admin') {
     const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])
@@ -338,6 +374,20 @@ router.get('/cities', async (req, res) => {
      GROUP BY lower(trim(p.city)) ORDER BY count DESC, name LIMIT 100`,
   )
   res.json({ cities: rows })
+})
+
+// GET /api/properties/popular?type=buy — the localities with the most live listings of that kind,
+// offered under the search box as one-click searches (F2.11)
+router.get('/popular', async (req, res) => {
+  const search = buildSearch({ type: typeof req.query.type === 'string' ? req.query.type : '' })
+  const { rows } = await query(
+    `SELECT min(trim(p.city)) AS city, min(trim(p.locality)) AS locality, count(*)::int AS count
+     ${search.from} AND trim(coalesce(p.locality, '')) <> '' AND trim(coalesce(p.city, '')) <> ''
+     GROUP BY lower(trim(p.city)), lower(trim(p.locality)) ORDER BY count DESC, locality LIMIT 8`,
+    search.params,
+  )
+  res.set('Cache-Control', 'public, max-age=300')
+  res.json({ popular: rows })
 })
 
 // GET /api/properties/experts — builders and consultants with live listings, for the home page
@@ -461,6 +511,14 @@ router.get('/:id', optionalAuth, async (req, res) => {
   }
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
+  result.priceHistory = await priceHistoryOf(property)
+  // How many visitors said the property matched its photos and details (S6)
+  result.visitFeedback = (await query(
+    `SELECT count(*)::int AS count, count(*) FILTER (WHERE feedback_match = 'yes')::int AS yes,
+            count(*) FILTER (WHERE feedback_match = 'partly')::int AS partly, count(*) FILTER (WHERE feedback_match = 'no')::int AS no
+     FROM visits WHERE property_id = $1 AND feedback_at IS NOT NULL`,
+    [property.id],
+  )).rows[0]
   // The project this listing belongs to, once that project is live
   if (property.project_id) {
     const project = (await query(`SELECT id, name FROM projects WHERE id = $1 AND status = 'live'`, [property.project_id])).rows[0]
@@ -513,6 +571,8 @@ router.put('/:id', requireAuth, async (req, res) => {
      WHERE id = $${columns.length + 1} RETURNING *`,
     [...columns.map((c) => row[c]), property.id],
   )
+  // ...and so is the list of earlier prices
+  if (row.listing_for !== property.listing_for) await query('DELETE FROM property_price_history WHERE property_id = $1', [property.id])
   if (byTeam) {
     await query(
       `INSERT INTO admin_actions (admin_id, action, target_type, target_id, note) VALUES ($1, 'property.edit', 'property', $2, NULL)`,

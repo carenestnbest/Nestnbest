@@ -49,22 +49,6 @@ const CONTACT_CARDS = [
 
 const REASONS = ['General Enquiry', 'Buy a Property', 'Rent a Property', 'Sell / List Property', 'Partnership', 'Support']
 
-const OFFICES = [
-  { city: 'Gurgaon', label: 'Head Office', address: '123 Business Hub, Sector 18, Gurgaon, Haryana 122015', phone: '+91 98765 43210' },
-  { city: 'Delhi', label: 'Regional Office', address: '45 Connaught Circus, Central Delhi, Delhi 110001', phone: '+91 98765 43211' },
-  { city: 'Mumbai', label: 'Regional Office', address: '8th Floor, BKC Towers, Bandra East, Mumbai 400051', phone: '+91 98765 43212' },
-  { city: 'Bangalore', label: 'Regional Office', address: '2nd Floor, MG Road, Bangalore 560001', phone: '+91 98765 43213' },
-  { city: 'Hyderabad', label: 'Regional Office', address: 'Level 4, HITEC City, Hyderabad 500081', phone: '+91 98765 43214' },
-  { city: 'Pune', label: 'Regional Office', address: 'Baner Road, Pune, Maharashtra 411045', phone: '+91 98765 43215' },
-]
-
-const FAQS = [
-  { q: 'How quickly will someone get back to me?', a: 'Our support team responds to all enquiries within 24 hours on business days, and most calls are answered live during working hours.' },
-  { q: 'Is listing my property really free?', a: 'Yes — posting a residential or commercial property on Nestnbest is completely free. Optional premium placements are available if you want extra visibility.' },
-  { q: 'Do you have offices outside Delhi NCR?', a: 'Yes, we currently operate out of 6 cities including Mumbai, Bangalore, Hyderabad, and Pune, with more launching this year.' },
-  { q: 'Can I schedule an in-person consultation?', a: 'Absolutely — mention your preferred city and time in the contact form and our relationship manager will confirm a slot.' },
-]
-
 const ChevronDivider = () => (
   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
     <path d="M9 6l6 6-6 6" />

@@ -48,6 +48,9 @@ const VISIT_SELECT = `
   JOIN users b ON b.id = v.buyer_id
   JOIN users o ON o.id = v.owner_id`
 
+// A visit counts as having happened once it is marked done, or it was confirmed and its time has passed
+const visitHappened = (row) => row.status === 'completed' || (row.status === 'confirmed' && new Date(row.visit_at).getTime() < Date.now())
+
 // What each side is shown. The lister always sees who is coming; the buyer gets the
 // lister's phone number only once the visit is confirmed.
 const toVisit = (row, viewerId) => {
@@ -62,6 +65,9 @@ const toVisit = (row, viewerId) => {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     role: asOwner ? 'lister' : 'buyer',
+    // What the buyer said after the visit; both sides see it
+    feedback: row.feedback_at ? { match: row.feedback_match, note: row.feedback_note, at: row.feedback_at } : null,
+    canGiveFeedback: !asOwner && visitHappened(row),
     propertyTitle: row.property_title,
     property: row.property_id
       ? { id: row.property_id, title: row.property_title, category: row.category, listingFor: row.listing_for, status: row.property_status, location: [row.locality, row.city].filter(Boolean).join(', ') }
@@ -169,6 +175,16 @@ const ACTIONS = {
 }
 
 // PATCH /api/visits/:id  { action, note?, date?, time? }
+// POST /api/visits/:id/feedback  { match: 'yes' | 'partly' | 'no', note? } — the buyer, after the visit
+router.post('/visits/:id/feedback', requireAuth, async (req, res) => {
+  const data = z.object({ match: z.enum(['yes', 'partly', 'no'], { message: 'Please choose one answer' }), note: noteSchema }).parse(req.body)
+  const visit = await findVisit(req.params.id)
+  if (visit.buyer_id !== req.user.id) throw new ApiError(404, 'Visit not found.', 'not_found')
+  if (!visitHappened(visit)) throw new ApiError(409, 'You can answer this after the visit has taken place.', 'not_yet')
+  await query('UPDATE visits SET feedback_match = $1, feedback_note = $2, feedback_at = now() WHERE id = $3', [data.match, data.note || null, visit.id])
+  res.json({ visit: toVisit(await findVisit(visit.id), req.user.id) })
+})
+
 router.patch('/visits/:id', requireAuth, async (req, res) => {
   const data = z
     .object({ action: z.enum(Object.keys(ACTIONS)), note: noteSchema, date: whenSchema.date.optional(), time: whenSchema.time.optional() })

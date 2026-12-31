@@ -169,7 +169,7 @@ const Legal = ({ type = 'privacy' }) => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           <aside className="lg:col-span-1">
-            <div className="sticky top-24 bg-white rounded-2xl border border-slate-100 shadow-sm p-3">
+            <div style={{ top: "calc(6rem + var(--announce-h, 0px))" }} className="sticky bg-white rounded-2xl border border-slate-100 shadow-sm p-3">
               {NAV_LINKS.map((link) => {
                 const active = link.type === type
                 return (

@@ -24,11 +24,27 @@ const detectImageType = (buffer) => {
 const LARGE = { size: 1920, quality: 82 } // listing page and full-screen gallery
 const SMALL = { size: 640, quality: 76 } // cards on the home, search and account pages
 
+// The word "Nestnbest" drawn see-through across the middle of listing photos, so other sites and
+// fake listers cannot pass them off as their own (F12.9). The middle, not a corner: a corner is cut
+// off wherever the page crops a photo to fit a box, and is easy to trim away. It is a picture, not text, so it looks the
+// same on every server whatever fonts are installed. Switch off with WATERMARK_PHOTOS=false.
+const WATERMARK_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'watermark.png')
+let watermarkSource
+const watermarkFor = async (width, height) => {
+  if (watermarkSource === undefined) watermarkSource = await fs.readFile(WATERMARK_FILE).catch(() => null)
+  // Too small a photo has no room for it
+  if (!watermarkSource || width < 500 || height < 300) return null
+  const markWidth = Math.round(Math.min(width * 0.4, 700))
+  const input = await sharp(watermarkSource).resize({ width: markWidth }).toBuffer({ resolveWithObject: true })
+  return { input: input.data, left: Math.round((width - input.info.width) / 2), top: Math.round((height - input.info.height) / 2) }
+}
+
 // Every photo is redrawn before it is kept:
 //  - the hidden data cameras add (GPS position, phone model, date) is left out
 //  - it is turned the way the camera was held, shrunk if larger than needed, and saved as JPG
 // Returns null when the file is not a real JPG, PNG or WebP image.
-export const processImage = async (buffer) => {
+// With { watermark: true } the large copy also gets the site's name in a corner.
+export const processImage = async (buffer, { watermark = false } = {}) => {
   if (!detectImageType(buffer)) return null
   try {
     const draw = ({ size, quality }) =>
@@ -38,7 +54,12 @@ export const processImage = async (buffer) => {
         .flatten({ background: '#ffffff' }) // see-through areas become white
         .jpeg({ quality, mozjpeg: true })
         .toBuffer()
-    const [large, small] = await Promise.all([draw(LARGE), draw(SMALL)])
+    let [large, small] = await Promise.all([draw(LARGE), draw(SMALL)])
+    if (watermark && config.watermarkPhotos) {
+      const { width, height } = await sharp(large).metadata()
+      const mark = await watermarkFor(width, height)
+      if (mark) large = await sharp(large).composite([mark]).jpeg({ quality: LARGE.quality, mozjpeg: true }).toBuffer()
+    }
     return { large, small }
   } catch {
     return null
@@ -47,7 +68,7 @@ export const processImage = async (buffer) => {
 
 // Saves both sizes and returns their public addresses, or null when the file is not a usable image.
 export const savePropertyImage = async (propertyId, buffer) => {
-  const image = await processImage(buffer)
+  const image = await processImage(buffer, { watermark: true })
   if (!image) return null
   const name = crypto.randomBytes(16).toString('hex')
   const dir = path.join(UPLOAD_ROOT, 'properties', propertyId)

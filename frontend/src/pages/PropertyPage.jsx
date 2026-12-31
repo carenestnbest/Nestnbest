@@ -11,6 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   ShieldCheck,
+  Printer,
   Dumbbell,
   Trees,
   Car,
@@ -35,6 +36,8 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
+import { FloorPlans, VideoTour } from '../components/ListingMedia'
+import PriceHistory from '../components/PriceHistory'
 import { TYPES, areaText, formatMoney, idFromLink, projectLink, propertyLink } from '../lib/search'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
@@ -215,6 +218,9 @@ const PropertyPage = () => {
   }
 
   const p = property
+  // Floor plan drawings are shown in their own section, not among the photos
+  const floorPlans = (p.images || []).filter((img) => img.category === 'floorPlan')
+  const photos = (p.images || []).filter((img) => img.category !== 'floorPlan')
   const type = typeOf(p)
   const area = p.builtUpArea || p.superArea
   const facts = headline(p)
@@ -222,7 +228,7 @@ const PropertyPage = () => {
   const listedBy = { owner: 'Owner', builder: 'Builder', consultant: 'Consultant' }[p.lister.role] || 'Nestnbest'
 
   return (
-    <div className="w-full bg-slate-50 pt-28">
+    <div className="w-full bg-slate-50 pt-28 print:pt-0 print:bg-white">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="bg-white border-b border-slate-100">
         <div className="max-w-8xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center gap-2 text-sm text-slate-500 min-w-0">
@@ -248,7 +254,7 @@ const PropertyPage = () => {
           </div>
         )}
 
-        <Gallery key={p.id} images={p.images} title={p.title} badge={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} />
+        <Gallery key={p.id} images={photos.length ? photos : p.images} title={p.title} badge={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} />
 
         {/* Title and price */}
         <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 sm:p-7">
@@ -277,8 +283,13 @@ const PropertyPage = () => {
                   {[p.listingFor === 'sale' && area && `₹${Math.round(p.priceAmount / area).toLocaleString('en-IN')} per ${p.areaUnit}`, p.priceNegotiable && 'Negotiable'].filter(Boolean).join(' · ')}
                 </p>
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-2 flex-shrink-0 no-print">
                 {p.status === 'live' && <HeartButton propertyId={p.id} variant="pill" />}
+                <button type="button" onClick={() => window.print()} title="Print this listing or save it as a PDF"
+                  className="flex items-center gap-2 px-4 h-11 rounded-full border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors">
+                  <Printer size={16} />
+                  Print
+                </button>
                 <ShareButton
                   title={p.title}
                   text={`${p.title} - ${p.priceDisplay}, ${p.location}. See it on Nestnbest:`}
@@ -341,6 +352,41 @@ const PropertyPage = () => {
               </SectionCard>
             )}
 
+            {p.visitFeedback?.count > 0 && (
+              <SectionCard eyebrow="Visitors" title="Does it match the listing?">
+                <p className="text-sm text-slate-600">
+                  {p.visitFeedback.count === 1 ? '1 person who visited this property has' : `${p.visitFeedback.count} people who visited this property have`} told us whether it matched its photos and details.
+                </p>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {[['yes', 'Matched', 'bg-emerald-50 text-emerald-700 border-emerald-200'], ['partly', 'Partly matched', 'bg-amber-50 text-amber-700 border-amber-200'], ['no', 'Did not match', 'bg-red-50 text-red-700 border-red-200']]
+                    .filter(([key]) => p.visitFeedback[key] > 0)
+                    .map(([key, label, className]) => (
+                      <span key={key} className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-sm font-semibold ${className}`}>{label}<span>{p.visitFeedback[key]}</span></span>
+                    ))}
+                </div>
+              </SectionCard>
+            )}
+
+            {p.priceHistory?.length > 1 && (
+              <SectionCard eyebrow="Price" title="Price history">
+                <PriceHistory history={p.priceHistory} />
+              </SectionCard>
+            )}
+
+            {p.videoId && (
+              <div className="no-print">
+                <SectionCard eyebrow="Video" title="Video tour">
+                  <VideoTour key={p.videoId} videoId={p.videoId} title={p.title} />
+                </SectionCard>
+              </div>
+            )}
+
+            {photos.length > 0 && floorPlans.length > 0 && (
+              <SectionCard eyebrow="Layout" title={floorPlans.length === 1 ? 'Floor plan' : 'Floor plans'}>
+                <FloorPlans plans={floorPlans} title={p.title} />
+              </SectionCard>
+            )}
+
             <SectionCard eyebrow="Location" title={p.location}>
               <div className="rounded-xl overflow-hidden border border-slate-100 h-72">
                 <iframe
@@ -356,7 +402,7 @@ const PropertyPage = () => {
           </div>
 
           {/* Sidebar */}
-          <aside className="space-y-6">
+          <aside className="space-y-6 no-print">
             {p.status === 'live' && <ContactPanel key={`contact-${p.id}`} property={p} listedBy={listedBy} />}
             {p.status === 'live' && <VisitPanel key={`visit-${p.id}`} property={p} />}
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6">
@@ -397,8 +443,13 @@ const PropertyPage = () => {
           </aside>
         </div>
 
+        {/* Only on paper: where this page came from */}
+        <p className="hidden print:block text-xs text-slate-500 border-t border-slate-200 pt-3">
+          Printed from Nestnbest on {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })} · {window.location.origin + window.location.pathname} · Always visit the property and check the documents before paying anything.
+        </p>
+
         {similar.length > 0 && (
-          <section>
+          <section className="no-print">
             <h2 className="text-xl sm:text-2xl font-bold mb-5" style={{ color: NAVY }}>Similar properties</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {similar.map((s) => <PropertyCard key={s.id} property={s} compact />)}

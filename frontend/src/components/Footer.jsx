@@ -43,13 +43,6 @@ const LinkedinIcon = () => (
   </svg>
 )
 
-const STATS = [
-  { icon: Building2, value: '10,000+', label: 'Properties Listed' },
-  { icon: Users, value: '25,000+', label: 'Happy Customers' },
-  { icon: Award, value: '50+', label: 'Cities Covered' },
-  { icon: ShieldCheck, value: 'RERA', label: 'Registered Agency' },
-]
-
 // Services without their own page yet open the contact page
 const LINK_COLUMNS = [
   {
@@ -180,7 +173,7 @@ const Footer = () => {
                 FF 05, Rise Retailia 1, Plot No. SC 01, Sector 1, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh - 201306
                 </p>
               </div>
-              <a href="tel:+919876543210" className="flex items-center gap-2.5 text-slate-600 hover:text-[#1E88E5] transition-colors duration-200 w-fit">
+              <a href="tel:+919999122522" className="flex items-center gap-2.5 text-slate-600 hover:text-[#1E88E5] transition-colors duration-200 w-fit">
                 <Phone size={16} className="text-slate-400 flex-shrink-0" />
                 <span className="text-sm">+91 9999-122-522</span>
               </a>

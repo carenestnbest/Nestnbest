@@ -38,6 +38,7 @@ import {
   Landmark,
   FileText,
   History,
+  Megaphone,
   Star,
   ClipboardList,
 } from 'lucide-react'
@@ -46,6 +47,7 @@ import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
 import AdminTrends from '../components/AdminTrends'
 import ReviewsAdmin from '../components/ReviewsAdmin'
+import AnnouncementAdmin from '../components/AnnouncementAdmin'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
 const NAVY = '#193C06'
@@ -276,6 +278,13 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
                   </p>
                 )}
               </div>
+
+              {p.possibleDuplicate && (
+                <div className="px-5 py-4 rounded-2xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
+                  <span className="font-semibold">Possible duplicate.</span> A listing with the same kind, locality, bedrooms and almost the same price is already {p.possibleDuplicate.status === 'live' ? 'live' : 'waiting for review'}, posted by {p.possibleDuplicate.sameOwner ? 'the same person' : 'someone else'}:{' '}
+                  <a href={`/listing/${p.possibleDuplicate.id}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">{p.possibleDuplicate.title}</a>. Open both and compare before approving.
+                </div>
+              )}
 
               {p.status === 'rejected' && p.rejectionReason && (
                 <div className="px-5 py-4 rounded-2xl border border-red-200 bg-red-50 text-sm text-red-700">
@@ -664,6 +673,12 @@ const ListingsTab = ({ status, setStatus, canExport }) => {
                 <p className="text-sm text-slate-500 mt-1 truncate">
                   By <span className="font-medium text-slate-700">{p.owner.name}</span> ({p.owner.role}) · {p.owner.email}
                 </p>
+                {p.possibleDuplicate && (
+                  <p className="text-xs font-semibold text-amber-700 mt-1.5">
+                    Looks like a listing already posted by {p.possibleDuplicate.sameOwner ? 'the same person' : 'someone else'}:{' '}
+                    <a href={`/listing/${p.possibleDuplicate.id}`} target="_blank" rel="noopener noreferrer" className="underline">{p.possibleDuplicate.title}</a>
+                  </p>
+                )}
               </div>
               <div className="flex sm:flex-col items-center sm:items-end justify-between gap-3 flex-shrink-0">
                 <p className="text-xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
@@ -1486,7 +1501,7 @@ const Admin = () => {
     { id: 'requirements', label: 'Requirements', icon: ClipboardList },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'activity', label: 'Activity', icon: History }] : []),
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1610,6 +1625,7 @@ const Admin = () => {
           {tab === 'projects' && <ProjectsTab />}
           {tab === 'reports' && <ReportsTab />}
           {tab === 'reviews' && <ReviewsAdmin />}
+          {tab === 'announcement' && isAdmin && <AnnouncementAdmin />}
           {tab === 'requirements' && <RequirementsAdmin />}
           {tab === 'messages' && <MessagesTab />}
           {tab === 'blog' && <BlogManager canDelete={isAdmin} />}

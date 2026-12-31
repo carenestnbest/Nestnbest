@@ -206,3 +206,46 @@ test('experts are builders and consultants with live listings only', async () =>
   assert.equal(experts[0].listings, 1)
   assert.ok(!/98111|example\.com/.test(JSON.stringify(experts)))
 })
+
+test('popular localities: most live listings first, per kind of search', async () => {
+  await post({ title: 'a', locality: 'Sector 62' })
+  await post({ title: 'b', locality: 'sector 62 ' })
+  await post({ title: 'c', locality: 'Sector 50' })
+  await post({ title: 'r', listingFor: 'rent', price: '25', priceUnit: 'Thousand', locality: 'Sector 18' })
+  await post({ title: 'no locality' })
+  await goLive()
+  await post({ title: 'not live', locality: 'Sector 99' })
+
+  const get = async (type) => (await (await fetch(`${base}/properties/popular?type=${type}`)).json()).popular
+  const all = await get('')
+  assert.deepEqual(all.map((p) => [p.locality, p.count]), [['Sector 62', 2], ['Sector 18', 1], ['Sector 50', 1]])
+  assert.equal(all[0].city, 'Noida')
+  assert.deepEqual((await get('buy')).map((p) => p.locality), ['Sector 62', 'Sector 50'])
+  assert.deepEqual((await get('rent')).map((p) => p.locality), ['Sector 18'])
+})
+
+test('video link: only YouTube addresses are kept, in one clean form; floor plans come after photos', async () => {
+  const { youtubeId } = await import('../src/routes/properties.js')
+  assert.equal(youtubeId('https://youtu.be/dQw4w9WgXcQ?t=10'), 'dQw4w9WgXcQ')
+  assert.equal(youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share'), 'dQw4w9WgXcQ')
+  assert.equal(youtubeId('https://m.youtube.com/shorts/dQw4w9WgXcQ'), 'dQw4w9WgXcQ')
+  for (const bad of ['https://vimeo.com/123', 'javascript:alert(1)', 'https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ', 'https://youtu.be/short', '']) assert.equal(youtubeId(bad), null, bad)
+
+  const id = await post({ title: 'with video', videoUrl: 'https://youtu.be/dQw4w9WgXcQ?si=abc' })
+  await goLive()
+  const shown = await (await fetch(`${base}/properties/${id}`)).json()
+  assert.equal(shown.property.videoUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  assert.equal(shown.property.videoId, 'dQw4w9WgXcQ')
+
+  const res = await fetch(`${base}/properties`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ listingFor: 'sale', category: 'residential', subType: 'Villas', pincode: '201301', city: 'Noida', price: '80', priceUnit: 'Lakh', superArea: '1200', videoUrl: 'https://example.com/video.mp4' }),
+  })
+  assert.equal(res.status, 400)
+  assert.equal((await res.json()).error.fields[0].field, 'videoUrl')
+
+  // A floor plan uploaded first still comes after the photos, so a photo is the cover
+  await pool.query(`INSERT INTO property_images (property_id, category, url, sort_order) VALUES ($1, 'floorPlan', '/uploads/plan.webp', 1), ($1, 'bedroom', '/uploads/bed.webp', 2)`, [id])
+  const again = await (await fetch(`${base}/properties/${id}`)).json()
+  assert.deepEqual(again.property.images.map((i) => i.category), ['bedroom', 'floorPlan'])
+})

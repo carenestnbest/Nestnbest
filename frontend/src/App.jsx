@@ -1,5 +1,6 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
+import AnnouncementBar from './components/AnnouncementBar'
 import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
@@ -82,7 +83,9 @@ const App = () => {
     <AuthProvider>
       <AppContextProvider>
         <ShortlistProvider>
-        <div>
+        {/* The announcement strip, when there is one, pushes everything down by its height */}
+        <div style={{ paddingTop: shouldShowNavFooter ? 'var(--announce-h, 0px)' : undefined }}>
+          <AnnouncementBar show={shouldShowNavFooter} />
           <TwoStepPrompt />
           {isHomePage && <Header />}
           {shouldShowNavFooter && <Navbar showNavbar={showNavbar || !isHomePage} />}

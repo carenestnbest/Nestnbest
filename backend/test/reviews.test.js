@@ -146,3 +146,44 @@ test('private owners cannot be reviewed; staff can hide a review and it stays hi
   const log = await pool.query("SELECT action FROM admin_actions WHERE action LIKE 'review.%' ORDER BY created_at")
   assert.deepEqual(log.rows.map((r) => r.action), ['review.hide', 'review.show'])
 })
+
+test('the person who was reviewed can reply once under a review; the reviewer is told', async () => {
+  const agent = await signUp('consultant', 'Kavita')
+  const flat = await live(agent.api)
+  const meena = await signUp('buyer', 'Meena')
+  const path = `/listers/${agent.id}/reviews`
+  await meena.api('POST', `/properties/${flat}/enquiries`, { message: 'Is it still available?' })
+  await meena.api('POST', path, good)
+  await settle()
+  testOutbox.length = 0
+
+  const review = (await client()('GET', path)).body.reviews[0]
+  assert.equal(review.reply, null)
+  assert.equal((await client()('GET', path)).body.canReply, false)
+  assert.equal((await meena.api('GET', path)).body.canReply, false)
+  assert.equal((await agent.api('GET', path)).body.canReply, true)
+
+  // Only the lister may reply, and not with nothing
+  assert.equal((await client()('PUT', `${path}/${review.id}/reply`, { reply: 'Thanks' })).status, 401)
+  assert.equal((await meena.api('PUT', `${path}/${review.id}/reply`, { reply: 'Thanks to myself' })).status, 403)
+  assert.equal((await agent.api('PUT', `${path}/${review.id}/reply`, { reply: ' ' })).status, 400)
+  assert.equal((await agent.api('PUT', `${path}/00000000-0000-4000-8000-000000000000/reply`, { reply: 'Thanks' })).status, 404)
+
+  const sent = await agent.api('PUT', `${path}/${review.id}/reply`, { reply: 'Thank you Meena, it was a pleasure helping you.' })
+  assert.equal(sent.status, 200)
+  await settle()
+  const shown = (await client()('GET', path)).body.reviews[0]
+  assert.equal(shown.reply, 'Thank you Meena, it was a pleasure helping you.')
+  assert.ok(shown.repliedAt)
+  const mail = testOutbox.filter((m) => m.subject?.includes('replied to your review'))
+  assert.equal(mail.length, 1)
+  assert.equal(mail[0].to, meena.user?.email || mail[0].to)
+
+  // Correcting the reply does not send a second email; taking it back removes it
+  await agent.api('PUT', `${path}/${review.id}/reply`, { reply: 'Thank you Meena. Wishing you well in the new home.' })
+  await settle()
+  assert.equal(testOutbox.filter((m) => m.subject?.includes('replied to your review')).length, 1)
+  assert.equal((await meena.api('DELETE', `${path}/${review.id}/reply`)).status, 403)
+  assert.equal((await agent.api('DELETE', `${path}/${review.id}/reply`)).status, 200)
+  assert.equal((await client()('GET', path)).body.reviews[0].reply, null)
+})

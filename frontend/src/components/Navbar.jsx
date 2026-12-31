@@ -361,7 +361,7 @@ const Navbar = ({ showNavbar = true }) => {
   if (!showNavbar) return null
 
   return (
-    <div className={`w-full fixed top-0 z-50 transition-all duration-300 ${mounted ? 'nb-fade-down' : 'opacity-0'}`}>
+    <div className={`w-full fixed z-50 transition-all duration-300 ${mounted ? 'nb-fade-down' : 'opacity-0'}`} style={{ top: 'var(--announce-h, 0px)' }}>
       <style>{`
         @keyframes nb-marquee {
           from { transform: translateX(0); }

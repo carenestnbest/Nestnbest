@@ -303,3 +303,79 @@ test('the overview charts count new users, listings and leads per India day', as
   assert.deepEqual({ users: today.users, listings: today.listings, leads: today.leads }, { users: 1, listings: 1, leads: 1 })
   assert.equal(res.body.days.at(-4).users, 1)
 })
+
+test('an admin sets the announcement; visitors see it only while it is on and not past its end', async () => {
+  const visitor = makeClient()
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+
+  const mod = await signUp('moderator')
+  assert.equal((await mod.api('PUT', '/admin/announcement', { message: 'Hello', active: true })).status, 403)
+
+  const admin = await signUp('admin')
+  // Switching on needs a message; a button needs its text; the link cannot be a script or another kind of address
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: '', active: true })).body.error.fields[0].field, 'message')
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', linkUrl: '/projects', active: true })).body.error.fields[0].field, 'linkLabel')
+  for (const linkUrl of ['javascript:alert(1)', 'http://example.com', '//example.com', 'projects']) {
+    assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', linkUrl, linkLabel: 'See', active: true })).status, 400, linkUrl)
+  }
+
+  const saved = await admin.api('PUT', '/admin/announcement', { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'good', active: true })
+  assert.equal(saved.status, 200, JSON.stringify(saved.body))
+  assert.equal(saved.body.announcement.showing, true)
+  const shown = (await visitor('GET', '/meta/announcement')).body.announcement
+  assert.deepEqual({ ...shown, version: 0 }, { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'good', version: 0 })
+
+  // Changing only the colour keeps the version, so people who closed it are not shown it again; new words raise it
+  await admin.api('PUT', '/admin/announcement', { message: 'New projects in Noida this week', linkUrl: '/projects', linkLabel: 'See projects', tone: 'info', active: true })
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement.version, shown.version)
+  await admin.api('PUT', '/admin/announcement', { message: 'Site maintenance tonight at 11 pm', tone: 'warning', active: true })
+  const changed = (await visitor('GET', '/meta/announcement')).body.announcement
+  assert.equal(changed.version, shown.version + 1)
+  assert.equal(changed.linkUrl, null)
+
+  // Past its end time it stops by itself
+  await pool.query("UPDATE site_announcement SET ends_at = now() - interval '1 minute'")
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+  assert.equal((await admin.api('GET', '/admin/announcement')).body.announcement.showing, false)
+  assert.equal((await admin.api('PUT', '/admin/announcement', { message: 'Hi', active: true, endsAt: new Date(Date.now() - 60000).toISOString() })).body.error.fields[0].field, 'endsAt')
+
+  // Switched off: gone for visitors, the words are kept for next time, and both changes are in the activity log
+  const off = await admin.api('PUT', '/admin/announcement', { message: 'Site maintenance tonight at 11 pm', tone: 'warning', active: false })
+  assert.equal(off.body.announcement.showing, false)
+  assert.equal(off.body.announcement.message, 'Site maintenance tonight at 11 pm')
+  assert.equal((await visitor('GET', '/meta/announcement')).body.announcement, null)
+  const log = (await admin.api('GET', '/admin/activity')).body.actions.map((a) => a.action)
+  assert.equal(log.includes('announcement.on'), true)
+  assert.equal(log[0], 'announcement.off')
+})
+
+test('a listing that looks like one already posted is pointed out to the lister and to the team', async () => {
+  const owner = await signUp('owner')
+  const admin = await signUp('admin')
+  const first = await post(owner, { title: 'Villa one' })
+  await admin.api('POST', `/admin/properties/${first.id}/approve`)
+
+  const check = async (who, changes = {}) => (await who.api('POST', '/properties/duplicate-check', { ...listing, excludeId: null, ...changes })).body.duplicates
+  assert.deepEqual((await check(owner)).map((d) => d.id), [first.id])
+  assert.deepEqual((await check(owner, { price: '2.58' })).map((d) => d.id), [first.id]) // within 5%
+  assert.deepEqual(await check(owner, { price: '3' }), [])
+  assert.deepEqual(await check(owner, { locality: 'Sector 66' }), [])
+  assert.deepEqual(await check(owner, { bedrooms: '3' }), [])
+  assert.deepEqual(await check(owner, { listingFor: 'rent' }), [])
+  assert.deepEqual(await check(owner, { excludeId: first.id }), []) // editing the listing itself
+  assert.deepEqual(await check(owner, { price: '' }), []) // unfinished form
+  // Another lister is not told about someone else's listing
+  const other = await signUp('consultant')
+  assert.deepEqual(await check(other), [])
+
+  // ...but the team sees it in the review queue, for the same owner and for another one
+  const second = await post(owner, { title: 'Villa one again' })
+  const third = await post(other, { title: 'Same villa by an agent' })
+  const different = await post(other, { title: 'Other place', locality: 'Sector 10' })
+  const queue = (await admin.api('GET', '/admin/properties')).body.properties
+  const flag = (id) => queue.find((p) => p.id === id).possibleDuplicate
+  assert.equal(flag(second.id).id, first.id)
+  assert.equal(flag(second.id).sameOwner, true)
+  assert.equal(flag(third.id).sameOwner, false)
+  assert.equal(flag(different.id), null)
+})

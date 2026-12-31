@@ -177,3 +177,42 @@ test('the lister declines with a note, and a deleted listing keeps the visit rea
   assert.equal(kept.propertyTitle, 'Hill villa')
   assert.equal(kept.property, null)
 })
+
+test('after the visit the buyer says whether the property matched its listing, and the page counts it', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  const buyer = await signUp('buyer', 'Meena')
+  const other = await signUp('buyer', 'Arun')
+  const visitId = (await buyer.api('POST', `/properties/${id}/visits`, { date: day(3), time: '16:30' })).body.visit.id
+  await owner.api('PATCH', `/visits/${visitId}`, { action: 'confirm' })
+
+  // Not before the visit
+  let mine = (await buyer.api('GET', '/visits/mine')).body.visits[0]
+  assert.equal(mine.canGiveFeedback, false)
+  assert.equal((await buyer.api('POST', `/visits/${visitId}/feedback`, { match: 'yes' })).status, 409)
+
+  // The visit time passes
+  await pool.query(`UPDATE visits SET visit_at = now() - interval '2 hours' WHERE id = $1`, [visitId])
+  mine = (await buyer.api('GET', '/visits/mine')).body.visits[0]
+  assert.equal(mine.canGiveFeedback, true)
+  assert.equal(mine.feedback, null)
+  // Only the visitor answers, with one of the three answers
+  assert.equal((await other.api('POST', `/visits/${visitId}/feedback`, { match: 'yes' })).status, 404)
+  assert.equal((await owner.api('POST', `/visits/${visitId}/feedback`, { match: 'yes' })).status, 404)
+  assert.equal((await buyer.api('POST', `/visits/${visitId}/feedback`, { match: 'maybe' })).status, 400)
+
+  const sent = await buyer.api('POST', `/visits/${visitId}/feedback`, { match: 'partly', note: 'The kitchen is smaller than in the photos.' })
+  assert.equal(sent.status, 200)
+  assert.equal(sent.body.visit.feedback.match, 'partly')
+  // The lister sees it with the visit, and may not answer for the buyer
+  const received = (await owner.api('GET', '/visits/received')).body.visits[0]
+  assert.equal(received.feedback.note, 'The kitchen is smaller than in the photos.')
+  assert.equal(received.canGiveFeedback, false)
+
+  // The listing page gets the count; a changed answer replaces the first one
+  let shown = (await client()('GET', `/properties/${id}`)).body.property.visitFeedback
+  assert.deepEqual(shown, { count: 1, yes: 0, partly: 1, no: 0 })
+  await buyer.api('POST', `/visits/${visitId}/feedback`, { match: 'yes' })
+  shown = (await client()('GET', `/properties/${id}`)).body.property.visitFeedback
+  assert.deepEqual(shown, { count: 1, yes: 1, partly: 0, no: 0 })
+})

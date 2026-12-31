@@ -65,6 +65,8 @@ const config = {
   uploadDir: env.UPLOAD_DIR || '',
   maxImageSizeMb: 5,
   maxImagesPerProperty: 20,
+  // The site's name in a corner of listing and project photos; WATERMARK_PHOTOS=false switches it off
+  watermarkPhotos: env.WATERMARK_PHOTOS !== 'false',
 
   smtp: {
     host: env.SMTP_HOST || '',

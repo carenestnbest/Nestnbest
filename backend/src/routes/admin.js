@@ -12,6 +12,7 @@ import { turnOff } from '../services/twoStep.js'
 import { renderEmail } from '../services/emailTemplate.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
+import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { loadImages, toPublicProperty } from './properties.js'
@@ -144,7 +145,7 @@ router.get('/stats', async (req, res) => {
 const ACTIVITY_GROUPS = {
   listings: "a.target_type = 'property'",
   projects: "a.target_type = 'project'",
-  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%'",
   blog: "a.target_type = 'blog'",
   downloads: "a.action LIKE 'export.%'",
 }
@@ -175,7 +176,7 @@ router.get('/activity', requireRole('admin'), async (req, res) => {
       action: r.action,
       targetType: r.target_type,
       // A download is about the whole list, not about one person
-      targetName: r.action.startsWith('export.') ? null : r.target_name,
+      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') ? null : r.target_name,
       note: r.note,
       at: r.created_at,
       by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
@@ -267,9 +268,20 @@ router.get('/properties', async (req, res) => {
     params,
   )
   const images = await loadImages(rows.map((r) => r.id))
+  // In the review queue: is there already a listing on the site that looks like this one, from anyone?
+  const lookalikes = new Map()
+  if (status === 'in_review') {
+    await Promise.all(rows.map(async (r) => {
+      const found = await similarListings(
+        { listingFor: r.listing_for, category: r.category, city: r.city, locality: r.locality, bedrooms: r.bedrooms, priceAmount: r.price_amount },
+        { excludeId: r.id },
+      )
+      if (found[0]) lookalikes.set(r.id, { id: found[0].id, title: found[0].title, status: found[0].status, category: found[0].category, sameOwner: found[0].owner_id === r.owner_id })
+    }))
+  }
 
   res.json({
-    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r) })),
+    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null })),
     page,
     pageSize: PAGE_SIZE,
     total: total.rows[0].count,
@@ -593,6 +605,60 @@ router.post('/reports/:id/resolve', async (req, res) => {
   await withTransaction((client) => takeDown(client, { before, adminId: req.user.id, reason: data.reason }))
   tellOwner(before, data.reason)
   res.json({ message: 'Listing taken down.' })
+})
+
+/* ---------- Announcement at the top of every page (admins only) ---------- */
+
+const toAnnouncement = (a) => ({
+  message: a?.message || '',
+  linkUrl: a?.link_url || '',
+  linkLabel: a?.link_label || '',
+  tone: a?.tone || 'info',
+  active: !!a?.active,
+  endsAt: a?.ends_at || null,
+  updatedAt: a?.updated_at || null,
+  // What visitors see right now
+  showing: !!a && a.active && a.message !== '' && (!a.ends_at || new Date(a.ends_at) > new Date()),
+})
+const announcementSchema = z.object({
+  message: z.string().trim().max(160, 'Please keep the message within 160 letters').default(''),
+  // Only an address on this site or a full https address: nothing that could run code or hide where it goes
+  linkUrl: z.string().trim().max(300).regex(/^(\/(?!\/)[^\s]*|https:\/\/[^\s]+)$/, 'Start the link with / (a page on this site) or https://').or(z.literal('')).default(''),
+  linkLabel: z.string().trim().max(30, 'Please keep the button text within 30 letters').default(''),
+  tone: z.enum(['info', 'good', 'warning']).default('info'),
+  active: z.boolean().default(false),
+  endsAt: z.iso.datetime({ offset: true }).nullable().default(null),
+}).superRefine((data, ctx) => {
+  if (data.active && !data.message) ctx.addIssue({ code: 'custom', path: ['message'], message: 'Please write the message first' })
+  if (data.linkUrl && !data.linkLabel) ctx.addIssue({ code: 'custom', path: ['linkLabel'], message: 'Please write the text for the button' })
+  if (data.endsAt && data.active && new Date(data.endsAt) <= new Date()) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'Please choose a time in the future' })
+})
+
+// GET /api/admin/announcement
+router.get('/announcement', requireRole('admin'), async (req, res) => {
+  const { rows } = await query('SELECT * FROM site_announcement')
+  res.json({ announcement: toAnnouncement(rows[0]) })
+})
+
+// PUT /api/admin/announcement  { message, linkUrl, linkLabel, tone, active, endsAt }
+router.put('/announcement', requireRole('admin'), async (req, res) => {
+  const data = announcementSchema.parse(req.body)
+  const before = (await query('SELECT * FROM site_announcement')).rows[0]
+  // People who closed the old message should see a new or changed one
+  const changed = !before || before.message !== data.message || (before.link_url || '') !== data.linkUrl || (!before.active && data.active)
+  const { rows } = await query(
+    `INSERT INTO site_announcement (id, message, link_url, link_label, tone, active, ends_at, version, updated_at, updated_by)
+     VALUES (true, $1, $2, $3, $4, $5, $6, 1, now(), $7)
+     ON CONFLICT (id) DO UPDATE SET message = $1, link_url = $2, link_label = $3, tone = $4, active = $5, ends_at = $6,
+       version = site_announcement.version + $8, updated_at = now(), updated_by = $7
+     RETURNING *`,
+    [data.message, data.linkUrl || null, data.linkUrl ? data.linkLabel : null, data.tone, data.active, data.endsAt, req.user.id, changed ? 1 : 0],
+  )
+  await logAction({ query }, {
+    adminId: req.user.id, action: data.active ? 'announcement.on' : 'announcement.off', targetType: 'user', targetId: req.user.id,
+    note: data.message.slice(0, 160),
+  })
+  res.json({ announcement: toAnnouncement(rows[0]), message: data.active ? 'The announcement is now showing on the website.' : 'Saved. The announcement is switched off.' })
 })
 
 /* ---------- Cities and localities (admins only) ---------- */

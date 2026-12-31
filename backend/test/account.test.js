@@ -212,3 +212,112 @@ test('deleting an account removes the person and what they created', async () =>
   await pool.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [staff.user.id])
   assert.equal((await staff.api('POST', '/me/delete', { password: 'correct-horse-9' })).status, 403)
 })
+
+test('download my data: the person\'s own things, never secrets or other people\'s details', async () => {
+  assert.equal((await client()('GET', '/me/export')).status, 401)
+
+  const owner = await signUp('owner')
+  const listing = await post(owner, { title: 'Lake villa' })
+  const buyer = await signUp('buyer', 'Meena')
+  await buyer.api('PUT', `/me/shortlist/${listing}`)
+  await buyer.api('POST', `/properties/${listing}/enquiries`, { message: 'Is it still available?' })
+  const lead = (await owner.api('GET', '/leads')).body.leads[0]
+  await owner.api('PATCH', `/leads/${lead.id}`, { status: 'lost', notes: 'Budget too low' })
+
+
+  const mine = await buyer.api('GET', '/me/export')
+  assert.equal(mine.status, 200)
+  assert.equal(mine.body.account.email, buyer.user.email)
+  assert.equal(mine.body.account.first_name, 'Meena')
+  assert.deepEqual(mine.body.saved_properties.map((p) => p.title), ['Lake villa'])
+  assert.equal(mine.body.enquiries_i_sent[0].message, 'Is it still available?')
+  assert.deepEqual(mine.body.my_listings, [])
+  const text = JSON.stringify(mine.body)
+  for (const secret of ['password_hash', 'correct-horse-9', 'totp', 'Budget too low', owner.user.email]) assert.equal(text.includes(secret), false, secret)
+
+  // The owner's file has the listing, and not the buyer's phone or email
+  const theirs = await owner.api('GET', '/me/export')
+  assert.deepEqual(theirs.body.my_listings.map((p) => p.title), ['Lake villa'])
+  assert.equal(JSON.stringify(theirs.body).includes(buyer.user.email), false)
+})
+
+test('signed-in devices: listed with this one first; one or all others can be signed out', async () => {
+  const laptop = (await signUp('buyer', 'Meena'))
+  const email = laptop.user.email
+  // The same person signs in on a phone
+  const signIn = async (userAgent) => {
+    const res = await fetch(`${base}/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': userAgent }, body: JSON.stringify({ email, password: 'correct-horse-9' }),
+    })
+    assert.equal(res.status, 200)
+    const cookie = res.headers.get('set-cookie').split(';')[0]
+    return async (method, path) => {
+      const r = await fetch(base + path, { method, headers: { Cookie: cookie } })
+      return { status: r.status, body: await r.json() }
+    }
+  }
+  const phone = await signIn('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36')
+  const office = await signIn('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0')
+
+  let list = (await phone('GET', '/me/sessions')).body.devices
+  assert.equal(list.length, 3)
+  assert.equal(list[0].current, true)
+  assert.equal(list[0].device, 'Chrome on Android')
+  assert.equal(list[0].phone, true)
+  assert.equal(list.filter((d) => d.current).length, 1)
+  assert.equal(list.some((d) => d.device === 'Edge on Windows'), true)
+
+  // The phone signs the office computer out: that cookie stops working at once
+  const officeRow = list.find((d) => d.device === 'Edge on Windows')
+  assert.equal((await phone('DELETE', `/me/sessions/${list[0].id}`)).status, 400) // not itself
+  assert.equal((await phone('DELETE', `/me/sessions/${officeRow.id}`)).status, 200)
+  assert.equal((await office('GET', '/auth/me')).status, 401)
+  assert.equal((await phone('DELETE', `/me/sessions/${officeRow.id}`)).status, 404)
+
+  // Someone else cannot see or end these sign-ins
+  const stranger = await signUp('buyer', 'Other')
+  assert.equal((await stranger.api('GET', '/me/sessions')).body.devices.length, 1)
+  assert.equal((await stranger.api('DELETE', `/me/sessions/${list[0].id}`)).status, 404)
+  assert.equal((await phone('GET', '/auth/me')).status, 200)
+
+  // "Sign out everywhere else" from the laptop: the phone is out, the laptop stays in
+  const out = await laptop.api('POST', '/me/sessions/sign-out-others')
+  assert.equal(out.body.message, 'Signed out of 1 other device.')
+  assert.equal((await phone('GET', '/auth/me')).status, 401)
+  assert.equal((await laptop.api('GET', '/auth/me')).status, 200)
+  assert.equal((await laptop.api('GET', '/me/sessions')).body.devices.length, 1)
+
+  // Logout removes the device from the list
+  await laptop.api('POST', '/auth/logout')
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE u.email = $1', [email])).rows[0].n, 0)
+})
+
+test('a private note on a saved property: only its owner sees it, and it goes when the property is un-saved', async () => {
+  const owner = await signUp('owner')
+  const listing = await post(owner, { title: 'Lake villa' })
+  const buyer = await signUp('buyer', 'Meena')
+  const other = await signUp('buyer', 'Arun')
+
+  // Not saved yet: nothing to put a note on
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'Good light' })).status, 404)
+  await buyer.api('PUT', `/me/shortlist/${listing}`)
+  await other.api('PUT', `/me/shortlist/${listing}`)
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, '')
+
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'x'.repeat(501) })).status, 400)
+  const saved = await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: '  Good light, small kitchen.  ' })
+  assert.equal(saved.body.note, 'Good light, small kitchen.')
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, 'Good light, small kitchen.')
+  // Someone else who saved the same property has their own, empty note; the public listing shows none
+  assert.equal((await other.api('GET', '/me/shortlist')).body.properties[0].note, '')
+  assert.equal(JSON.stringify((await client()('GET', `/properties/${listing}`)).body).includes('small kitchen'), false)
+  // It is part of "Download my data"
+  assert.equal((await buyer.api('GET', '/me/export')).body.saved_properties[0].note, 'Good light, small kitchen.')
+
+  // An empty note removes it; un-saving and saving again starts clean
+  assert.equal((await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: '' })).body.note, '')
+  await buyer.api('PUT', `/me/shortlist/${listing}/note`, { note: 'Visit on Sunday' })
+  await buyer.api('DELETE', `/me/shortlist/${listing}`)
+  await buyer.api('PUT', `/me/shortlist/${listing}`)
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, '')
+})
