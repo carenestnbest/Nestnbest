@@ -10,6 +10,7 @@ import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
 import { checkPriceDrop, priceDropOf, priceHistoryOf } from '../services/priceDrops.js'
+import { similarListings } from '../services/duplicates.js'
 
 // Average and count of a lister's published reviews (kept here so this file does not depend on the reviews routes)
 const listerRating = async (listerId) => {
@@ -249,6 +250,24 @@ const findOwnProperty = async (req) => {
 /* ---------- Routes ---------- */
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
+// POST /api/properties/duplicate-check { listingFor, category, city, locality, bedrooms, price, priceUnit, excludeId }
+// Asked by the post form before submitting: the person's own listings that look like this one.
+router.post('/duplicate-check', requireAuth, requireRole(...LISTER_ROLES), async (req, res) => {
+  const data = z.object({
+    listingFor: z.enum(['sale', 'rent']), category: z.string().max(40), city: z.string().max(200).default(''), locality: z.string().max(200).nullish(),
+    bedrooms: z.union([z.string(), z.number()]).nullish(), price: z.coerce.number().positive(), priceUnit: z.enum(['Thousand', 'Lakh', 'Crore']),
+    excludeId: z.uuid().nullish(),
+  }).safeParse(req.body)
+  // An unfinished form simply has nothing to compare yet
+  if (!data.success) return res.json({ duplicates: [] })
+  const d = data.data
+  const found = await similarListings(
+    { listingFor: d.listingFor, category: d.category, city: d.city, locality: d.locality, bedrooms: d.bedrooms, priceAmount: d.price * PRICE_MULTIPLIERS[d.priceUnit] },
+    { excludeId: d.excludeId || null, ownerId: req.user.id },
+  )
+  res.json({ duplicates: found.map((p) => ({ id: p.id, title: p.title, status: p.status, category: p.category })) })
+})
+
 router.post('/', requireAuth, requireRole(...LISTER_ROLES), requireVerified, async (req, res) => {
   if (req.user.role !== 'admin') {
     const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])

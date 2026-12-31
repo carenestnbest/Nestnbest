@@ -348,3 +348,34 @@ test('an admin sets the announcement; visitors see it only while it is on and no
   assert.equal(log.includes('announcement.on'), true)
   assert.equal(log[0], 'announcement.off')
 })
+
+test('a listing that looks like one already posted is pointed out to the lister and to the team', async () => {
+  const owner = await signUp('owner')
+  const admin = await signUp('admin')
+  const first = await post(owner, { title: 'Villa one' })
+  await admin.api('POST', `/admin/properties/${first.id}/approve`)
+
+  const check = async (who, changes = {}) => (await who.api('POST', '/properties/duplicate-check', { ...listing, excludeId: null, ...changes })).body.duplicates
+  assert.deepEqual((await check(owner)).map((d) => d.id), [first.id])
+  assert.deepEqual((await check(owner, { price: '2.58' })).map((d) => d.id), [first.id]) // within 5%
+  assert.deepEqual(await check(owner, { price: '3' }), [])
+  assert.deepEqual(await check(owner, { locality: 'Sector 66' }), [])
+  assert.deepEqual(await check(owner, { bedrooms: '3' }), [])
+  assert.deepEqual(await check(owner, { listingFor: 'rent' }), [])
+  assert.deepEqual(await check(owner, { excludeId: first.id }), []) // editing the listing itself
+  assert.deepEqual(await check(owner, { price: '' }), []) // unfinished form
+  // Another lister is not told about someone else's listing
+  const other = await signUp('consultant')
+  assert.deepEqual(await check(other), [])
+
+  // ...but the team sees it in the review queue, for the same owner and for another one
+  const second = await post(owner, { title: 'Villa one again' })
+  const third = await post(other, { title: 'Same villa by an agent' })
+  const different = await post(other, { title: 'Other place', locality: 'Sector 10' })
+  const queue = (await admin.api('GET', '/admin/properties')).body.properties
+  const flag = (id) => queue.find((p) => p.id === id).possibleDuplicate
+  assert.equal(flag(second.id).id, first.id)
+  assert.equal(flag(second.id).sameOwner, true)
+  assert.equal(flag(third.id).sameOwner, false)
+  assert.equal(flag(different.id), null)
+})

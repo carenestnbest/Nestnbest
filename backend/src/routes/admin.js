@@ -12,6 +12,7 @@ import { turnOff } from '../services/twoStep.js'
 import { renderEmail } from '../services/emailTemplate.js'
 import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
+import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { loadImages, toPublicProperty } from './properties.js'
@@ -267,9 +268,20 @@ router.get('/properties', async (req, res) => {
     params,
   )
   const images = await loadImages(rows.map((r) => r.id))
+  // In the review queue: is there already a listing on the site that looks like this one, from anyone?
+  const lookalikes = new Map()
+  if (status === 'in_review') {
+    await Promise.all(rows.map(async (r) => {
+      const found = await similarListings(
+        { listingFor: r.listing_for, category: r.category, city: r.city, locality: r.locality, bedrooms: r.bedrooms, priceAmount: r.price_amount },
+        { excludeId: r.id },
+      )
+      if (found[0]) lookalikes.set(r.id, { id: found[0].id, title: found[0].title, status: found[0].status, category: found[0].category, sameOwner: found[0].owner_id === r.owner_id })
+    }))
+  }
 
   res.json({
-    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r) })),
+    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null })),
     page,
     pageSize: PAGE_SIZE,
     total: total.rows[0].count,
