@@ -255,3 +255,47 @@ test('a project lists its unit types with size and price, and its payment plan',
   assert.deepEqual((await builder.api('POST', '/projects', project)).body.project.units, [])
   assert.equal((await builder.api('POST', '/projects', { ...project, units: [{ name: '2 BHK', price: -5 }] })).status, 400)
 })
+
+test('construction updates: the builder posts dated notes with progress and a photo; the public sees them newest first', async () => {
+  const { default: sharp } = await import('sharp')
+  const builder = await signUp('builder')
+  const other = await signUp('builder')
+  const admin = await signUp('admin')
+  const id = (await builder.api('POST', '/projects', project)).body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+
+  const login = async (who) => (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: 'correct-horse-9' }) })).headers.get('set-cookie').split(';')[0]
+  const send = async (cookie, fields, photo) => {
+    const form = new FormData()
+    Object.entries(fields).forEach(([k, v]) => form.append(k, v))
+    if (photo) form.append('images', new Blob([photo], { type: 'image/jpeg' }), 'site.jpg')
+    const res = await fetch(`${base}/projects/${id}/updates`, { method: 'POST', headers: { Cookie: cookie }, body: form })
+    return { status: res.status, body: await res.json() }
+  }
+  const mine = await login(builder)
+
+  // Only the project's own builder posts; the note is needed and progress is a percentage
+  assert.equal((await send(await login(other), { note: 'Tower A reached the 5th floor' })).status, 404)
+  assert.equal((await send(mine, { note: 'ok' })).status, 400)
+  assert.equal((await send(mine, { note: 'Tower A reached the 5th floor', progress: '140' })).status, 400)
+
+  const first = await send(mine, { note: 'Foundation work is complete.', progress: '15' })
+  assert.equal(first.status, 201, JSON.stringify(first.body))
+  assert.equal(first.body.update.progress, 15)
+  assert.equal(first.body.update.image, null)
+  const photo = await sharp({ create: { width: 1600, height: 1000, channels: 3, background: '#7a9e7e' } }).jpeg().toBuffer()
+  const second = await send(mine, { note: 'Tower A reached the 5th floor.', progress: '' }, photo)
+  assert.equal(second.status, 201, JSON.stringify(second.body))
+  assert.equal(second.body.update.progress, null)
+  assert.match(second.body.update.image, /^\/uploads\/properties\/.+\.jpg$/)
+
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.updates
+  assert.deepEqual(shown.map((u) => u.note), ['Tower A reached the 5th floor.', 'Foundation work is complete.'])
+  assert.ok(shown[0].at)
+
+  // Another builder cannot delete it; the team and the owner can
+  assert.equal((await other.api('DELETE', `/projects/${id}/updates/${shown[0].id}`)).status, 404)
+  assert.equal((await admin.api('DELETE', `/projects/${id}/updates/${shown[0].id}`)).status, 200)
+  assert.equal((await builder.api('DELETE', `/projects/${id}/updates/${shown[1].id}`)).status, 200)
+  assert.deepEqual((await makeClient()('GET', `/projects/${id}`)).body.updates, [])
+})

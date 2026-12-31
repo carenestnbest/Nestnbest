@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { UpdatesList } from '../components/ProjectUpdates'
 import ShareButton from '../components/ShareButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { MapPin, Building2, ShieldCheck, CalendarDays, Home, Layers, Ruler, CheckCircle2, AlertCircle, ChevronRight } from 'lucide-react'
@@ -172,6 +173,12 @@ const ProjectPage = () => {
         {p.paymentPlan && (
           <Section title="Payment plan">
             <p className="text-slate-600 leading-relaxed whitespace-pre-line break-words">{p.paymentPlan}</p>
+          </Section>
+        )}
+
+        {data.updates?.length > 0 && (
+          <Section title="Construction updates">
+            <UpdatesList updates={data.updates} />
           </Section>
         )}
 

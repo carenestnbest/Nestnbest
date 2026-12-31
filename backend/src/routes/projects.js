@@ -250,6 +250,55 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   res.json({ message: 'Photo deleted.' })
 })
 
+/* ---------- Construction updates (F5.6) ---------- */
+
+const MAX_UPDATES = 60
+const toUpdate = (r) => ({ id: r.id, note: r.note, progress: r.progress, image: r.image_url, thumb: r.thumb_url || r.image_url, at: r.created_at })
+const updatesOf = async (projectId) =>
+  (await query('SELECT * FROM project_updates WHERE project_id = $1 ORDER BY created_at DESC, id LIMIT $2', [projectId, MAX_UPDATES])).rows.map(toUpdate)
+
+// POST /api/projects/:id/updates — form fields: note, progress (0 to 100, optional), images (one photo, optional).
+// An update shows at once on a live project; the team can remove one that is wrong.
+router.post('/:id/updates', requireAuth, uploadImages, async (req, res) => {
+  const project = await findOwnProject(req)
+  const data = z
+    .object({
+      note: z.string().trim().min(5, 'Please write a few words about the progress').max(600, 'Please keep the update under 600 characters'),
+      progress: z.union([z.literal(''), z.coerce.number().int().min(0, 'Progress is between 0 and 100').max(100, 'Progress is between 0 and 100')]).optional().transform((v) => (v === '' || v === undefined ? null : v)),
+    })
+    .parse(req.body)
+  const files = req.files || []
+  if (files.length > 1) throw new ApiError(400, 'An update can carry one photo.', 'too_many_files')
+  const count = await query('SELECT count(*)::int AS count FROM project_updates WHERE project_id = $1', [project.id])
+  if (count.rows[0].count >= MAX_UPDATES) throw new ApiError(409, `A project can have up to ${MAX_UPDATES} updates. Delete an old one first.`, 'too_many_updates')
+
+  let image = null
+  if (files[0]) {
+    image = await savePropertyImage(project.id, files[0].buffer)
+    if (!image) throw new ApiError(400, 'Only a JPG, PNG or WebP photo can be uploaded. The file is not a photo or is damaged.', 'invalid_image')
+  }
+  try {
+    const { rows } = await query(
+      'INSERT INTO project_updates (project_id, note, progress, image_url, thumb_url) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [project.id, data.note, data.progress, image?.url || null, image?.thumbUrl || null],
+    )
+    res.status(201).json({ update: toUpdate(rows[0]) })
+  } catch (err) {
+    if (image) await Promise.all([deleteFile(image.url), deleteFile(image.thumbUrl)])
+    throw err
+  }
+})
+
+// DELETE /api/projects/:id/updates/:updateId — the lister, or any of the team
+router.delete('/:id/updates/:updateId', requireAuth, async (req, res) => {
+  const project = STAFF_ROLES.includes(req.user.role) ? await findProject(req.params.id) : await findOwnProject(req)
+  if (!uuid.safeParse(req.params.updateId).success) throw new ApiError(404, 'Update not found.', 'not_found')
+  const { rows } = await query('DELETE FROM project_updates WHERE id = $1 AND project_id = $2 RETURNING image_url, thumb_url', [req.params.updateId, project.id])
+  if (!rows[0]) throw new ApiError(404, 'Update not found.', 'not_found')
+  await Promise.all([rows[0].image_url && deleteFile(rows[0].image_url), rows[0].thumb_url && deleteFile(rows[0].thumb_url)])
+  res.json({ message: 'Update deleted.' })
+})
+
 /* ---------- Public ---------- */
 
 // GET /api/projects?city=Noida&stage=New Launch&q=&page=1 — live projects, newest first
@@ -300,7 +349,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     [row.id],
   )
   const images = await loadImages(listings.rows.map((r) => r.id))
-  res.json({ project, listings: listings.rows.map((r) => toCard(r, images.get(r.id))) })
+  res.json({ project, listings: listings.rows.map((r) => toCard(r, images.get(r.id))), updates: await updatesOf(row.id) })
 })
 
 /* ---------- Enquiries on a project ---------- */

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, Plus, Pencil, Trash2, ExternalLink, AlertCircle, CheckCircle2, ImageOff, ArrowLeft, X, Upload } from 'lucide-react'
+import { Building2, Plus, Pencil, Trash2, ExternalLink, AlertCircle, CheckCircle2, ImageOff, ArrowLeft, X, Upload, HardHat } from 'lucide-react'
+import { ProjectUpdatesManager } from './ProjectUpdates'
 import api, { fileUrl } from '../lib/api'
 import { projectLink } from '../lib/search'
 import { useLocations } from '../lib/locations'
@@ -291,6 +292,7 @@ const ProjectsManager = () => {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(null) // null = list, 'new' = empty form, or a project
+  const [updatesFor, setUpdatesFor] = useState(null) // the project whose construction updates are open
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -377,11 +379,16 @@ const ProjectsManager = () => {
                   <Pencil size={14} />
                   Edit
                 </button>
+                <button onClick={() => setUpdatesFor((open) => (open === p.id ? null : p.id))} aria-expanded={updatesFor === p.id} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  <HardHat size={14} />
+                  Construction updates
+                </button>
                 <button onClick={() => remove(p)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50">
                   <Trash2 size={14} />
                   Delete
                 </button>
               </div>
+              {updatesFor === p.id && <ProjectUpdatesManager projectId={p.id} live={p.status === 'live'} />}
             </div>
           </div>
         ))}
