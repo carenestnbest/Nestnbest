@@ -304,3 +304,45 @@ test('contact page, job applications and newsletter are saved for the team', asy
   assert.equal((await buyer.api('GET', '/admin/messages?status=all')).body.total, 2)
   assert.equal((await buyer.api('POST', '/admin/messages/not-an-id/status', { status: 'handled' })).status, 404)
 })
+
+test('a lister can block a person: nothing new from them arrives, until unblocked', async () => {
+  const owner = await signUp('owner')
+  const first = await post(owner, { title: 'Lake villa' })
+  const second = await post(owner, { title: 'Park villa' })
+  const pest = await signUp('buyer', 'Pest')
+  const other = await signUp('buyer', 'Meena')
+  assert.equal((await pest.api('POST', `/properties/${first}/enquiries`, { message: 'Call me now call me now' })).status, 201)
+
+  const lead = (await owner.api('GET', '/leads')).body.leads[0]
+  assert.equal(lead.blocked, false)
+  // Only the lister who received the lead can block from it
+  assert.equal((await other.api('POST', `/leads/${lead.id}/block`)).status, 404)
+  const blocked = await owner.api('POST', `/leads/${lead.id}/block`)
+  assert.equal(blocked.status, 200)
+  assert.equal(blocked.body.lead.blocked, true)
+  assert.equal((await owner.api('GET', '/leads')).body.leads[0].blocked, true)
+
+  // Every way of getting in touch is refused, on all of this lister's listings; looking still works
+  for (const [path, body] of [
+    [`/properties/${second}/enquiries`, { message: 'Is it still available?' }],
+    [`/properties/${first}/enquiries`, { message: 'Again and again and again' }],
+    [`/properties/${second}/contact`, { via: 'phone' }],
+  ]) {
+    const res = await pest.api('POST', path, body)
+    assert.equal(res.status, 403, path)
+    assert.equal(res.body.error.code, 'blocked')
+  }
+  assert.equal((await pest.api('GET', `/properties/${second}/contact`)).status, 200)
+  assert.equal((await pest.api('GET', `/properties/${second}`)).status, 200)
+  assert.equal((await owner.api('GET', '/leads')).body.leads.length, 1)
+  // Other people, and this person with other listers, are not affected
+  assert.equal((await other.api('POST', `/properties/${second}/enquiries`, { message: 'Is it still available?' })).status, 201)
+  const owner2 = await signUp('owner')
+  const elsewhere = await post(owner2, { title: 'Other villa' })
+  assert.equal((await pest.api('POST', `/properties/${elsewhere}/enquiries`, { message: 'Is it still available?' })).status, 201)
+
+  // Unblocked: contact works again
+  const lifted = await owner.api('DELETE', `/leads/${lead.id}/block`)
+  assert.equal(lifted.body.lead.blocked, false)
+  assert.equal((await pest.api('POST', `/properties/${second}/enquiries`, { message: 'Is it still available?' })).status, 201)
+})

@@ -13,12 +13,20 @@ const router = Router()
 
 export const OWNER_COLUMNS = 'id, status, role, first_name, last_name, email, country_code, phone'
 
+// A lister may have blocked this person (F7.12): then nothing new reaches that lister from them
+export const checkNotBlocked = async (listerId, userId) => {
+  const { rows } = await query('SELECT 1 FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2', [listerId, userId])
+  if (rows[0]) throw new ApiError(403, 'This lister is not taking enquiries from your account. You can still contact other listers.', 'blocked')
+}
+
 // A listing other people can contact: live, owned by an active account, and not the user's own
 export const findContactable = async (req) => {
   const property = await findProperty(req.params.id)
   const owner = (await query(`SELECT ${OWNER_COLUMNS} FROM users WHERE id = $1`, [property.owner_id])).rows[0]
   if (property.status !== 'live' || owner.status !== 'active') throw new ApiError(404, 'Property not found.', 'not_found')
   if (owner.id === req.user.id) throw new ApiError(400, 'This is your own listing.', 'own_listing')
+  // Looking is always allowed; only a new contact is refused
+  if (req.method !== 'GET') await checkNotBlocked(owner.id, req.user.id)
   return { property, owner }
 }
 
