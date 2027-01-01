@@ -10,6 +10,7 @@ import ProjectRow from '../components/ProjectRow'
 const Home = () => (
   <div className="overflow-x-clip">
     <ListingRow title="Featured Properties" description="Hand-picked by our team" search="featured=1" viewAllText="View All Featured" />
+    <ListingRow title="Direct from Owners" description="Posted by the owners themselves: talk to them directly, no brokerage" search="direct=1" viewAllText="View All Owner Listings" />
     <ListingRow always title="Newly Added Properties" description="The latest homes, plots and commercial spaces" viewAllText="View All Properties" />
     <ListingRow
       title="New Launches and EOI Projects"

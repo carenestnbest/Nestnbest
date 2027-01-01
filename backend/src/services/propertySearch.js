@@ -149,6 +149,9 @@ export const buildSearch = (input) => {
   if (input.rera === '1') where.push(`p.rera_id IS NOT NULL`)
   if (input.featured === '1') where.push(`p.featured_until > now()`)
   if (input.verified === '1') where.push(`p.verified_at IS NOT NULL`)
+  // The owner-direct zone (S16): listings posted from a private owner's account. It goes by the kind of
+  // account, not by the "posted by" answer on the form, so an agent cannot place a listing here.
+  if (input.direct === '1') where.push(`u.role = 'owner'`)
   // Everything from one lister (used by their profile page)
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.owner || '')) where.push(`p.owner_id = ${add(input.owner)}`)
   if (input.photos === '1') where.push(`EXISTS (SELECT 1 FROM property_images i WHERE i.property_id = p.id)`)

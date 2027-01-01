@@ -48,8 +48,10 @@ const QUICK_FILTERS = [
   ['verified', '1', 'Verified'],
   ['photos', '1', 'With Photos'],
   ['rera', '1', 'RERA Number'],
-  ['postedBy', 'Owner', 'Owner Listings'],
+  ['direct', '1', 'Direct from Owner'],
 ]
+// Entrance directions many buyers who follow Vastu look for first; one tap ticks all three under Facing
+const VASTU_FACING = ['East', 'North', 'North-East']
 
 const optionsOf = (filter, type, rentOrSale) =>
   typeof filter.options === 'function' ? filter.options(type, rentOrSale) : filter.options
@@ -274,6 +276,7 @@ const Filter = () => {
       return { title: f.title, label: f.label ? f.label(v) : known?.label || v, remove: () => toggle(f.name, v) }
     })),
     ...(params.get('verified') ? [{ title: 'Papers', label: 'Verified', remove: () => setValue('verified', '') }] : []),
+    ...(params.get('direct') ? [{ title: 'Lister', label: 'Direct from owner', remove: () => setValue('direct', '') }] : []),
     ...(params.get('photos') ? [{ title: 'Photos', label: 'With photos', remove: () => setValue('photos', '') }] : []),
     ...(params.get('rera') ? [{ title: 'RERA', label: 'Number given', remove: () => setValue('rera', '') }] : []),
   ]
@@ -458,7 +461,7 @@ const Filter = () => {
                       return (
                         <button
                           key={label}
-                          onClick={() => toggle(name, value, name !== 'postedBy')}
+                          onClick={() => toggle(name, value, true)}
                           aria-pressed={active}
                           className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 ${
                             active ? 'border-[#1E88E5] bg-blue-50 text-[#1E88E5]' : 'border-slate-200 text-slate-600 hover:border-[#1E88E5] hover:text-[#1E88E5]'
@@ -468,6 +471,22 @@ const Filter = () => {
                         </button>
                       )
                     })}
+                    {type !== 'pg' && type !== 'industrial' && (() => {
+                      const now = listOf(params, 'facing')
+                      const active = now.length === VASTU_FACING.length && VASTU_FACING.every((v) => now.includes(v))
+                      return (
+                        <button
+                          onClick={() => setValue('facing', active ? '' : VASTU_FACING.join(','))}
+                          aria-pressed={active}
+                          title="Homes whose entrance faces East, North or North-East"
+                          className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 ${
+                            active ? 'border-[#1E88E5] bg-blue-50 text-[#1E88E5]' : 'border-slate-200 text-slate-600 hover:border-[#1E88E5] hover:text-[#1E88E5]'
+                          }`}
+                        >
+                          Vastu-friendly Facing
+                        </button>
+                      )
+                    })()}
                   </div>
                 </div>
 

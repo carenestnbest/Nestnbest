@@ -12,6 +12,7 @@ import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
 import { checkPriceDrop, priceDropOf, priceHistoryOf } from '../services/priceDrops.js'
 import { similarListings } from '../services/duplicates.js'
+import { priceCheckOf } from '../services/priceCheck.js'
 
 // Average and count of a lister's published reviews (kept here so this file does not depend on the reviews routes)
 const listerRating = async (listerId) => {
@@ -584,6 +585,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
   const images = await loadImages([property.id])
   const result = toPublicProperty(property, images.get(property.id))
   result.priceHistory = await priceHistoryOf(property)
+  result.priceCheck = property.status === 'live' ? await priceCheckOf(property) : null
   // How many visitors said the property matched its photos and details (S6)
   result.visitFeedback = (await query(
     `SELECT count(*)::int AS count, count(*) FILTER (WHERE feedback_match = 'yes')::int AS yes,
