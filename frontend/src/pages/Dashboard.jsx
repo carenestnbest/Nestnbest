@@ -571,7 +571,7 @@ const Dashboard = () => {
                     {property.apiStatus === 'expired' && (
                       <>
                         <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
-                          This listing expired after 60 days and buyers cannot see it. Still available? Renew it.
+                          This listing has expired and buyers cannot see it. Still available? Renew it.
                         </p>
                         <button
                           onClick={() => changeStatus(property, 'renew', 'Renew this listing? It will be live again for 60 days.')}

@@ -16,6 +16,7 @@ import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { documentsOf, loadImages, toPublicProperty } from './properties.js'
+import { SETTINGS, applySettings, currentSettings, settingDefaults } from '../services/settings.js'
 
 const router = Router()
 router.use(requireAuth, requireRole('admin', 'moderator'))
@@ -145,7 +146,7 @@ router.get('/stats', async (req, res) => {
 const ACTIVITY_GROUPS = {
   listings: "a.target_type = 'property'",
   projects: "a.target_type = 'project'",
-  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%' AND a.action NOT LIKE 'settings.%'",
   blog: "a.target_type = 'blog'",
   downloads: "a.action LIKE 'export.%'",
 }
@@ -176,7 +177,7 @@ router.get('/activity', requireRole('admin'), async (req, res) => {
       action: r.action,
       targetType: r.target_type,
       // A download is about the whole list, not about one person
-      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') ? null : r.target_name,
+      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') || r.action.startsWith('settings.') ? null : r.target_name,
       note: r.note,
       at: r.created_at,
       by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
@@ -689,6 +690,52 @@ router.put('/announcement', requireRole('admin'), async (req, res) => {
     note: data.message.slice(0, 160),
   })
   res.json({ announcement: toAnnouncement(rows[0]), message: data.active ? 'The announcement is now showing on the website.' : 'Saved. The announcement is switched off.' })
+})
+
+/* ---------- Site settings (admins only) ---------- */
+
+const settingsSchema = z.object(Object.fromEntries(SETTINGS.map((s) => [s.key, s.type === 'boolean'
+  ? z.boolean()
+  : z.number({ error: 'Please enter a number' }).int('Please enter a whole number').min(s.min, `Please enter ${s.min} or more`).max(s.max, `Please enter ${s.max} or less`)])))
+const settingsView = async () => {
+  const { rows } = await query(
+    `SELECT s.key, s.updated_at, u.first_name, u.last_name FROM site_settings s LEFT JOIN users u ON u.id = s.updated_by ORDER BY s.updated_at DESC LIMIT 1`,
+  )
+  return {
+    settings: currentSettings(),
+    defaults: settingDefaults(),
+    limits: Object.fromEntries(SETTINGS.filter((s) => s.type === 'number').map((s) => [s.key, { min: s.min, max: s.max }])),
+    updatedAt: rows[0]?.updated_at || null,
+    updatedBy: rows[0]?.first_name ? `${rows[0].first_name} ${rows[0].last_name || ''}`.trim() : null,
+  }
+}
+
+// GET /api/admin/settings
+router.get('/settings', requireRole('admin'), async (req, res) => {
+  await applySettings()
+  res.json(await settingsView())
+})
+
+// PUT /api/admin/settings  { listingDays, listingsPerDay, contactsPerDay, maxImagesPerProperty, watermarkPhotos }
+router.put('/settings', requireRole('admin'), async (req, res) => {
+  const data = settingsSchema.parse(req.body)
+  const before = currentSettings()
+  const changed = SETTINGS.filter((s) => before[s.key] !== data[s.key])
+  for (const s of changed) {
+    await query(
+      `INSERT INTO site_settings (key, value, updated_at, updated_by) VALUES ($1, $2::jsonb, now(), $3)
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = now(), updated_by = $3`,
+      [s.key, JSON.stringify(data[s.key]), req.user.id],
+    )
+  }
+  await applySettings()
+  if (changed.length > 0) {
+    await logAction({ query }, {
+      adminId: req.user.id, action: 'settings.update', targetType: 'user', targetId: req.user.id,
+      note: changed.map((s) => `${s.key}: ${before[s.key]} to ${data[s.key]}`).join(', ').slice(0, 300),
+    })
+  }
+  res.json({ ...(await settingsView()), message: changed.length > 0 ? 'Saved. The new settings are in use now.' : 'Nothing was changed.' })
 })
 
 /* ---------- Cities and localities (admins only) ---------- */

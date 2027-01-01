@@ -25,6 +25,7 @@ const LABELS = {
   'requirement.delete': ['Deleted a buyer requirement', 'bad'],
   'announcement.on': ['Put an announcement on the website', 'plain'],
   'announcement.off': ['Switched the announcement off', 'plain'],
+  'settings.update': ['Changed the site settings', 'plain'],
   'review.hide': ['Hid a review', 'bad'],
   'review.show': ['Put a review back', 'plain'],
   'user.two_step_off': ['Turned off a user’s two-step login', 'plain'],
