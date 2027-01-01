@@ -66,6 +66,7 @@ const PAGES = [
   [/^\/contact/, { title: 'Contact Us', description: 'Questions about buying, renting or listing a property? Call, email or message the Nestnbest team.' }],
   [/^\/career/, { title: 'Careers', description: 'Work with the Nestnbest team.' }],
   [/^\/blog/, { title: 'Blog and Insights', description: 'Guides and market insights for buying, renting and selling property.' }],
+  [/^\/checklist/, { title: 'Property Document Checklist', description: 'The papers to ask for before you pay: for a resale home, a new flat from a builder, a plot, or a rented home in Noida and Greater Noida.' }],
   [/^\/help/, { title: 'Help and FAQ', description: 'Answers to common questions about buying, renting and listing a property on Nestnbest.' }],
   [/^\/insight/, { title: 'Property Tools: EMI, Loan Eligibility, Stamp Duty, Area Converter', description: 'Free property calculators: home loan EMI, loan eligibility, rent vs buy, true total cost, rental yield, interior budget, stamp duty and area converter.' }],
   [/^\/privacy/, { title: 'Privacy Policy' }],

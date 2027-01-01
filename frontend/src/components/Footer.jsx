@@ -74,6 +74,7 @@ const LINK_COLUMNS = [
       ['Sell / List for Free', '/post-property'],
       ['Property Valuation', '/contact'],
       ['Home Loans', '/insight'],
+      ['Document Checklist', '/checklist'],
       ['Legal Assistance', '/contact'],
     ],
   },

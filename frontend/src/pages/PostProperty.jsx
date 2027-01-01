@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
+import { writeDescription } from '../lib/describe'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
@@ -1852,6 +1853,33 @@ const PostPropertyForm = ({ editId }) => {
               className="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
             />
             <p className="text-xs text-slate-500 mt-2">Upload a short video of the property to YouTube and paste its link here. Buyers can play it on your listing page.</p>
+          </div>
+
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>Description (optional)</Label>
+              <button
+                type="button"
+                onClick={() => {
+                  if (formData.description.trim() && !window.confirm('Replace what you have written with a new description made from your answers?')) return
+                  setFormData((prev) => ({ ...prev, description: writeDescription({ listingFor, category: selectedType, form: prev, amenities: selectedAmenities }) }))
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#1E88E5] text-[#1E88E5] text-sm font-semibold hover:bg-blue-50"
+              >
+                <Sparkles size={14} />
+                Write it for me
+              </button>
+            </div>
+            <textarea
+              name="description"
+              value={formData.description || ''}
+              onChange={handleChange}
+              rows={6}
+              maxLength={5000}
+              placeholder="Tell buyers what is good about this property: light, view, nearby metro, schools, markets, parking."
+              className="mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200 text-sm"
+            />
+            <p className="text-xs text-slate-500 mt-2">"Write it for me" turns the answers you already gave into a description. Read it and change anything you like before you continue.</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

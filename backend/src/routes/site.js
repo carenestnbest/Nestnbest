@@ -33,7 +33,7 @@ router.get('/robots.txt', (req, res) => {
   )
 })
 
-const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/insight', '/help', '/career', '/privacy', '/terms']
+const STATIC_PAGES = ['/', '/projects', '/filter?type=buy', '/filter?type=rent', '/filter?type=commercial', '/filter?type=land', '/filter?type=pg', '/about', '/contact', '/blog', '/insight', '/help', '/checklist', '/career', '/privacy', '/terms']
 
 // GET /sitemap.xml — the fixed pages and every live listing
 router.get('/sitemap.xml', async (req, res) => {
@@ -198,7 +198,7 @@ export const areaMeta = async (citySlug, localitySlug) => {
 // Every address the website has a page for (the ones with an id in them are matched separately).
 // Keep in step with the routes in frontend/src/App.jsx.
 const PAGES = new Set([
-  '/', '/about', '/contact', '/career', '/blog', '/filter', '/auth', '/reset-password', '/insight', '/help', '/dashboard',
+  '/', '/about', '/contact', '/career', '/blog', '/filter', '/auth', '/reset-password', '/insight', '/help', '/checklist', '/dashboard',
   '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies', '/unsubscribe',
 ])
 const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i

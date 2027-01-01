@@ -1,0 +1,136 @@
+[
+  {
+    "id": "resale",
+    "label": "Resale flat or house",
+    "intro": "Buying from the present owner. The papers must show that the seller really owns the property and that nothing is owed on it.",
+    "groups": [
+      {
+        "title": "Ownership",
+        "items": [
+          { "name": "Sale deed or lease deed in the seller's name", "why": "The main proof of ownership. In Noida and Greater Noida most property is leasehold from the Authority, so this is usually a registered lease deed or sub-lease deed." },
+          { "name": "Earlier deeds (the chain of owners)", "why": "Each past sale should be registered, with no gap between owners." },
+          { "name": "Allotment letter and possession letter", "why": "Shows how the first owner got the property from the Authority or the builder." },
+          { "name": "Seller's photo ID and PAN", "why": "The name must match the deed exactly. If someone signs for the owner, ask for a registered power of attorney." }
+        ]
+      },
+      {
+        "title": "Permission to sell",
+        "items": [
+          { "name": "Transfer permission (transfer memorandum) from the Authority", "why": "For leasehold property the Authority must allow the transfer, and a transfer charge is paid. Ask who pays it." },
+          { "name": "No-objection certificate from the housing society", "why": "Confirms that maintenance is paid up and the society has no objection to the sale." },
+          { "name": "Bank's no-dues letter, if there was a home loan", "why": "A property still mortgaged to a bank cannot be cleanly sold. The bank must release the original papers." }
+        ]
+      },
+      {
+        "title": "The building",
+        "items": [
+          { "name": "Completion or occupancy certificate", "why": "Shows the building was finished as approved and may be lived in." },
+          { "name": "Approved building plan", "why": "Extra rooms or floors not on the plan can be ordered removed." }
+        ]
+      },
+      {
+        "title": "Dues",
+        "items": [
+          { "name": "Latest property tax, water and electricity bills, paid", "why": "Unpaid dues pass to the new owner." },
+          { "name": "Latest maintenance receipt", "why": "Shows nothing is owed to the society." },
+          { "name": "Encumbrance check at the sub-registrar office", "why": "Shows whether any loan, claim or court case is recorded against the property." }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "builder",
+    "label": "New flat from a builder",
+    "intro": "Buying in a new or under-construction project. Here you are checking the builder and the project as much as the flat.",
+    "groups": [
+      {
+        "title": "The project",
+        "items": [
+          { "name": "RERA registration number of the project", "why": "Every project sold in Uttar Pradesh should be registered with UP RERA. Look the number up on the UP RERA website and read the completion date given there." },
+          { "name": "Land title or lease deed in the builder's name", "why": "Shows the builder has the right to build and sell on that land." },
+          { "name": "Approved layout and building plans", "why": "Your tower, floor and flat should be on the approved plan." },
+          { "name": "Other approvals: environment, fire, and the Authority's sanction", "why": "Missing approvals are a common reason for projects getting stuck." }
+        ]
+      },
+      {
+        "title": "Your flat",
+        "items": [
+          { "name": "Allotment letter", "why": "Names your flat, its size and its price." },
+          { "name": "Builder buyer agreement (agreement for sale)", "why": "Read the possession date, the penalty for delay, what the price includes, and how the area is measured (carpet area)." },
+          { "name": "Payment plan and a receipt for every payment", "why": "Pay by bank transfer or cheque to the project's own account, never in cash." },
+          { "name": "List of banks that have approved the project", "why": "Approval by several banks is a useful sign, though not a guarantee." }
+        ]
+      },
+      {
+        "title": "At possession",
+        "items": [
+          { "name": "Occupancy or completion certificate", "why": "Without it, registration and utility connections can be refused." },
+          { "name": "Possession letter and final statement of account", "why": "Shows nothing more is owed to the builder." },
+          { "name": "Registered sub-lease deed or sale deed in your name", "why": "You own the flat only once this is registered." }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "plot",
+    "label": "Plot or land",
+    "intro": "Land has the most disputes, so check both who owns it and what may be built on it.",
+    "groups": [
+      {
+        "title": "Ownership",
+        "items": [
+          { "name": "Registered sale deed or lease deed in the seller's name", "why": "The main proof of ownership." },
+          { "name": "Land records (khasra and khatauni) for farm land", "why": "Shows the owner's name and the plot number in the revenue records. They should match the deed." },
+          { "name": "Mutation in the seller's name", "why": "Shows the revenue or Authority records were updated after the last sale." },
+          { "name": "Earlier deeds (the chain of owners)", "why": "No gaps, and each sale registered." }
+        ]
+      },
+      {
+        "title": "What the land is for",
+        "items": [
+          { "name": "Land use: residential, commercial or agricultural", "why": "Building a house on agricultural land needs a change of land use first." },
+          { "name": "Approved layout plan, for a plot in a colony", "why": "Plots in unapproved colonies may not get roads, water or registration." },
+          { "name": "Transfer permission from the Authority, for leasehold plots", "why": "Needed before the plot can be registered in your name." }
+        ]
+      },
+      {
+        "title": "On the ground",
+        "items": [
+          { "name": "Measurement of the plot against the deed", "why": "Have the boundaries measured and marked before you pay." },
+          { "name": "Encumbrance check at the sub-registrar office", "why": "Shows loans, claims or court cases recorded against the land." },
+          { "name": "Paid tax and lease rent receipts", "why": "Unpaid dues pass to the new owner." }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rent",
+    "label": "Renting a home",
+    "intro": "Fewer papers, but a written agreement protects both sides.",
+    "groups": [
+      {
+        "title": "Before you pay the deposit",
+        "items": [
+          { "name": "Proof that the landlord owns the home", "why": "An electricity bill or property tax receipt in their name is usually enough. If an agent or relative is letting it, ask for the owner's written permission." },
+          { "name": "Landlord's photo ID", "why": "The name should match the ownership proof and the agreement." },
+          { "name": "Society rules for tenants", "why": "Some societies restrict bachelors, pets or visitors. Ask before you sign." }
+        ]
+      },
+      {
+        "title": "The agreement",
+        "items": [
+          { "name": "Written rent agreement, signed by both", "why": "It should state the rent, the deposit, the yearly increase, the notice period and who pays for repairs. An agreement for 12 months or more must be registered." },
+          { "name": "Receipt for the security deposit", "why": "Pay by bank transfer and keep the receipt. State in the agreement when and how it is returned." },
+          { "name": "List of fittings and their condition, with photos", "why": "Avoids arguments over damage when you leave." }
+        ]
+      },
+      {
+        "title": "After moving in",
+        "items": [
+          { "name": "Police verification of the tenant", "why": "Required in Noida and Greater Noida. The landlord usually files it; keep a copy." },
+          { "name": "Meter readings on the day you move in", "why": "So you pay only for what you use." }
+        ]
+      }
+    ]
+  }
+]

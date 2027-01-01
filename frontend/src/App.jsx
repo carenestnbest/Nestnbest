@@ -28,6 +28,7 @@ const Blog = lazy(() => import('./pages/Blog'))
 const Auth = lazy(() => import('./pages/Auth'))
 const Insight = lazy(() => import('./pages/Insight'))
 const Help = lazy(() => import('./pages/Help'))
+const Checklist = lazy(() => import('./pages/Checklist'))
 const Area = lazy(() => import('./pages/Area'))
 const Lister = lazy(() => import('./pages/Lister'))
 const Unsubscribe = lazy(() => import('./pages/Unsubscribe'))
@@ -110,6 +111,7 @@ const App = () => {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />
               <Route path="/help" element={<Help />} />
+              <Route path="/checklist" element={<Checklist />} />
               <Route path="/lister/:id" element={<Lister />} />
               <Route path="/unsubscribe" element={<Unsubscribe />} />
               <Route path="/property-in/:city" element={<Area />} />
