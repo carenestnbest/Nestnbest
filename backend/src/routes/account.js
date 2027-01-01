@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 // The signed-in person's own account: shortlist, enquiries sent, recently viewed,
 // profile, password and account deletion — SRS module M8
 import { Router } from 'express'
@@ -60,6 +61,30 @@ router.get('/shortlist', async (req, res) => {
   const cards = await cardsOf(rows)
   // The person's own private note on each saved property
   res.json({ properties: cards.map((card, i) => ({ ...card, note: rows[i].saved_note || '' })) })
+})
+
+/* Sharing the shortlist with family through a private link */
+const shareLink = (token) => (token ? `${config.appUrl}/shortlist/${token}` : null)
+
+// GET /api/me/shortlist/share — the link, or null when the shortlist is not shared
+router.get('/shortlist/share', async (req, res) => {
+  const { rows } = await query('SELECT shortlist_share_token FROM users WHERE id = $1', [req.user.id])
+  res.json({ link: shareLink(rows[0].shortlist_share_token) })
+})
+
+// POST /api/me/shortlist/share — start sharing (or get the link that already exists)
+router.post('/shortlist/share', async (req, res) => {
+  const { rows } = await query(
+    'UPDATE users SET shortlist_share_token = coalesce(shortlist_share_token, $2) WHERE id = $1 RETURNING shortlist_share_token',
+    [req.user.id, crypto.randomBytes(16).toString('hex')],
+  )
+  res.json({ link: shareLink(rows[0].shortlist_share_token) })
+})
+
+// DELETE /api/me/shortlist/share — stop sharing: the old link stops working for everyone
+router.delete('/shortlist/share', async (req, res) => {
+  await query('UPDATE users SET shortlist_share_token = NULL WHERE id = $1', [req.user.id])
+  res.json({ link: null })
 })
 
 // PUT /api/me/shortlist/:propertyId — save a live listing
