@@ -7,6 +7,7 @@ import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
 import ListingStats from '../components/ListingStats'
+import ListingPapers from '../components/ListingPapers'
 import LeadsInbox from '../components/LeadsInbox'
 import VisitsList from '../components/VisitsList'
 import ProjectsManager from '../components/ProjectsManager'
@@ -657,6 +658,7 @@ const Dashboard = () => {
                 </div>
                 <div className="p-6 space-y-6">
                   <ListingStats propertyId={viewing.id} />
+                  {!['sold', 'rented'].includes(viewing.status) && <ListingPapers propertyId={viewing.id} mode="lister" />}
                   {!['sold', 'rented'].includes(viewing.status) && <QualityMeter property={viewing} />}
                   <ListingDetails property={viewing} />
                 </div>

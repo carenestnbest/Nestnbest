@@ -45,6 +45,7 @@ const TYPE_ICONS = { buy: Home, rent: Briefcase, pg: Users, commercial: Building
 // One-tap filters: [name in the address, value, label]
 const QUICK_FILTERS = [
   ['since', '7', 'New Listings'],
+  ['verified', '1', 'Verified'],
   ['photos', '1', 'With Photos'],
   ['rera', '1', 'RERA Number'],
   ['postedBy', 'Owner', 'Owner Listings'],
@@ -141,6 +142,7 @@ const PropertyCard = ({ property: p, compared, canCompare, onCompare }) => {
         <div className="flex-1 min-w-0 p-5">
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
             {p.featured && <Pill text="Featured" bg="#FCD34D" color="#78350F" icon={Star} />}
+            {p.verified && <Pill text="Verified" bg="#059669" color="#FFFFFF" icon={ShieldCheck} />}
             <Pill text={p.listingFor === 'rent' ? 'For Rent' : 'For Sale'} bg="#EFF6FF" color="#1D4ED8" />
             {p.priceDrop && <Pill text="Price reduced" bg="#D1FAE5" color="#047857" />}
             {p.hasRera && <Pill text="RERA number given" bg="#ECFDF5" color="#047857" icon={ShieldCheck} />}
@@ -271,6 +273,7 @@ const Filter = () => {
       const known = optionsOf(f, type, params.get('for')).find((o) => o.value === v)
       return { title: f.title, label: f.label ? f.label(v) : known?.label || v, remove: () => toggle(f.name, v) }
     })),
+    ...(params.get('verified') ? [{ title: 'Papers', label: 'Verified', remove: () => setValue('verified', '') }] : []),
     ...(params.get('photos') ? [{ title: 'Photos', label: 'With photos', remove: () => setValue('photos', '') }] : []),
     ...(params.get('rera') ? [{ title: 'RERA', label: 'Number given', remove: () => setValue('rera', '') }] : []),
   ]

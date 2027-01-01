@@ -6,7 +6,8 @@ import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
-import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
+import fs from 'node:fs'
+import { deleteDocument, deleteFile, deletePropertyFolder, documentPath, saveDocument, savePropertyImage } from '../services/storage.js'
 import { buildSearch, PAGE_SIZE } from '../services/propertySearch.js'
 import { isNewView } from '../services/views.js'
 import { checkPriceDrop, priceDropOf, priceHistoryOf } from '../services/priceDrops.js'
@@ -164,6 +165,8 @@ export const toPublicProperty = (row, images = []) => ({
   priceAmount: Number(row.price_amount),
   // Put in front by the team until this moment (see Admin → Listings → Manage)
   featured: row.status === 'live' && Boolean(row.featured_until) && new Date(row.featured_until) > new Date(),
+  // The team has checked this listing's ownership papers
+  verified: Boolean(row.verified_at),
   featuredUntil: row.featured_until || null,
   priceDisplay: formatPrice(row),
   // { wasDisplay, percent, at } for 30 days after the price came down; otherwise null
@@ -247,6 +250,75 @@ const findOwnProperty = async (req) => {
   return property
 }
 
+/* ---------- Ownership papers (F12.3, F12.4) ---------- */
+
+const DOCUMENT_KINDS = ['Sale deed or allotment letter', 'Property tax receipt', 'Electricity or water bill', 'Builder buyer agreement', 'Other']
+const MAX_DOCUMENTS = 5
+const documentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxImageSizeMb * 1024 * 1024, files: 1 } })
+const uploadDocument = (req, res, next) => {
+  documentUpload.single('document')(req, res, (err) => {
+    if (!err) return next()
+    if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `Each paper must be ${config.maxImageSizeMb} MB or smaller.`, 'file_too_large'))
+    next(new ApiError(400, 'The upload could not be read. Please try again.', 'upload_failed'))
+  })
+}
+// The lister of the listing, or anyone on the team
+const findForPapers = async (req) => {
+  const property = await findProperty(req.params.id)
+  if (property.owner_id !== req.user.id && !STAFF_ROLES.includes(req.user.role)) throw new ApiError(404, 'Property not found.', 'not_found')
+  return property
+}
+const toDocument = (r) => ({ id: r.id, kind: r.kind, name: r.shown_name, uploadedAt: r.created_at })
+export const documentsOf = async (propertyId) =>
+  (await query('SELECT * FROM property_documents WHERE property_id = $1 ORDER BY created_at, id', [propertyId])).rows.map(toDocument)
+
+// GET /api/properties/:id/documents — the papers and whether the listing is verified (lister and team only)
+router.get('/:id/documents', requireAuth, async (req, res) => {
+  const property = await findForPapers(req)
+  res.set('Cache-Control', 'private, no-store')
+  res.json({ documents: await documentsOf(property.id), verified: Boolean(property.verified_at), verifiedAt: property.verified_at, kinds: DOCUMENT_KINDS })
+})
+
+// POST /api/properties/:id/documents — form fields: document (one PDF, JPG, PNG or WebP), kind
+router.post('/:id/documents', requireAuth, uploadDocument, async (req, res) => {
+  const property = await findOwnProperty(req)
+  if (!req.file) throw new ApiError(400, 'Please choose the file.', 'no_files')
+  const kind = DOCUMENT_KINDS.includes(req.body.kind) ? req.body.kind : 'Other'
+  const count = await query('SELECT count(*)::int AS count FROM property_documents WHERE property_id = $1', [property.id])
+  if (count.rows[0].count >= MAX_DOCUMENTS) throw new ApiError(400, `A listing can have up to ${MAX_DOCUMENTS} papers. Remove one first.`, 'too_many_files')
+  const saved = await saveDocument(property.id, req.file.buffer)
+  if (!saved) throw new ApiError(400, 'Please upload a PDF, or a JPG, PNG or WebP photo of the paper.', 'invalid_file')
+  // Downloads get a plain name made here, never the name the file was uploaded with
+  const shown = `${kind.replace(/[^A-Za-z0-9]+/g, '-')}-${count.rows[0].count + 1}.${saved.type}`
+  const { rows } = await query(
+    'INSERT INTO property_documents (property_id, kind, file_name, shown_name) VALUES ($1, $2, $3, $4) RETURNING *',
+    [property.id, kind, saved.name, shown],
+  )
+  res.status(201).json({ document: toDocument(rows[0]) })
+})
+
+// GET /api/properties/:id/documents/:documentId/file — opens one paper, always as a download
+router.get('/:id/documents/:documentId/file', requireAuth, async (req, res) => {
+  const property = await findForPapers(req)
+  const found = z.uuid().safeParse(req.params.documentId).success
+    ? (await query('SELECT * FROM property_documents WHERE id = $1 AND property_id = $2', [req.params.documentId, property.id])).rows[0]
+    : null
+  const file = found && documentPath(property.id, found.file_name)
+  if (!file || !fs.existsSync(file)) throw new ApiError(404, 'That paper is not available.', 'not_found')
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+  res.download(file, found.shown_name)
+})
+
+// DELETE /api/properties/:id/documents/:documentId — the lister removes a paper
+router.delete('/:id/documents/:documentId', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  if (!z.uuid().safeParse(req.params.documentId).success) throw new ApiError(404, 'That paper is not available.', 'not_found')
+  const { rows } = await query('DELETE FROM property_documents WHERE id = $1 AND property_id = $2 RETURNING file_name', [req.params.documentId, property.id])
+  if (!rows[0]) throw new ApiError(404, 'That paper is not available.', 'not_found')
+  await deleteDocument(property.id, rows[0].file_name)
+  res.json({ message: 'Removed.' })
+})
+
 /* ---------- Routes ---------- */
 
 // POST /api/properties — create a listing. It goes to "in review" until a moderator approves it.
@@ -320,7 +392,7 @@ export const toCard = (row, images = []) => {
   const p = toPublicProperty(row, images)
   return {
     id: p.id, title: p.title, listingFor: p.listingFor, category: p.category, subType: p.subType,
-    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop, featured: p.featured,
+    location: p.location, city: p.city, priceDisplay: p.priceDisplay, priceAmount: p.priceAmount, priceDrop: p.priceDrop, featured: p.featured, verified: p.verified,
     priceNegotiable: p.priceNegotiable, bedrooms: p.bedrooms, bathrooms: p.bathrooms, furnishing: p.furnishing,
     superArea: p.superArea, builtUpArea: p.builtUpArea, areaUnit: p.areaUnit,
     constructionStatus: p.constructionStatus, postedBy: p.postedBy, hasRera: Boolean(p.reraId),

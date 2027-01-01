@@ -51,6 +51,17 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
   const [units, setUnits] = useState(() => [...(project?.units || []).map((u) => ({ name: u.name, area: u.area ?? '', price: u.price ?? '' })), { name: '', area: '', price: '' }])
   const setUnit = (index, field, value) => setUnits((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
   const [paymentPlan, setPaymentPlan] = useState(project?.paymentPlan || '')
+  // A newly chosen brochure file, or a request to remove the one already uploaded
+  const [brochure, setBrochure] = useState({ file: null, remove: false })
+  const chooseBrochure = (event) => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError('The brochure must be a PDF file.')
+    if (file.size > 10 * 1024 * 1024) return setError('The brochure must be 10 MB or smaller.')
+    setError('')
+    setBrochure({ file, remove: false })
+  }
   const [priceMin, setPriceMin] = useState(() => splitPrice(project?.priceMin))
   const [priceMax, setPriceMax] = useState(() => splitPrice(project?.priceMax))
   const [attached, setAttached] = useState(() => listings.filter((l) => project && l.projectId === project.id).map((l) => l.id))
@@ -95,6 +106,14 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
         const data = new FormData()
         newPhotos.forEach(({ file }) => data.append('images', file))
         await api.post(`/projects/${saved.id}/images`, data)
+      }
+      // The brochure: a new file replaces the old one; "Remove" takes it away
+      if (brochure.file) {
+        const data = new FormData()
+        data.append('brochure', brochure.file)
+        await api.post(`/projects/${saved.id}/brochure`, data)
+      } else if (brochure.remove && project?.hasBrochure) {
+        await api.delete(`/projects/${saved.id}/brochure`)
       }
       onDone(project ? 'Your changes were saved. The project is in review and will be live again once our team approves it.' : 'Your project was sent for review. It will be public once our team approves it.')
     } catch (err) {
@@ -225,6 +244,27 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
               {name}
             </label>
           ))}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+        <h2 className="font-bold" style={{ color: NAVY }}>Brochure</h2>
+        <p className="text-sm text-slate-500 mt-1 mb-4">One PDF, up to 10 MB. Visitors sign in to download it, and each person who does appears in your Leads.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {brochure.file ? (
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 text-sm text-slate-700 max-w-full"><span className="truncate max-w-[14rem]">{brochure.file.name}</span> (new)</span>
+          ) : project?.hasBrochure && !brochure.remove ? (
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-100 text-sm font-medium text-emerald-700"><CheckCircle2 size={14} /> A brochure is uploaded</span>
+          ) : (
+            <span className="text-sm text-slate-500">No brochure yet.</span>
+          )}
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+            <Upload size={14} /> {project?.hasBrochure || brochure.file ? 'Choose another PDF' : 'Choose a PDF'}
+            <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={chooseBrochure} />
+          </label>
+          {(brochure.file || (project?.hasBrochure && !brochure.remove)) && (
+            <button type="button" onClick={() => setBrochure({ file: null, remove: true })} className="text-sm font-semibold text-red-600 hover:underline">Remove</button>
+          )}
         </div>
       </div>
 

@@ -11,6 +11,8 @@ const LABELS = {
   'property.take_down': ['Took a listing down', 'bad'],
   'property.delete': ['Deleted a listing', 'bad'],
   'property.edit': ['Edited a listing', 'plain'],
+  'property.verify': ['Gave a listing the Verified badge', 'good'],
+  'property.unverify': ['Removed the Verified badge from a listing', 'plain'],
   'property.feature': ['Featured a listing', 'good'],
   'property.unfeature': ['Removed a listing from featured', 'plain'],
   'project.approve': ['Approved a project', 'good'],

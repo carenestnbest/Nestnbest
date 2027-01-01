@@ -63,6 +63,8 @@ const config = {
 
   // Property images. Leave UPLOAD_DIR empty to use backend/uploads.
   uploadDir: env.UPLOAD_DIR || '',
+  // Where files that need a sign-in are kept (brochures). Empty = a "private" folder beside uploads.
+  privateDir: env.PRIVATE_DIR || '',
   maxImageSizeMb: 5,
   maxImagesPerProperty: 20,
   // The site's name in a corner of listing and project photos; WATERMARK_PHOTOS=false switches it off

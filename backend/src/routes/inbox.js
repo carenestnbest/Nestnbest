@@ -34,6 +34,7 @@ const toLead = (row) => ({
   enquiredAt: row.enquired_at,
   phoneViewedAt: row.phone_viewed_at,
   whatsappAt: row.whatsapp_at,
+  brochureAt: row.brochure_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   // null when the listing was deleted; the title is kept either way
@@ -79,6 +80,7 @@ const LEAD_COLUMNS = [
   { title: 'Sent enquiry', value: (r) => r.enquired_at },
   { title: 'Saw phone number', value: (r) => r.phone_viewed_at },
   { title: 'Opened WhatsApp', value: (r) => r.whatsapp_at },
+  { title: 'Downloaded brochure', value: (r) => r.brochure_at },
 ]
 
 // GET /api/leads/export.csv?status=all — my leads as a file for Excel

@@ -299,3 +299,57 @@ test('construction updates: the builder posts dated notes with progress and a ph
   assert.equal((await builder.api('DELETE', `/projects/${id}/updates/${shown[1].id}`)).status, 200)
   assert.deepEqual((await makeClient()('GET', `/projects/${id}`)).body.updates, [])
 })
+
+test('brochure: a PDF kept out of public reach, given after sign-in, and each download is a lead', async () => {
+  const builder = await signUp('builder')
+  const other = await signUp('builder')
+  const admin = await signUp('admin')
+  const buyer = await signUp('buyer')
+  const id = (await builder.api('POST', '/projects', project)).body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+  const login = async (who) => (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: 'correct-horse-9' }) })).headers.get('set-cookie').split(';')[0]
+  const upload = async (cookie, bytes, name = 'file.pdf') => {
+    const form = new FormData()
+    form.append('brochure', new Blob([bytes], { type: 'application/pdf' }), name)
+    const res = await fetch(`${base}/projects/${id}/brochure`, { method: 'POST', headers: { Cookie: cookie }, body: form })
+    return { status: res.status, body: await res.json() }
+  }
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n')
+  const mine = await login(builder)
+
+  assert.equal((await makeClient()('GET', `/projects/${id}`)).body.project.hasBrochure, false)
+  // Only the project's builder uploads, and only a real PDF whatever the file is called
+  assert.equal((await upload(await login(other), pdf)).status, 404)
+  assert.equal((await upload(mine, Buffer.from('<html><script>alert(1)</script></html>'), 'brochure.pdf')).body.error.code, 'invalid_file')
+  const up = await upload(mine, pdf, '../../evil name.pdf')
+  assert.equal(up.status, 201, JSON.stringify(up.body))
+  assert.equal(up.body.brochureName, 'Green-Meadows-brochure.pdf')
+
+  // The public sees that there is one, but gets no address for it and cannot fetch it without signing in
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.project
+  assert.equal(shown.hasBrochure, true)
+  assert.equal(JSON.stringify(shown).includes('.pdf"') && !JSON.stringify(shown).includes('Green-Meadows-brochure.pdf'), false)
+  assert.equal(JSON.stringify(shown).includes('brochure_file'), false)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`)).status, 401)
+
+  // A signed-in buyer downloads it: the file arrives as a download and the builder gets a lead
+  const got = await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })
+  assert.equal(got.status, 200)
+  assert.match(got.headers.get('content-disposition'), /attachment; filename="?Green-Meadows-brochure\.pdf"?/)
+  assert.equal(Buffer.from(await got.arrayBuffer()).equals(pdf), true)
+  let leads = (await builder.api('GET', '/leads')).body.leads
+  assert.equal(leads.length, 1)
+  assert.ok(leads[0].brochureAt)
+  assert.equal(leads[0].project.name, 'Green Meadows')
+  // A second download is the same lead; the builder's own download is not a lead
+  await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: mine } })).status, 200)
+  assert.equal((await builder.api('GET', '/leads')).body.leads.length, 1)
+
+  // A blocked person gets nothing; after removal nobody does
+  await builder.api('POST', `/leads/${leads[0].id}/block`)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })).status, 403)
+  await builder.api('DELETE', `/leads/${leads[0].id}/block`)
+  assert.equal((await builder.api('DELETE', `/projects/${id}/brochure`)).body.hasBrochure, false)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })).status, 404)
+})

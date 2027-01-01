@@ -47,6 +47,7 @@ import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
 import AdminTrends from '../components/AdminTrends'
 import ReviewsAdmin from '../components/ReviewsAdmin'
+import ListingPapers from '../components/ListingPapers'
 import AnnouncementAdmin from '../components/AnnouncementAdmin'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
@@ -278,6 +279,8 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
                   </p>
                 )}
               </div>
+
+              <ListingPapers propertyId={p.id} mode="team" onVerifiedChange={(verified) => setData((old) => ({ ...old, property: { ...old.property, verified } }))} />
 
               {p.possibleDuplicate && (
                 <div className="px-5 py-4 rounded-2xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
@@ -673,6 +676,11 @@ const ListingsTab = ({ status, setStatus, canExport }) => {
                 <p className="text-sm text-slate-500 mt-1 truncate">
                   By <span className="font-medium text-slate-700">{p.owner.name}</span> ({p.owner.role}) · {p.owner.email}
                 </p>
+                {(p.verified || p.documentCount > 0) && (
+                  <p className={`text-xs font-semibold mt-1.5 ${p.verified ? 'text-emerald-700' : 'text-[#1E88E5]'}`}>
+                    {p.verified ? 'Verified: ownership papers checked' : `${p.documentCount} ownership ${p.documentCount === 1 ? 'paper' : 'papers'} waiting to be checked`}
+                  </p>
+                )}
                 {p.possibleDuplicate && (
                   <p className="text-xs font-semibold text-amber-700 mt-1.5">
                     Looks like a listing already posted by {p.possibleDuplicate.sameOwner ? 'the same person' : 'someone else'}:{' '}

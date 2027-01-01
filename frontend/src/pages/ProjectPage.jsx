@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { UpdatesList } from '../components/ProjectUpdates'
 import ShareButton from '../components/ShareButton'
+import BrochureButton from '../components/BrochureButton'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { MapPin, Building2, ShieldCheck, CalendarDays, Home, Layers, Ruler, CheckCircle2, AlertCircle, ChevronRight } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
@@ -114,6 +115,10 @@ const ProjectPage = () => {
                 <p className="text-2xl font-bold" style={{ color: NAVY }}>{p.priceDisplay}</p>
                 <p className="text-slate-500 text-xs mt-0.5">{p.stage}</p>
               </div>
+              {p.hasBrochure && (
+                <BrochureButton projectId={p.id} fileName={p.brochureName}
+                  className="flex items-center gap-2 px-4 h-11 rounded-full text-white text-sm font-semibold bg-[#193C06] hover:shadow-md disabled:opacity-60 transition-all" />
+              )}
               <ShareButton
                 title={p.name}
                 text={`${p.name} by ${p.builderName}, ${p.location}. See it on Nestnbest:`}

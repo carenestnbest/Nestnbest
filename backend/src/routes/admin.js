@@ -10,12 +10,12 @@ import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 import { checkPriceDrop } from '../services/priceDrops.js'
 import { turnOff } from '../services/twoStep.js'
 import { renderEmail } from '../services/emailTemplate.js'
-import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
+import { sendEmail, sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
-import { loadImages, toPublicProperty } from './properties.js'
+import { documentsOf, loadImages, toPublicProperty } from './properties.js'
 
 const router = Router()
 router.use(requireAuth, requireRole('admin', 'moderator'))
@@ -280,8 +280,12 @@ router.get('/properties', async (req, res) => {
     }))
   }
 
+  // How many ownership papers each listing has, so the team sees which ones are waiting to be verified
+  const paperRows = await query('SELECT property_id, count(*)::int AS count FROM property_documents WHERE property_id = ANY($1) GROUP BY property_id', [rows.map((r) => r.id)])
+  const papers = new Map(paperRows.rows.map((r) => [r.property_id, r.count]))
+
   res.json({
-    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null })),
+    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null, documentCount: papers.get(r.id) || 0 })),
     page,
     pageSize: PAGE_SIZE,
     total: total.rows[0].count,
@@ -401,6 +405,32 @@ router.post('/properties/:id/take-down', async (req, res) => {
 })
 
 // POST /api/admin/properties/:id/feature  { days: 7 | 15 | 30 | 0 } — 0 takes the listing out of the featured row
+// POST /api/admin/properties/:id/verify  { verified: true | false } — the "Verified" badge, given
+// after the team has looked at the ownership papers the lister uploaded
+router.post('/properties/:id/verify', async (req, res) => {
+  const { verified } = z.object({ verified: z.boolean() }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  if (verified) {
+    const papers = await query('SELECT count(*)::int AS count FROM property_documents WHERE property_id = $1', [before.id])
+    if (papers.rows[0].count === 0) throw new ApiError(409, 'This listing has no ownership papers to check yet.', 'no_documents')
+  }
+  await withTransaction(async (client) => {
+    await client.query(`UPDATE properties SET verified_at = ${verified ? 'now()' : 'NULL'}, verified_by = $2 WHERE id = $1`, [before.id, verified ? req.user.id : null])
+    await logAction(client, { adminId: req.user.id, action: verified ? 'property.verify' : 'property.unverify', targetType: 'property', targetId: before.id })
+  })
+  if (verified && !before.verified_at) {
+    sendEmail({
+      to: before.owner_email,
+      notify: { kind: 'listings', link: '/dashboard', title: `"${before.title}" is now Verified`, body: 'Our team checked your ownership papers. Buyers now see a Verified badge on it.' },
+      subject: 'Your Nestnbest listing is now Verified',
+      text: `Hi ${before.owner_first_name},\n\nOur team has checked the ownership papers you uploaded for "${before.title}". The listing now carries a Verified badge, which buyers can also filter by.\n\nNestnbest`,
+    }).catch((err) => console.error('Could not tell the lister about the verification:', err.message))
+  }
+  const row = await findPropertyWithOwner(before.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row), documents: await documentsOf(row.id) } })
+})
+
 router.post('/properties/:id/feature', async (req, res) => {
   const { days } = z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(15), z.literal(30)]) }).parse(req.body)
   const before = await findPropertyWithOwner(req.params.id)

@@ -261,6 +261,11 @@ const PropertyPage = () => {
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold break-words" style={{ color: NAVY }}>{p.title}</h1>
+              {p.verified && (
+                <p className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  <ShieldCheck size={13} /> Verified: ownership papers checked by Nestnbest
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500 mt-3">
                 <span className="flex items-center gap-1.5"><MapPin size={14} />{p.location}{p.pincode && p.location !== p.pincode ? ` - ${p.pincode}` : ''}</span>
                 {p.builderName && <span className="flex items-center gap-1.5"><Building2 size={14} />{p.builderName}</span>}

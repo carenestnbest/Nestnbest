@@ -6,10 +6,12 @@ import { z } from 'zod'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
-import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
+import fs from 'node:fs'
+import multer from 'multer'
+import { brochurePath, deleteBrochure, deleteFile, deletePropertyFolder, saveBrochure, savePropertyImage } from '../services/storage.js'
 import { loadImages, toCard, uploadImages } from './properties.js'
 import { buyerName, buyerPhone, checkDailyLimit, checkNotBlocked, enquirySchema } from './leads.js'
-import { sendNewEnquiry } from '../services/notifier.js'
+import { sendEmail, sendNewEnquiry } from '../services/notifier.js'
 
 const router = Router()
 
@@ -102,6 +104,9 @@ export const toProject = (row, images = []) => ({
   priceMax: row.price_max === null ? null : Number(row.price_max),
   priceDisplay: priceText(Number(row.price_min), Number(row.price_max)),
   amenities: row.amenities,
+  // The file itself is given only through GET /api/projects/:id/brochure, after sign-in
+  hasBrochure: Boolean(row.brochure_file),
+  brochureName: row.brochure_file ? row.brochure_name : null,
   units: (row.units || []).map((u) => ({ name: u.name, area: u.area || null, price: u.price || null, priceDisplay: u.price ? money(u.price) : 'Price on request' })),
   paymentPlan: row.payment_plan,
   status: row.status,
@@ -192,6 +197,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
   const project = await findOwnProject(req)
   await query('DELETE FROM projects WHERE id = $1', [project.id])
   await deletePropertyFolder(project.id).catch(() => {})
+  await deleteBrochure(project.id).catch(() => {})
   res.json({ message: 'Project deleted.' })
 })
 
@@ -248,6 +254,72 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   if (!rows[0]) throw new ApiError(404, 'Photo not found.', 'not_found')
   await Promise.all([deleteFile(rows[0].url), deleteFile(rows[0].thumb_url)])
   res.json({ message: 'Photo deleted.' })
+})
+
+/* ---------- Brochure (F5.8) ---------- */
+
+const BROCHURE_MB = 10
+const brochureUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: BROCHURE_MB * 1024 * 1024, files: 1 } })
+const uploadBrochure = (req, res, next) => {
+  brochureUpload.single('brochure')(req, res, (err) => {
+    if (!err) return next()
+    if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `The brochure must be ${BROCHURE_MB} MB or smaller.`, 'file_too_large'))
+    next(new ApiError(400, 'The upload could not be read. Please try again.', 'upload_failed'))
+  })
+}
+
+// POST /api/projects/:id/brochure — form field "brochure": one PDF. Replaces the one before.
+router.post('/:id/brochure', requireAuth, uploadBrochure, async (req, res) => {
+  const project = await findOwnProject(req)
+  if (!req.file) throw new ApiError(400, 'Please choose the brochure file.', 'no_files')
+  const name = await saveBrochure(project.id, req.file.buffer)
+  if (!name) throw new ApiError(400, 'The brochure must be a PDF file.', 'invalid_file')
+  // The name buyers get when they download it: the project's name, never the uploaded file's own name
+  const shown = `${project.name.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, '-').slice(0, 60) || 'Project'}-brochure.pdf`
+  await query('UPDATE projects SET brochure_file = $1, brochure_name = $2 WHERE id = $3', [name, shown, project.id])
+  res.status(201).json({ hasBrochure: true, brochureName: shown })
+})
+
+// DELETE /api/projects/:id/brochure
+router.delete('/:id/brochure', requireAuth, async (req, res) => {
+  const project = await findOwnProject(req)
+  await query('UPDATE projects SET brochure_file = NULL, brochure_name = NULL WHERE id = $1', [project.id])
+  await deleteBrochure(project.id).catch(() => {})
+  res.json({ hasBrochure: false })
+})
+
+// GET /api/projects/:id/brochure — signed-in people only. The download is recorded as a lead for the builder.
+router.get('/:id/brochure', requireAuth, requireVerified, async (req, res) => {
+  const { project, owner, open } = await findOpenProject(req)
+  const own = owner.id === req.user.id || STAFF_ROLES.includes(req.user.role)
+  if (!open && !own) throw new ApiError(404, 'Project not found.', 'not_found')
+  const file = brochurePath(project.id, project.brochure_file)
+  if (!file || !fs.existsSync(file)) throw new ApiError(404, 'This project has no brochure.', 'not_found')
+
+  if (!own) {
+    await checkNotBlocked(owner.id, req.user.id)
+    const before = await findProjectLead(project.id, req.user.id)
+    await checkDailyLimit(req.user, before)
+    await query(
+      `INSERT INTO leads (project_id, property_title, owner_id, buyer_id, buyer_name, buyer_phone, brochure_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())
+       ON CONFLICT (project_id, buyer_id) WHERE project_id IS NOT NULL
+       DO UPDATE SET brochure_at = now(), updated_at = now()`,
+      [project.id, project.name, owner.id, req.user.id, buyerName(req.user), buyerPhone(req.user)],
+    )
+    // The builder hears about the first download by each person, not every repeat
+    if (!before?.brochure_at) {
+      const who = buyerName(req.user)
+      sendEmail({
+        to: owner.email,
+        notify: { kind: 'leads', link: '/dashboard?tab=leads', title: `${who} downloaded your brochure`, body: project.name },
+        subject: `${who} downloaded the brochure of ${project.name}`,
+        text: `Hi ${owner.first_name},\n\n${who} downloaded the brochure of "${project.name}" on Nestnbest.\n\nPhone: ${buyerPhone(req.user) || 'not given'}\nEmail: ${req.user.email}\n\nThey are now in your Leads. A quick call while they are reading often helps.`,
+      }).catch((err) => console.error('Could not tell the builder about a brochure download:', err.message))
+    }
+  }
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+  res.download(file, project.brochure_name || 'brochure.pdf')
 })
 
 /* ---------- Construction updates (F5.6) ---------- */

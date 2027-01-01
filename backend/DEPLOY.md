@@ -113,7 +113,7 @@ Then repeat the full test list from the launch plan on the live address.
 
 ## 5. Backups
 
-The database holds users, listings, leads and everything else. Photos are files in the uploads folder.
+The database holds users, listings, leads and everything else. Photos are files in the uploads folder. Project brochures are files in the `private` folder beside it (`backend/private`, or `PRIVATE_DIR`). The web server must never give out the `private` folder directly: brochures are handed over only by the backend, after sign-in.
 Both need copies kept **somewhere other than the server itself**.
 
 ```bash
@@ -133,7 +133,7 @@ crontab -e
 0 2 * * * cd /path/to/Nestnbest/backend && npm run -s backup >> backups/backup.log 2>&1
 ```
 
-Copy the `backend/backups` folder and the uploads folder to another place regularly (another
+Copy the `backend/backups` folder, the uploads folder and the `private` folder to another place regularly (another
 server, or cloud storage). A backup that sits only on the same disk is lost together with it.
 
 To bring a backup back into an empty database:
