@@ -39,6 +39,25 @@ export const youtubeId = (value) => {
       : null
   return /^[A-Za-z0-9_-]{11}$/.test(id || '') ? id : null
 }
+
+// A 360° tour link from a site we can show inside the page, in its clean form; null for anything else.
+//   https://kuula.co/share/7l3Yq/collection/7PsTH  (a Kuula "post" link is turned into its "share" form)
+//   https://my.matterport.com/show/?m=NHcj2tbncSU
+export const tourLink = (value) => {
+  let url
+  try { url = new URL(String(value || '').trim()) } catch { return null }
+  if (url.protocol !== 'https:') return null
+  const host = url.hostname.replace(/^www\./, '')
+  if (host === 'kuula.co') {
+    const path = /^\/(?:share|post)\/((?:[A-Za-z0-9]+\/)?(?:collection\/)?[A-Za-z0-9]+)\/?$/.exec(url.pathname)
+    return path ? `https://kuula.co/share/${path[1]}` : null
+  }
+  if (host === 'my.matterport.com' && /^\/show\/?$/.test(url.pathname)) {
+    const id = url.searchParams.get('m') || ''
+    return /^[A-Za-z0-9]{11,25}$/.test(id) ? `https://my.matterport.com/show/?m=${id}` : null
+  }
+  return null
+}
 const PRICE_MULTIPLIERS = { Thousand: 1_000, Lakh: 100_000, Crore: 10_000_000 }
 
 /* ---------- Input rules ---------- */
@@ -86,6 +105,10 @@ const propertyFields = {
   videoUrl: z.string().trim().max(300).nullish()
     .refine((v) => !v || youtubeId(v), 'Please paste a YouTube link, for example https://youtu.be/abc123XYZ_0')
     .transform((v) => (v ? `https://www.youtube.com/watch?v=${youtubeId(v)}` : null)),
+  // A 360° tour: only from the sites the page can show (Kuula, Matterport), saved in its clean form
+  tourUrl: z.string().trim().max(300).nullish()
+    .refine((v) => !v || tourLink(v), 'Please paste a tour link from Kuula (https://kuula.co/share/...) or Matterport (https://my.matterport.com/show/?m=...)')
+    .transform((v) => (v ? tourLink(v) : null)),
 
   bedrooms: text(10), bathrooms: text(10), balconies: text(10),
   furnishing: text(60), facing: text(40), possession: text(100),
@@ -152,6 +175,8 @@ export const toPublicProperty = (row, images = []) => ({
   builderName: row.builder_name, societyName: row.society_name, towerBlock: row.tower_block,
   floorNumber: row.floor_number, totalFloors: row.total_floors, reraId: row.rera_id,
   videoUrl: row.video_url, videoId: youtubeId(row.video_url),
+  // A 360° walk-through on Kuula or Matterport; checked again on the way out
+  tourUrl: tourLink(row.tour_url),
   location: [row.locality, row.city].filter(Boolean).join(', ') || row.pincode,
   projectId: row.project_id,
   bedrooms: row.bedrooms, bathrooms: row.bathrooms, balconies: row.balconies,
@@ -200,7 +225,7 @@ const COLUMNS = {
   country: 'country', pincode: 'pincode', state: 'state', district: 'district', city: 'city', locality: 'locality',
   neighbourhood: 'neighbourhood', projectName: 'project_name', builderName: 'builder_name',
   societyName: 'society_name', towerBlock: 'tower_block', floorNumber: 'floor_number', totalFloors: 'total_floors',
-  reraId: 'rera_id', videoUrl: 'video_url', bedrooms: 'bedrooms', bathrooms: 'bathrooms', balconies: 'balconies', furnishing: 'furnishing',
+  reraId: 'rera_id', videoUrl: 'video_url', tourUrl: 'tour_url', bedrooms: 'bedrooms', bathrooms: 'bathrooms', balconies: 'balconies', furnishing: 'furnishing',
   facing: 'facing', possession: 'possession', ownershipType: 'ownership_type',
   constructionStatus: 'construction_status', postedBy: 'posted_by', saleType: 'sale_type', amenities: 'amenities',
   priceNegotiable: 'price_negotiable', securityDeposit: 'security_deposit', superArea: 'super_area',
