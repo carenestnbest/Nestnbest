@@ -9,6 +9,10 @@ export const SETTINGS = [
   { key: 'contactsPerDay', type: 'number', min: 1, max: 200 },
   { key: 'maxImagesPerProperty', type: 'number', min: 3, max: 50 },
   { key: 'watermarkPhotos', type: 'boolean' },
+  { key: 'emailsPerDay', type: 'number', min: 5, max: 200 },
+  { key: 'quietHours', type: 'boolean' },
+  { key: 'quietStart', type: 'number', min: 0, max: 23 },
+  { key: 'quietEnd', type: 'number', min: 0, max: 23 },
 ]
 // What the .env file (or the code) says, before anything is changed in the admin panel
 const DEFAULTS = Object.fromEntries(SETTINGS.map((s) => [s.key, config[s.key]]))

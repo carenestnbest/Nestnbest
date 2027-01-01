@@ -28,8 +28,10 @@ export const sendExpiryReminders = async () => {
     await send({
       to: row.email,
       notify: { kind: 'listings', link: '/dashboard', body: 'Renew it from your dashboard once it has expired, or mark it sold or rented.' },
-      subject: `Your listing "${row.title}" expires soon`,
-      text: `Hi ${row.first_name},\n\nYour listing "${row.title}" will stop being shown to buyers on ${expires.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' })}, ${config.listingDays} days after it went live.\n\nIf the property is still available, renew it from your dashboard once it has expired: one click makes it live again. If it is sold or rented, please mark it so.\n\nYour dashboard: ${config.appUrl}/dashboard`,
+      wording: ['listing.expiring', {
+        name: row.first_name, title: row.title, days: config.listingDays, dashboard: `${config.appUrl}/dashboard`,
+        date: expires.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' }),
+      }],
     })
   }
   return rows.length

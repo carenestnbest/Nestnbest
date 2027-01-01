@@ -70,6 +70,13 @@ const config = {
   // The site's name in a corner of listing and project photos; WATERMARK_PHOTOS=false switches it off
   watermarkPhotos: env.WATERMARK_PHOTOS !== 'false',
 
+  // Alert emails written at night wait until the morning (India time). Off while the tests run.
+  quietHours: env.QUIET_HOURS ? env.QUIET_HOURS !== 'false' : env.NODE_ENV !== 'test',
+  quietStart: 22,
+  quietEnd: 7,
+  // The most alert emails one account gets in 24 hours; the rest still show under the bell
+  emailsPerDay: Number(env.EMAILS_PER_DAY || 30),
+
   smtp: {
     host: env.SMTP_HOST || '',
     port: Number(env.SMTP_PORT || 587),

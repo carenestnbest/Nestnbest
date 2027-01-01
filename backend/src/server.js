@@ -5,6 +5,7 @@ import { startExpiryTimer } from './services/expiry.js'
 import { startAlertTimer } from './services/savedSearches.js'
 import { startReminderTimer } from './services/reminders.js'
 import { applySettings } from './services/settings.js'
+import { startHeldEmailTimer } from './services/notifier.js'
 
 const start = async () => {
   try {
@@ -23,6 +24,7 @@ const start = async () => {
     startExpiryTimer()
     startAlertTimer()
     startReminderTimer()
+    startHeldEmailTimer()
     if (config.otpDevMode) console.log('OTP dev mode is ON: codes are printed here and returned as "devCode".')
   })
 }

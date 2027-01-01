@@ -74,7 +74,7 @@ test('an admin changes the site settings and they are used at once', async () =>
   const owner = await signUp('owner')
 
   const first = (await admin.api('GET', '/admin/settings')).body
-  assert.deepEqual(first.settings, { listingDays: 60, listingsPerDay: 20, contactsPerDay: 15, maxImagesPerProperty: 20, watermarkPhotos: true })
+  assert.deepEqual(first.settings, { listingDays: 60, listingsPerDay: 20, contactsPerDay: 15, maxImagesPerProperty: 20, watermarkPhotos: true, emailsPerDay: 30, quietHours: false, quietStart: 22, quietEnd: 7 })
   assert.equal(first.updatedAt, null)
   assert.deepEqual(first.limits.listingDays, { min: 7, max: 365 })
 

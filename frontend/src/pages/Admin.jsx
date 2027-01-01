@@ -40,6 +40,7 @@ import {
   History,
   Megaphone,
   SlidersHorizontal,
+  MailCheck,
   Star,
   ClipboardList,
 } from 'lucide-react'
@@ -51,6 +52,7 @@ import ReviewsAdmin from '../components/ReviewsAdmin'
 import ListingPapers from '../components/ListingPapers'
 import AnnouncementAdmin from '../components/AnnouncementAdmin'
 import SiteSettings from '../components/SiteSettings'
+import EmailWording from '../components/EmailWording'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
 const NAVY = '#193C06'
@@ -1511,7 +1513,7 @@ const Admin = () => {
     { id: 'requirements', label: 'Requirements', icon: ClipboardList },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'settings', label: 'Settings', icon: SlidersHorizontal }, { id: 'activity', label: 'Activity', icon: History }] : []),
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'emails', label: 'Emails', icon: MailCheck }, { id: 'settings', label: 'Settings', icon: SlidersHorizontal }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1636,6 +1638,7 @@ const Admin = () => {
           {tab === 'reports' && <ReportsTab />}
           {tab === 'reviews' && <ReviewsAdmin />}
           {tab === 'announcement' && isAdmin && <AnnouncementAdmin />}
+          {tab === 'emails' && isAdmin && <EmailWording />}
           {tab === 'settings' && isAdmin && <SiteSettings />}
           {tab === 'requirements' && <RequirementsAdmin />}
           {tab === 'messages' && <MessagesTab />}

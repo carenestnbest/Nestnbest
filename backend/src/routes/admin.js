@@ -16,6 +16,7 @@ import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { documentsOf, loadImages, toPublicProperty } from './properties.js'
+import { EMAIL_TEMPLATES, findTemplate, wordsIn } from '../services/emailWording.js'
 import { SETTINGS, applySettings, currentSettings, settingDefaults } from '../services/settings.js'
 
 const router = Router()
@@ -146,7 +147,7 @@ router.get('/stats', async (req, res) => {
 const ACTIVITY_GROUPS = {
   listings: "a.target_type = 'property'",
   projects: "a.target_type = 'project'",
-  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%' AND a.action NOT LIKE 'settings.%'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%' AND a.action NOT LIKE 'settings.%' AND a.action NOT LIKE 'email.%'",
   blog: "a.target_type = 'blog'",
   downloads: "a.action LIKE 'export.%'",
 }
@@ -177,7 +178,7 @@ router.get('/activity', requireRole('admin'), async (req, res) => {
       action: r.action,
       targetType: r.target_type,
       // A download is about the whole list, not about one person
-      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') || r.action.startsWith('settings.') ? null : r.target_name,
+      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') || r.action.startsWith('settings.') || r.action.startsWith('email.') ? null : r.target_name,
       note: r.note,
       at: r.created_at,
       by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
@@ -736,6 +737,68 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
     })
   }
   res.json({ ...(await settingsView()), message: changed.length > 0 ? 'Saved. The new settings are in use now.' : 'Nothing was changed.' })
+})
+
+/* ---------- Wording of the emails (admins only) ---------- */
+
+const templateView = (template, saved) => ({
+  key: template.key,
+  name: template.name,
+  when: template.when,
+  subject: saved?.subject ?? template.subject,
+  body: saved?.body ?? template.body,
+  original: { subject: template.subject, body: template.body },
+  changed: Boolean(saved),
+  updatedAt: saved?.updated_at || null,
+  // The words in curly brackets that can be used, what each stands for, and which must stay
+  fields: Object.entries(template.fields).map(([word, meaning]) => ({ word, meaning, required: (template.required || []).includes(word) })),
+  // Made-up values for the preview
+  sample: { dashboard: `${config.appUrl}/dashboard`, contact: `${config.appUrl}/contact`, ...template.sample },
+})
+const savedTemplates = async () => Object.fromEntries((await query('SELECT * FROM email_templates')).rows.map((r) => [r.key, r]))
+const templateOr404 = (key) => {
+  const template = findTemplate(key)
+  if (!template) throw new ApiError(404, 'We do not have this email.', 'not_found')
+  return template
+}
+const wordingSchema = z.object({
+  subject: z.string().trim().min(5, 'Please write the subject').max(150, 'Please keep the subject within 150 letters').refine((v) => !/[\r\n]/.test(v), 'The subject must be one line'),
+  body: z.string().trim().min(20, 'Please write the email').max(2000, 'Please keep the email within 2,000 letters'),
+})
+
+// GET /api/admin/email-templates
+router.get('/email-templates', requireRole('admin'), async (req, res) => {
+  const saved = await savedTemplates()
+  res.json({ templates: EMAIL_TEMPLATES.map((t) => templateView(t, saved[t.key])) })
+})
+
+// PUT /api/admin/email-templates/:key  { subject, body }
+router.put('/email-templates/:key', requireRole('admin'), async (req, res) => {
+  const template = templateOr404(req.params.key)
+  const data = wordingSchema.parse(req.body)
+  const fields = []
+  for (const [field, text] of [['subject', data.subject], ['body', data.body]]) {
+    const unknown = wordsIn(text).filter((w) => !(w in template.fields))
+    if (unknown.length > 0) fields.push({ field, message: `We cannot fill in {${unknown[0]}}. Please use only the words listed below the email.` })
+  }
+  const missing = (template.required || []).filter((w) => !wordsIn(data.body).includes(w))
+  if (missing.length > 0 && !fields.some((f) => f.field === 'body')) fields.push({ field: 'body', message: `The email must keep {${missing[0]}}, or the person will not get what they need.` })
+  if (fields.length > 0) throw new ApiError(400, 'Please check the wording.', 'validation_error', fields)
+  const { rows } = await query(
+    `INSERT INTO email_templates (key, subject, body, updated_at, updated_by) VALUES ($1, $2, $3, now(), $4)
+     ON CONFLICT (key) DO UPDATE SET subject = $2, body = $3, updated_at = now(), updated_by = $4 RETURNING *`,
+    [template.key, data.subject, data.body, req.user.id],
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'email.update', targetType: 'user', targetId: req.user.id, note: template.name })
+  res.json({ template: templateView(template, rows[0]), message: 'Saved. New emails will use this wording.' })
+})
+
+// DELETE /api/admin/email-templates/:key — back to the original wording
+router.delete('/email-templates/:key', requireRole('admin'), async (req, res) => {
+  const template = templateOr404(req.params.key)
+  const { rowCount } = await query('DELETE FROM email_templates WHERE key = $1', [template.key])
+  if (rowCount > 0) await logAction({ query }, { adminId: req.user.id, action: 'email.reset', targetType: 'user', targetId: req.user.id, note: template.name })
+  res.json({ template: templateView(template, null), message: 'The original wording is back.' })
 })
 
 /* ---------- Cities and localities (admins only) ---------- */

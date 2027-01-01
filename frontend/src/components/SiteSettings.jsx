@@ -12,7 +12,12 @@ const NUMBERS = [
   { key: 'listingsPerDay', label: 'Listings one account can post in 24 hours', unit: 'listings', help: 'Stops one account from flooding the site. The team is not limited.' },
   { key: 'contactsPerDay', label: 'New listings one buyer can contact in 24 hours', unit: 'listings', help: 'Stops one account from collecting phone numbers in bulk.' },
   { key: 'maxImagesPerProperty', label: 'Photos allowed on one listing', unit: 'photos', help: 'Listings that already have more keep their photos.' },
+  { key: 'emailsPerDay', label: 'Alert emails one account gets in 24 hours', unit: 'emails', help: 'Enquiries, visits, price drops and other alerts. Past this number they still show under the bell. Codes and password emails are never held back.' },
 ]
+const HOURS = ['quietStart', 'quietEnd']
+const SWITCHES = ['watermarkPhotos', 'quietHours']
+// 22 -> "10 pm"
+const hourName = (h) => (h === 0 ? '12 midnight' : h === 12 ? '12 noon' : h < 12 ? `${h} am` : `${h - 12} pm`)
 
 // Admin → Settings: a few limits the admin can change without touching the server
 const SiteSettings = () => {
@@ -25,7 +30,7 @@ const SiteSettings = () => {
 
   const take = (data) => {
     setInfo(data)
-    setForm({ ...Object.fromEntries(NUMBERS.map((n) => [n.key, String(data.settings[n.key])])), watermarkPhotos: data.settings.watermarkPhotos })
+    setForm({ ...Object.fromEntries(NUMBERS.map((n) => [n.key, String(data.settings[n.key])])), ...Object.fromEntries([...HOURS, ...SWITCHES].map((k) => [k, data.settings[k]])) })
   }
   useEffect(() => {
     api.get('/admin/settings').then(take).catch((err) => setError(err.message))
@@ -46,7 +51,7 @@ const SiteSettings = () => {
     try {
       const data = await api.put('/admin/settings', {
         ...Object.fromEntries(NUMBERS.map((n) => [n.key, form[n.key].trim() === '' ? null : Number(form[n.key])])),
-        watermarkPhotos: form.watermarkPhotos,
+        ...Object.fromEntries([...HOURS, ...SWITCHES].map((k) => [k, form[k]])),
       })
       take(data)
       setNotice(data.message)
@@ -58,7 +63,7 @@ const SiteSettings = () => {
     }
   }
 
-  const changed = info && form && (NUMBERS.some((n) => form[n.key] !== String(info.settings[n.key])) || form.watermarkPhotos !== info.settings.watermarkPhotos)
+  const changed = info && form && (NUMBERS.some((n) => form[n.key] !== String(info.settings[n.key])) || [...HOURS, ...SWITCHES].some((k) => form[k] !== info.settings[k]))
 
   return (
     <>
@@ -104,6 +109,29 @@ const SiteSettings = () => {
               <span className="block text-xs text-slate-500 mt-1">A light "Nestnbest" in the middle of listing and project photos, so they are not copied to other sites. Photos already uploaded stay as they are.</span>
             </span>
           </label>
+
+          <div className="pt-5 border-t border-slate-100">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" checked={form.quietHours} onChange={(e) => set('quietHours', e.target.checked)} className="w-5 h-5 mt-0.5 accent-[#193C06]" />
+              <span>
+                <span className="block text-sm font-semibold text-slate-700">Quiet hours at night</span>
+                <span className="block text-xs text-slate-500 mt-1">Alert emails written during these hours wait and go out when the quiet hours end (India time). They show under the bell straight away. Codes and password emails are always sent at once.</span>
+              </span>
+            </label>
+            {form.quietHours && (
+              <div className="flex flex-wrap items-center gap-2 mt-3 ml-8 text-sm text-slate-600">
+                <label htmlFor="set-quietStart">From</label>
+                <select id="set-quietStart" value={form.quietStart} onChange={(e) => set('quietStart', Number(e.target.value))} className={`${input} !w-auto`}>
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h)}</option>)}
+                </select>
+                <label htmlFor="set-quietEnd">to</label>
+                <select id="set-quietEnd" value={form.quietEnd} onChange={(e) => set('quietEnd', Number(e.target.value))} className={`${input} !w-auto`}>
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h)}</option>)}
+                </select>
+                {form.quietStart === form.quietEnd && <p className="w-full text-xs text-amber-700">The two times are the same, so no email will wait.</p>}
+              </div>
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
             <button type="submit" disabled={busy || !changed} className="px-6 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: NAVY }}>
