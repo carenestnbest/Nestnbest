@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import BuyerRequests from '../components/BuyerRequests'
+import BulkUpload from '../components/BulkUpload'
 import QualityMeter, { QualityBar } from '../components/QualityMeter'
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -38,6 +39,7 @@ import {
   Building,
   Factory,
   CalendarDays,
+  FileSpreadsheet,
 } from 'lucide-react'
 
 const NAVY = '#193C06'
@@ -100,7 +102,7 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = ['leads', 'visits', 'projects', 'requests'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  const selectedTab = ['leads', 'visits', 'projects', 'requests', 'bulk'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
@@ -114,6 +116,8 @@ const Dashboard = () => {
     if (location.state?.success) navigate(location.pathname, { replace: true, state: null })
   }, [location, navigate])
 
+  // Goes up when listings were added elsewhere on this page (bulk upload), so the list is read again
+  const [listingsVersion, setListingsVersion] = useState(0)
   // Load the signed-in lister's own listings
   useEffect(() => {
     let cancelled = false
@@ -131,7 +135,7 @@ const Dashboard = () => {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [listingsVersion])
 
   // Opens a screen from the side menu; on phones the menu closes afterwards
   const openTab = (id) => {
@@ -302,6 +306,18 @@ const Dashboard = () => {
                 </button>
               )}
 
+              {['builder', 'consultant', 'admin'].includes(user?.role) && (
+                <button
+                  onClick={() => openTab('bulk')}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
+                    selectedTab === 'bulk' ? 'bg-[#193C06]/10 text-[#193C06]' : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  <FileSpreadsheet size={20} />
+                  <span className="font-medium">Bulk upload</span>
+                </button>
+              )}
+
               <div className="pt-4 pb-2">
                 <p className="px-4 text-xs font-semibold text-slate-400 uppercase tracking-wider">Property Type</p>
               </div>
@@ -437,7 +453,7 @@ const Dashboard = () => {
             </button>
           </div>
 
-          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : selectedTab === 'requests' ? <BuyerRequests /> : (
+          {selectedTab === 'leads' ? <LeadsInbox /> : selectedTab === 'visits' ? <VisitsList side="lister" onCount={setWaitingVisits} /> : selectedTab === 'projects' ? <ProjectsManager /> : selectedTab === 'requests' ? <BuyerRequests /> : selectedTab === 'bulk' ? <BulkUpload onAdded={() => setListingsVersion((n) => n + 1)} /> : (
             <>
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">

@@ -344,3 +344,59 @@ test('compare returns up to three live listings, in the order asked, without pri
   assert.deepEqual((await visitor('GET', `/api/properties/compare?ids=${ids[3]}`)).body.properties, [])
   assert.deepEqual((await visitor('GET', '/api/properties/compare')).body.properties, [])
 })
+
+test('bulk upload: a spreadsheet file is checked line by line and the ready lines become drafts', async () => {
+  const { parseCsv, bulkTemplate } = await import('../src/services/bulkListings.js')
+  // Quotes, commas and line breaks inside a cell; Excel's semicolons; empty lines dropped
+  assert.deepEqual(parseCsv('\uFEFFa,b\r\n"x, ""y""","line 1\nline 2"\r\n,\r\n'), [['a', 'b'], ['x, "y"', 'line 1\nline 2']])
+  assert.deepEqual(parseCsv('a;b;c\n1;2;3'), [['a', 'b', 'c'], ['1', '2', '3']])
+
+  const consultant = await signUp('consultant')
+  const owner = await signUp('owner')
+  const bulk = (who, csv, create = false) => who.api('POST', '/api/properties/bulk', { csv, create })
+
+  // Only builders and consultants; the file must have the template's columns and some listings
+  assert.equal((await bulk(owner, bulkTemplate())).status, 403)
+  assert.match((await bulk(consultant, 'name,price\nFlat,10')).body.error.message, /Missing: listing_for/)
+  assert.match((await bulk(consultant, bulkTemplate().split('\r\n')[0])).body.error.message, /no listings/)
+
+  // The template's own two examples are ready as they are
+  const template = await bulk(consultant, bulkTemplate())
+  assert.equal(template.status, 200)
+  assert.deepEqual([template.body.ready, template.body.withProblems, template.body.created], [2, 0, 0])
+  assert.equal(template.body.rows[0].title, '3 BHK Flats / Apartments for Sale in Sector 62, Noida')
+
+  const file = [
+    'listing_for,category,sub_type,pincode,city,locality,bedrooms,price,price_unit,super_area,furnishing',
+    'SALE,Residential,villas,201301,noida,Sector 62,4,"2.5",crore,"3,200",fully furnished',
+    'rent,residential,Castle,201301,Noida,Sector 62,2,25,Thousand,900,',
+    'sale,residential,Villas,201301,Noida,,3,abc,Lakh,,',
+    'sale,plot,Residential Plots,201310,Greater Noida,Pari Chowk,,60,Lakh,200,',
+  ].join('\n')
+  const checked = await bulk(consultant, file)
+  assert.deepEqual([checked.body.ready, checked.body.withProblems], [2, 2])
+  assert.deepEqual(checked.body.rows.map((r) => r.line), [2, 3, 4, 5])
+  assert.match(checked.body.rows[1].problems[0], /sub_type "Castle" is not one of: Flats \/ Apartments/)
+  assert.deepEqual(checked.body.rows[2].problems, ['locality is empty', 'super_area is empty', 'price: Price must be a number greater than 0'])
+  // Checking alone adds nothing
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM properties')).rows[0].n, 0)
+
+  // Adding: the two ready lines become drafts of this account, tidied up
+  const added = await bulk(consultant, file, true)
+  assert.equal(added.status, 201)
+  assert.equal(added.body.created, 2)
+  const { rows } = await pool.query('SELECT title, status, category, sub_type, city, furnishing, price_unit, area_sqft FROM properties ORDER BY price_amount DESC')
+  assert.deepEqual(rows.map((r) => [r.status, r.category, r.sub_type, r.city]), [['draft', 'residential', 'Villas', 'Noida'], ['draft', 'land', 'Residential Plots', 'Greater Noida']])
+  assert.deepEqual([rows[0].title, rows[0].furnishing, rows[0].price_unit, Number(rows[0].area_sqft)], ['4 BHK Villas for Sale in Sector 62, Noida', 'Fully Furnished', 'Crore', 3200])
+  // Drafts are not on the website
+  assert.equal((await (await fetch(`${base}/api/properties`)).json()).total, 0)
+
+  // At most 50 listings in one file
+  const big = ['listing_for,category,sub_type,pincode,city,locality,price,price_unit,super_area', ...Array.from({ length: 51 }, () => 'sale,land,Residential Plots,201310,Greater Noida,Pari Chowk,60,Lakh,200')].join('\n')
+  assert.match((await bulk(consultant, big)).body.error.message, /at most 50/)
+
+  assert.equal((await fetch(`${base}/api/properties/bulk/template.csv`)).status, 401)
+  const download = await consultant.api('GET', '/api/properties/bulk/template.csv')
+  assert.equal(download.status, 200)
+  assert.match(download.headers.get('content-disposition'), /nestnbest-listings-template\.csv/)
+})
