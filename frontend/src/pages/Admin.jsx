@@ -1009,9 +1009,10 @@ const MessagesTab = () => {
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className={`px-3 py-1 rounded-full text-xs font-semibold ${m.kind === 'job' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-[#1E88E5]'}`}>
-                    {m.kind === 'job' ? 'Job application' : 'Contact'}
+                  <span className={`px-3 py-1 rounded-full text-xs font-semibold ${m.kind === 'job' ? 'bg-purple-100 text-purple-700' : m.kind === 'feedback' ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-[#1E88E5]'}`}>
+                    {m.kind === 'job' ? 'Job application' : m.kind === 'feedback' ? 'Feedback' : 'Contact'}
                   </span>
+                  {m.rating && <span className="text-sm font-semibold text-slate-700 whitespace-nowrap" title={`Rated ${m.rating} out of 5`}>{'★'.repeat(m.rating)}<span className="text-slate-300">{'★'.repeat(5 - m.rating)}</span></span>}
                   <span className="text-sm font-semibold text-slate-700">{m.subject}</span>
                 </div>
                 <h3 className="font-bold text-lg" style={{ color: NAVY }}>{m.name}</h3>
@@ -1020,9 +1021,12 @@ const MessagesTab = () => {
             </div>
             <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">{m.message}</p>
             <div className="flex flex-wrap items-center gap-2 mt-4">
-              <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                <Mail size={14} />{m.email}
-              </a>
+              {m.email && (
+                <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <Mail size={14} />{m.email}
+                </a>
+              )}
+              {m.page && <a href={m.page} target="_blank" rel="noreferrer" className="text-sm text-slate-500 hover:underline break-all">Written on {m.page}</a>}
               {m.phone && (
                 <a href={`tel:${m.phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
                   <Phone size={14} />{m.phone}

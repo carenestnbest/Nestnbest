@@ -168,3 +168,70 @@ test('alert emails wait through quiet hours, codes do not, and there is a daily 
   await alert(8)
   assert.equal(testOutbox.at(-1).subject, 'Alert 8')
 })
+
+test('feedback from the Feedback button reaches the admin messages', async () => {
+  const admin = await signUp('admin')
+  await pool.query('TRUNCATE contact_messages')
+  const visitor = makeClient()
+
+  // Needs a rating or a few words; the page must be a path on this site
+  assert.equal((await visitor('POST', '/feedback', { topic: 'idea', message: 'Hi' })).status, 400)
+  assert.equal((await visitor('POST', '/feedback', { rating: 9 })).status, 400)
+  assert.equal((await visitor('POST', '/feedback', { rating: 4, page: 'https://evil.example/x' })).status, 400)
+
+  assert.equal((await visitor('POST', '/feedback', { rating: 5 })).status, 201)
+  const sent = await visitor('POST', '/feedback', { topic: 'problem', rating: 2, message: 'The map did not open on my phone.', email: 'Visitor@Example.com', page: '/filter?type=rent' })
+  assert.equal(sent.status, 201)
+
+  const list = (await admin.api('GET', '/admin/messages?status=new')).body.messages
+  assert.equal(list.length, 2)
+  const problem = list.find((m) => m.rating === 2)
+  assert.deepEqual([problem.kind, problem.subject, problem.name, problem.email, problem.page, problem.message],
+    ['feedback', 'Something is not working', 'A visitor', 'visitor@example.com', '/filter?type=rent', 'The map did not open on my phone.'])
+  const ratingOnly = list.find((m) => m.rating === 5)
+  assert.deepEqual([ratingOnly.email, ratingOnly.page, ratingOnly.message], ['', null, '(rating only)'])
+})
+
+test('the monthly report: each lister gets last month once, in the first week', async () => {
+  const { sendMonthlyReports, lastMonth } = await import('../src/services/monthlyReport.js')
+  const owner = await signUp('owner')
+  const idle = await signUp('owner')
+  const buyer = await signUp('buyer')
+  const listing = { listingFor: 'sale', category: 'residential', subType: 'Villas', pincode: '201301', city: 'Noida', locality: 'Sector 62', bedrooms: '4', price: '2.5', priceUnit: 'Crore', superArea: '3200' }
+  const post = async (title) => (await owner.api('POST', '/properties', { ...listing, title })).body.property.id
+  const [busy, quiet] = [await post('Busy villa'), await post('Quiet villa')]
+  await pool.query(`UPDATE properties SET status = 'live', published_at = '2026-11-20T06:00:00Z'`)
+  // December in India: 40 views over two days, one lead and one visit request; one view in January does not count
+  await pool.query(`INSERT INTO property_daily_views (property_id, day, views) VALUES ($1, '2026-12-01', 15), ($1, '2026-12-31', 25), ($1, '2027-01-01', 9)`, [busy])
+  await pool.query(
+    `INSERT INTO leads (property_id, property_title, owner_id, buyer_id, buyer_name, enquired_at, created_at) VALUES ($1, 'Busy villa', $2, $3, 'Meena', '2026-12-10T08:00:00Z', '2026-12-10T08:00:00Z')`,
+    [busy, owner.user.id, buyer.user.id],
+  )
+  testOutbox.length = 0
+
+  const month = lastMonth(new Date('2027-01-02T05:00:00Z'))
+  assert.deepEqual([month.key, month.endKey, month.name, month.dayOfMonth], ['2026-12-01', '2027-01-01', 'December 2026', 2])
+  assert.equal(month.start.toISOString(), '2026-11-30T18:30:00.000Z')
+  // Just after midnight in India on 1 February, "last month" is January
+  assert.equal(lastMonth(new Date('2027-01-31T19:00:00Z')).key, '2027-01-01')
+
+  // After the first week nothing is sent
+  assert.equal(await sendMonthlyReports({ now: new Date('2027-01-15T05:00:00Z') }), 0)
+  // In the first week: the lister with listings gets it, the one without does not
+  assert.equal(await sendMonthlyReports({ now: new Date('2027-01-02T05:00:00Z') }), 1)
+  assert.equal(testOutbox.length, 1)
+  const mail = testOutbox[0]
+  assert.equal(mail.to, owner.user.email)
+  assert.equal(mail.subject, 'Your Nestnbest report for December 2026')
+  assert.match(mail.text, /All 2 listings together: 40 views, 1 new lead, 0 visit requests\./)
+  assert.match(mail.text, /1\. "Busy villa": 40 views, 1 new lead, 0 visit requests\n2\. "Quiet villa": 0 views, 0 new leads, 0 visit requests/)
+  assert.match(mail.text, /1 lead is still marked New/)
+  assert.match(mail.text, /To stop emails like this one/)
+  assert.equal(idle.user.email === mail.to, false)
+  assert.equal(quiet.length > 0, true)
+
+  // Not twice for the same month; again next month
+  assert.equal(await sendMonthlyReports({ now: new Date('2027-01-03T05:00:00Z') }), 0)
+  assert.equal(await sendMonthlyReports({ now: new Date('2027-02-01T05:00:00Z') }), 1)
+  assert.match(testOutbox[1].text, /"Busy villa": 9 views, 0 new leads/)
+})

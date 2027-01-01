@@ -922,7 +922,7 @@ router.get('/messages', async (req, res) => {
   const params = status === 'all' ? [] : [status]
   const total = await query(`SELECT count(*)::int AS count FROM contact_messages ${where}`, params)
   const { rows } = await query(
-    `SELECT id, kind, subject, name, email, phone, message, status, created_at AS "createdAt"
+    `SELECT id, kind, subject, name, email, phone, message, rating, page, status, created_at AS "createdAt"
      FROM contact_messages ${where} ORDER BY created_at DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import AnnouncementBar from './components/AnnouncementBar'
+import FeedbackButton from './components/FeedbackButton'
 import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
@@ -135,6 +136,7 @@ const App = () => {
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}
+          {shouldShowFooter && <FeedbackButton />}
         </div>
         </ShortlistProvider>
       </AppContextProvider>

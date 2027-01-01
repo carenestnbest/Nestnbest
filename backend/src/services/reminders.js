@@ -1,6 +1,7 @@
 // Reminder emails, checked every hour:
 //  - to the lister, three days before a live listing expires
 //  - to the buyer and the lister, within a day before a confirmed visit
+import { sendMonthlyReports } from './monthlyReport.js'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { sendEmail } from './notifier.js'
@@ -70,6 +71,9 @@ export const startReminderTimer = () => {
     try {
       const [listings, visits] = [await sendExpiryReminders(), await sendVisitReminders()]
       if (listings || visits) console.log(`Reminders sent: ${listings} listing(s) expiring soon, ${visits} visit(s) coming up.`)
+      // In the first week of a month: last month's report to each lister, once
+      const reports = await sendMonthlyReports()
+      if (reports) console.log(`Monthly reports sent to ${reports} lister(s).`)
     } catch (err) {
       console.error('Could not send reminders:', err.message)
     }
