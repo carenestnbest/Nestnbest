@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { OPEN_FEEDBACK } from './FeedbackButton'
 import { Link } from 'react-router-dom'
 import { Mail, Phone, MapPin, ArrowRight, ArrowUpRight, Building2, Users, ShieldCheck, Award, Send } from 'lucide-react'
 import assets from '../assets/assets'
@@ -74,6 +75,7 @@ const LINK_COLUMNS = [
       ['Sell / List for Free', '/post-property'],
       ['Property Valuation', '/contact'],
       ['Home Loans', '/insight'],
+      ['Document Checklist', '/checklist'],
       ['Legal Assistance', '/contact'],
     ],
   },
@@ -270,6 +272,9 @@ const Footer = () => {
                   <ArrowUpRight size={11} className="opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
                 </Link>
               ))}
+              <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_FEEDBACK))} className="text-slate-500 hover:text-[#1E88E5] transition-colors duration-200 text-sm">
+                Give Feedback
+              </button>
             </div>
           </div>
         </div>

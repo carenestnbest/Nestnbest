@@ -1,6 +1,7 @@
 // Reminder emails, checked every hour:
 //  - to the lister, three days before a live listing expires
 //  - to the buyer and the lister, within a day before a confirmed visit
+import { sendMonthlyReports } from './monthlyReport.js'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { sendEmail } from './notifier.js'
@@ -28,8 +29,10 @@ export const sendExpiryReminders = async () => {
     await send({
       to: row.email,
       notify: { kind: 'listings', link: '/dashboard', body: 'Renew it from your dashboard once it has expired, or mark it sold or rented.' },
-      subject: `Your listing "${row.title}" expires soon`,
-      text: `Hi ${row.first_name},\n\nYour listing "${row.title}" will stop being shown to buyers on ${expires.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' })}, ${config.listingDays} days after it went live.\n\nIf the property is still available, renew it from your dashboard once it has expired: one click makes it live again. If it is sold or rented, please mark it so.\n\nYour dashboard: ${config.appUrl}/dashboard`,
+      wording: ['listing.expiring', {
+        name: row.first_name, title: row.title, days: config.listingDays, dashboard: `${config.appUrl}/dashboard`,
+        date: expires.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' }),
+      }],
     })
   }
   return rows.length
@@ -68,6 +71,9 @@ export const startReminderTimer = () => {
     try {
       const [listings, visits] = [await sendExpiryReminders(), await sendVisitReminders()]
       if (listings || visits) console.log(`Reminders sent: ${listings} listing(s) expiring soon, ${visits} visit(s) coming up.`)
+      // In the first week of a month: last month's report to each lister, once
+      const reports = await sendMonthlyReports()
+      if (reports) console.log(`Monthly reports sent to ${reports} lister(s).`)
     } catch (err) {
       console.error('Could not send reminders:', err.message)
     }

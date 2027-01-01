@@ -222,3 +222,134 @@ test('a buyer enquires about a project and it reaches the builder\'s leads', asy
   const kept = (await builder.api('GET', '/leads')).body.leads[0]
   assert.deepEqual([kept.project, kept.propertyTitle], [null, 'Green Meadows'])
 })
+
+test('a project lists its unit types with size and price, and its payment plan', async () => {
+  const builder = await signUp('builder')
+  const admin = await signUp('admin')
+  const made = await builder.api('POST', '/projects', {
+    ...project,
+    units: [
+      { name: '2 BHK', area: '950', price: 6500000 },
+      { name: ' 3 BHK ', area: 1400, price: '9800000' },
+      { name: 'Penthouse', area: '', price: '' },
+      { name: '', area: 500, price: 100 }, // an empty row from the form
+    ],
+    paymentPlan: '10% on booking, 80% linked to construction, 10% on possession.',
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  assert.deepEqual(made.body.project.units, [
+    { name: '2 BHK', area: 950, price: 6500000, priceDisplay: '₹65 Lakh' },
+    { name: '3 BHK', area: 1400, price: 9800000, priceDisplay: '₹98 Lakh' },
+    { name: 'Penthouse', area: null, price: null, priceDisplay: 'Price on request' },
+  ])
+  const id = made.body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.project
+  assert.equal(shown.units.length, 3)
+  assert.equal(shown.paymentPlan, '10% on booking, 80% linked to construction, 10% on possession.')
+
+  // Saving again replaces the list; a project without units is fine; a nonsense price is refused
+  const edited = await builder.api('PUT', `/projects/${id}`, { ...project, units: [{ name: '4 BHK', area: 2100, price: 21000000 }] })
+  assert.deepEqual(edited.body.project.units.map((u) => [u.name, u.priceDisplay]), [['4 BHK', '₹2.1 Cr']])
+  assert.equal(edited.body.project.paymentPlan, null)
+  assert.deepEqual((await builder.api('POST', '/projects', project)).body.project.units, [])
+  assert.equal((await builder.api('POST', '/projects', { ...project, units: [{ name: '2 BHK', price: -5 }] })).status, 400)
+})
+
+test('construction updates: the builder posts dated notes with progress and a photo; the public sees them newest first', async () => {
+  const { default: sharp } = await import('sharp')
+  const builder = await signUp('builder')
+  const other = await signUp('builder')
+  const admin = await signUp('admin')
+  const id = (await builder.api('POST', '/projects', project)).body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+
+  const login = async (who) => (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: 'correct-horse-9' }) })).headers.get('set-cookie').split(';')[0]
+  const send = async (cookie, fields, photo) => {
+    const form = new FormData()
+    Object.entries(fields).forEach(([k, v]) => form.append(k, v))
+    if (photo) form.append('images', new Blob([photo], { type: 'image/jpeg' }), 'site.jpg')
+    const res = await fetch(`${base}/projects/${id}/updates`, { method: 'POST', headers: { Cookie: cookie }, body: form })
+    return { status: res.status, body: await res.json() }
+  }
+  const mine = await login(builder)
+
+  // Only the project's own builder posts; the note is needed and progress is a percentage
+  assert.equal((await send(await login(other), { note: 'Tower A reached the 5th floor' })).status, 404)
+  assert.equal((await send(mine, { note: 'ok' })).status, 400)
+  assert.equal((await send(mine, { note: 'Tower A reached the 5th floor', progress: '140' })).status, 400)
+
+  const first = await send(mine, { note: 'Foundation work is complete.', progress: '15' })
+  assert.equal(first.status, 201, JSON.stringify(first.body))
+  assert.equal(first.body.update.progress, 15)
+  assert.equal(first.body.update.image, null)
+  const photo = await sharp({ create: { width: 1600, height: 1000, channels: 3, background: '#7a9e7e' } }).jpeg().toBuffer()
+  const second = await send(mine, { note: 'Tower A reached the 5th floor.', progress: '' }, photo)
+  assert.equal(second.status, 201, JSON.stringify(second.body))
+  assert.equal(second.body.update.progress, null)
+  assert.match(second.body.update.image, /^\/uploads\/properties\/.+\.jpg$/)
+
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.updates
+  assert.deepEqual(shown.map((u) => u.note), ['Tower A reached the 5th floor.', 'Foundation work is complete.'])
+  assert.ok(shown[0].at)
+
+  // Another builder cannot delete it; the team and the owner can
+  assert.equal((await other.api('DELETE', `/projects/${id}/updates/${shown[0].id}`)).status, 404)
+  assert.equal((await admin.api('DELETE', `/projects/${id}/updates/${shown[0].id}`)).status, 200)
+  assert.equal((await builder.api('DELETE', `/projects/${id}/updates/${shown[1].id}`)).status, 200)
+  assert.deepEqual((await makeClient()('GET', `/projects/${id}`)).body.updates, [])
+})
+
+test('brochure: a PDF kept out of public reach, given after sign-in, and each download is a lead', async () => {
+  const builder = await signUp('builder')
+  const other = await signUp('builder')
+  const admin = await signUp('admin')
+  const buyer = await signUp('buyer')
+  const id = (await builder.api('POST', '/projects', project)).body.project.id
+  await admin.api('POST', `/admin/projects/${id}/decision`, { action: 'approve' })
+  const login = async (who) => (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: 'correct-horse-9' }) })).headers.get('set-cookie').split(';')[0]
+  const upload = async (cookie, bytes, name = 'file.pdf') => {
+    const form = new FormData()
+    form.append('brochure', new Blob([bytes], { type: 'application/pdf' }), name)
+    const res = await fetch(`${base}/projects/${id}/brochure`, { method: 'POST', headers: { Cookie: cookie }, body: form })
+    return { status: res.status, body: await res.json() }
+  }
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n')
+  const mine = await login(builder)
+
+  assert.equal((await makeClient()('GET', `/projects/${id}`)).body.project.hasBrochure, false)
+  // Only the project's builder uploads, and only a real PDF whatever the file is called
+  assert.equal((await upload(await login(other), pdf)).status, 404)
+  assert.equal((await upload(mine, Buffer.from('<html><script>alert(1)</script></html>'), 'brochure.pdf')).body.error.code, 'invalid_file')
+  const up = await upload(mine, pdf, '../../evil name.pdf')
+  assert.equal(up.status, 201, JSON.stringify(up.body))
+  assert.equal(up.body.brochureName, 'Green-Meadows-brochure.pdf')
+
+  // The public sees that there is one, but gets no address for it and cannot fetch it without signing in
+  const shown = (await makeClient()('GET', `/projects/${id}`)).body.project
+  assert.equal(shown.hasBrochure, true)
+  assert.equal(JSON.stringify(shown).includes('.pdf"') && !JSON.stringify(shown).includes('Green-Meadows-brochure.pdf'), false)
+  assert.equal(JSON.stringify(shown).includes('brochure_file'), false)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`)).status, 401)
+
+  // A signed-in buyer downloads it: the file arrives as a download and the builder gets a lead
+  const got = await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })
+  assert.equal(got.status, 200)
+  assert.match(got.headers.get('content-disposition'), /attachment; filename="?Green-Meadows-brochure\.pdf"?/)
+  assert.equal(Buffer.from(await got.arrayBuffer()).equals(pdf), true)
+  let leads = (await builder.api('GET', '/leads')).body.leads
+  assert.equal(leads.length, 1)
+  assert.ok(leads[0].brochureAt)
+  assert.equal(leads[0].project.name, 'Green Meadows')
+  // A second download is the same lead; the builder's own download is not a lead
+  await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: mine } })).status, 200)
+  assert.equal((await builder.api('GET', '/leads')).body.leads.length, 1)
+
+  // A blocked person gets nothing; after removal nobody does
+  await builder.api('POST', `/leads/${leads[0].id}/block`)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })).status, 403)
+  await builder.api('DELETE', `/leads/${leads[0].id}/block`)
+  assert.equal((await builder.api('DELETE', `/projects/${id}/brochure`)).body.hasBrochure, false)
+  assert.equal((await fetch(`${base}/projects/${id}/brochure`, { headers: { Cookie: await login(buyer) } })).status, 404)
+})

@@ -249,3 +249,59 @@ test('video link: only YouTube addresses are kept, in one clean form; floor plan
   const again = await (await fetch(`${base}/properties/${id}`)).json()
   assert.deepEqual(again.property.images.map((i) => i.category), ['bedroom', 'floorPlan'])
 })
+
+test('fair price meter: compares the price per sq.ft with similar live listings, and stays silent without enough of them', async () => {
+  const check = async (id) => (await (await fetch(`${base}/properties/${id}`)).json()).property.priceCheck
+  // 1200 sq.ft each: 60, 70, 80, 90, 100 lakh -> 5000 to 8333 per sq.ft, middle 6667
+  const ids = []
+  for (const price of ['60', '70', '80', '90', '100']) ids.push(await post({ title: `flat ${price}`, locality: 'Sector 62', price }))
+  await goLive()
+  // Each is compared with the four others only: not enough yet
+  assert.equal(await check(ids[0]), null)
+
+  const cheap = await post({ title: 'cheap', locality: 'Sector 62', price: '48' })   // 4000 per sq.ft
+  const fair = await post({ title: 'fair', locality: 'Sector 62', price: '82' })     // 6833
+  const costly = await post({ title: 'costly', locality: 'Sector 62', price: '120' }) // 10000
+  await goLive()
+
+  const low = await check(cheap)
+  assert.equal(low.position, 'below')
+  assert.equal(low.perSqft, 4000)
+  assert.equal(low.place, 'Sector 62')
+  assert.equal(low.sample, 7)
+  assert.ok(low.percent < -10)
+  assert.equal((await check(fair)).position, 'inline')
+  const high = await check(costly)
+  assert.equal(high.position, 'above')
+  assert.ok(high.percent > 10)
+
+  // Rent is never compared with sale, and a locality with too few falls back to the whole city
+  const rent = await post({ title: 'rent', listingFor: 'rent', locality: 'Sector 62', price: '25', priceUnit: 'Thousand' })
+  const elsewhere = await post({ title: 'elsewhere', locality: 'Sector 10', price: '80' })
+  await goLive()
+  assert.equal(await check(rent), null)
+  const city = await check(elsewhere)
+  assert.equal(city.place, 'Noida')
+  assert.equal(city.sample, 8)
+})
+
+test('owner-direct zone: only listings from private owners\' accounts, whatever the form says', async () => {
+  await post({ title: 'from the owner' })
+  await goLive()
+  // An agent's account posts a listing and claims on the form that it is posted by the owner
+  const agent = await fetch(`${base}/auth/register`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ firstName: 'Agent', lastName: 'Kumar', email: 'zone-agent@example.com', countryCode: '+91', phone: '9455500011', password: 'correct-horse-9', role: 'consultant' }),
+  })
+  const agentCookie = agent.headers.get('set-cookie').split(';')[0]
+  const made = await fetch(`${base}/properties`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: agentCookie },
+    body: JSON.stringify({ listingFor: 'sale', category: 'residential', subType: 'Flats / Apartments', pincode: '201301', city: 'Noida', price: '80', priceUnit: 'Lakh', superArea: '1200', title: 'from an agent', postedBy: 'Owner' }),
+  })
+  assert.equal(made.status, 201)
+  await goLive()
+
+  assert.deepEqual(await titles({}), ['from an agent', 'from the owner'])
+  assert.deepEqual(await titles({ direct: '1' }), ['from the owner'])
+  assert.deepEqual(await titles({ direct: '1', facing: 'East' }), [])
+})

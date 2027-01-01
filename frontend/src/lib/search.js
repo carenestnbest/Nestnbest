@@ -319,3 +319,49 @@ export const areaText = (p) => {
   const area = p.builtUpArea || p.superArea
   return area ? `${area.toLocaleString('en-IN')} ${p.areaUnit}` : ''
 }
+
+// Plain-language search on the search page (S1): "3 BHK flat in Sector 62 Noida under 80 lakh with parking".
+// Returns the filters read from the sentence as { name: value } for the page address, or null when
+// the text is only a place or a name (then it stays an ordinary text search).
+export const readSentence = (sentence) => {
+  const said = parseSentence(sentence)
+  const text = ` ${sentence.toLowerCase()} `
+  const found = {}
+
+  if (said.type) found.type = said.type
+  if (said.for) found.for = said.for
+  if (said.bedrooms?.length) found.bedrooms = [...said.bedrooms].sort().join(',')
+  if (said.price) found.price = said.price
+  if (said.furnishing?.length) found.furnishing = said.furnishing.join(',')
+  if (said.amenities?.length) found.amenities = said.amenities.join(',')
+  if (said.category?.length) found.category = said.category.join(',')
+  // Everyday words for kinds of home (only when no other kind of property was named)
+  else if (!said.type || said.type === 'rent') {
+    const home = [[/\b(flats?|apartments?)\b/, 'Flats / Apartments'], [/\b(independent house|houses?|kothi)\b/, 'Independent Houses'], [/\bbuilder floors?\b/, 'Builder Floors'],
+      [/\bstudio\b/, 'Studio Apartments'], [/\bpenthouses?\b/, 'Penthouse']].find(([pattern]) => pattern.test(text))
+    if (home) found.category = home[1]
+  }
+
+  // "east facing", "north-east facing", or "vastu" for the three directions most looked for
+  const facing = /\b(north|south|east|west)(?:[\s-]*(east|west))?[\s-]*facing\b/.exec(text)
+  if (facing) found.facing = [facing[1], facing[2]].filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join('-')
+  else if (/\bvastu\b/.test(text)) found.facing = 'East,North,North-East'
+  if (/\bverified\b/.test(text)) found.verified = '1'
+  if (/\b(direct from owner|owner|no brokerage|without broker)\b/.test(text)) found.direct = '1'
+  if (/\b(with photos?|with pictures?)\b/.test(text)) found.photos = '1'
+
+  // Treat it as a sentence only when something clear was said: bedrooms, a budget, furnishing and so
+  // on, or a kind of property together with a place. A bare name such as "Lake villa" or "Sector 62"
+  // stays an ordinary text search, so looking for a project or listing by name still works.
+  const clear = ['bedrooms', 'price', 'furnishing', 'amenities', 'facing', 'verified', 'direct', 'photos'].some((name) => found[name])
+  const place = Boolean(said.city || said.locality || said.q || getLocations().localities.some((name) => text.includes(name.toLowerCase())))
+  if (!clear && !((found.type || found.category) && place)) return null
+
+  if (said.city) found.city = said.city
+  // A locality the site knows by name, the longest match first ("Noida Extension" before "Noida")
+  const known = [...getLocations().localities].sort((a, b) => b.length - a.length).find((name) => text.includes(name.toLowerCase()))
+  if (said.locality) found.locality = said.locality
+  else if (known) found.locality = known
+  else if (said.q) found.q = said.q
+  return found
+}

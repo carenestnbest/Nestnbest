@@ -6,10 +6,12 @@ import { z } from 'zod'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { optionalAuth, requireAuth, requireRole, requireVerified } from '../middleware/auth.js'
-import { deleteFile, deletePropertyFolder, savePropertyImage } from '../services/storage.js'
+import fs from 'node:fs'
+import multer from 'multer'
+import { brochurePath, deleteBrochure, deleteFile, deletePropertyFolder, saveBrochure, savePropertyImage } from '../services/storage.js'
 import { loadImages, toCard, uploadImages } from './properties.js'
 import { buyerName, buyerPhone, checkDailyLimit, checkNotBlocked, enquirySchema } from './leads.js'
-import { sendNewEnquiry } from '../services/notifier.js'
+import { sendEmail, sendNewEnquiry } from '../services/notifier.js'
 
 const router = Router()
 
@@ -41,6 +43,17 @@ const projectSchema = z
     totalUnits: count(100000),
     landArea: text(60),
     unitTypes: text(120),
+    // Each kind of unit with its size in sq.ft and its price; empty rows from the form are dropped
+    units: z
+      .array(z.object({
+        name: z.string().trim().max(40).default(''),
+        area: z.coerce.number().min(0).max(1_000_000).nullish().transform((v) => (v ? Math.round(v) : null)),
+        price: rupees,
+      }))
+      .max(30, 'A project can list up to 30 unit types')
+      .default([])
+      .transform((list) => list.filter((u) => u.name)),
+    paymentPlan: text(1500),
     priceMin: rupees,
     priceMax: rupees,
     amenities: z.array(z.string().trim().min(1).max(60)).max(60).default([]),
@@ -51,8 +64,10 @@ const COLUMNS = {
   name: 'name', builderName: 'builder_name', description: 'description', city: 'city', locality: 'locality',
   address: 'address', pincode: 'pincode', stage: 'stage', possession: 'possession', reraId: 'rera_id',
   totalTowers: 'total_towers', totalUnits: 'total_units', landArea: 'land_area', unitTypes: 'unit_types',
-  priceMin: 'price_min', priceMax: 'price_max', amenities: 'amenities',
+  priceMin: 'price_min', priceMax: 'price_max', amenities: 'amenities', units: 'units', paymentPlan: 'payment_plan',
 }
+// The list of unit types is kept as JSON in one column
+const stored = (data, key) => (key === 'units' ? JSON.stringify(data.units) : data[key])
 
 const money = (n) => {
   const trim = (v) => String(Number(v.toFixed(2)))
@@ -89,6 +104,11 @@ export const toProject = (row, images = []) => ({
   priceMax: row.price_max === null ? null : Number(row.price_max),
   priceDisplay: priceText(Number(row.price_min), Number(row.price_max)),
   amenities: row.amenities,
+  // The file itself is given only through GET /api/projects/:id/brochure, after sign-in
+  hasBrochure: Boolean(row.brochure_file),
+  brochureName: row.brochure_file ? row.brochure_name : null,
+  units: (row.units || []).map((u) => ({ name: u.name, area: u.area || null, price: u.price || null, priceDisplay: u.price ? money(u.price) : 'Price on request' })),
+  paymentPlan: row.payment_plan,
   status: row.status,
   rejectionReason: row.rejection_reason,
   publishedAt: row.published_at,
@@ -152,7 +172,7 @@ router.post('/', requireAuth, requireRole(...PROJECT_ROLES), requireVerified, as
   const { rows } = await query(
     `INSERT INTO projects (owner_id, ${keys.map((k) => COLUMNS[k]).join(', ')})
      VALUES ($1, ${keys.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING *`,
-    [req.user.id, ...keys.map((k) => data[k])],
+    [req.user.id, ...keys.map((k) => stored(data, k))],
   )
   res.status(201).json({ project: toProject(rows[0]) })
 })
@@ -167,7 +187,7 @@ router.put('/:id', requireAuth, async (req, res) => {
     `UPDATE projects SET ${keys.map((k, i) => `${COLUMNS[k]} = $${i + 1}`).join(', ')}, updated_at = now(),
             status = $${keys.length + 2}, rejection_reason = CASE WHEN $${keys.length + 2} = 'in_review' THEN NULL ELSE rejection_reason END
      WHERE id = $${keys.length + 1} RETURNING *`,
-    [...keys.map((k) => data[k]), project.id, byTeam ? project.status : 'in_review'],
+    [...keys.map((k) => stored(data, k)), project.id, byTeam ? project.status : 'in_review'],
   )
   res.json({ project: (await withImages(rows))[0] })
 })
@@ -177,6 +197,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
   const project = await findOwnProject(req)
   await query('DELETE FROM projects WHERE id = $1', [project.id])
   await deletePropertyFolder(project.id).catch(() => {})
+  await deleteBrochure(project.id).catch(() => {})
   res.json({ message: 'Project deleted.' })
 })
 
@@ -235,6 +256,121 @@ router.delete('/:id/images/:imageId', requireAuth, async (req, res) => {
   res.json({ message: 'Photo deleted.' })
 })
 
+/* ---------- Brochure (F5.8) ---------- */
+
+const BROCHURE_MB = 10
+const brochureUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: BROCHURE_MB * 1024 * 1024, files: 1 } })
+const uploadBrochure = (req, res, next) => {
+  brochureUpload.single('brochure')(req, res, (err) => {
+    if (!err) return next()
+    if (err.code === 'LIMIT_FILE_SIZE') return next(new ApiError(400, `The brochure must be ${BROCHURE_MB} MB or smaller.`, 'file_too_large'))
+    next(new ApiError(400, 'The upload could not be read. Please try again.', 'upload_failed'))
+  })
+}
+
+// POST /api/projects/:id/brochure — form field "brochure": one PDF. Replaces the one before.
+router.post('/:id/brochure', requireAuth, uploadBrochure, async (req, res) => {
+  const project = await findOwnProject(req)
+  if (!req.file) throw new ApiError(400, 'Please choose the brochure file.', 'no_files')
+  const name = await saveBrochure(project.id, req.file.buffer)
+  if (!name) throw new ApiError(400, 'The brochure must be a PDF file.', 'invalid_file')
+  // The name buyers get when they download it: the project's name, never the uploaded file's own name
+  const shown = `${project.name.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, '-').slice(0, 60) || 'Project'}-brochure.pdf`
+  await query('UPDATE projects SET brochure_file = $1, brochure_name = $2 WHERE id = $3', [name, shown, project.id])
+  res.status(201).json({ hasBrochure: true, brochureName: shown })
+})
+
+// DELETE /api/projects/:id/brochure
+router.delete('/:id/brochure', requireAuth, async (req, res) => {
+  const project = await findOwnProject(req)
+  await query('UPDATE projects SET brochure_file = NULL, brochure_name = NULL WHERE id = $1', [project.id])
+  await deleteBrochure(project.id).catch(() => {})
+  res.json({ hasBrochure: false })
+})
+
+// GET /api/projects/:id/brochure — signed-in people only. The download is recorded as a lead for the builder.
+router.get('/:id/brochure', requireAuth, requireVerified, async (req, res) => {
+  const { project, owner, open } = await findOpenProject(req)
+  const own = owner.id === req.user.id || STAFF_ROLES.includes(req.user.role)
+  if (!open && !own) throw new ApiError(404, 'Project not found.', 'not_found')
+  const file = brochurePath(project.id, project.brochure_file)
+  if (!file || !fs.existsSync(file)) throw new ApiError(404, 'This project has no brochure.', 'not_found')
+
+  if (!own) {
+    await checkNotBlocked(owner.id, req.user.id)
+    const before = await findProjectLead(project.id, req.user.id)
+    await checkDailyLimit(req.user, before)
+    await query(
+      `INSERT INTO leads (project_id, property_title, owner_id, buyer_id, buyer_name, buyer_phone, brochure_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())
+       ON CONFLICT (project_id, buyer_id) WHERE project_id IS NOT NULL
+       DO UPDATE SET brochure_at = now(), updated_at = now()`,
+      [project.id, project.name, owner.id, req.user.id, buyerName(req.user), buyerPhone(req.user)],
+    )
+    // The builder hears about the first download by each person, not every repeat
+    if (!before?.brochure_at) {
+      const who = buyerName(req.user)
+      sendEmail({
+        to: owner.email,
+        notify: { kind: 'leads', link: '/dashboard?tab=leads', title: `${who} downloaded your brochure`, body: project.name },
+        subject: `${who} downloaded the brochure of ${project.name}`,
+        text: `Hi ${owner.first_name},\n\n${who} downloaded the brochure of "${project.name}" on Nestnbest.\n\nPhone: ${buyerPhone(req.user) || 'not given'}\nEmail: ${req.user.email}\n\nThey are now in your Leads. A quick call while they are reading often helps.`,
+      }).catch((err) => console.error('Could not tell the builder about a brochure download:', err.message))
+    }
+  }
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+  res.download(file, project.brochure_name || 'brochure.pdf')
+})
+
+/* ---------- Construction updates (F5.6) ---------- */
+
+const MAX_UPDATES = 60
+const toUpdate = (r) => ({ id: r.id, note: r.note, progress: r.progress, image: r.image_url, thumb: r.thumb_url || r.image_url, at: r.created_at })
+const updatesOf = async (projectId) =>
+  (await query('SELECT * FROM project_updates WHERE project_id = $1 ORDER BY created_at DESC, id LIMIT $2', [projectId, MAX_UPDATES])).rows.map(toUpdate)
+
+// POST /api/projects/:id/updates — form fields: note, progress (0 to 100, optional), images (one photo, optional).
+// An update shows at once on a live project; the team can remove one that is wrong.
+router.post('/:id/updates', requireAuth, uploadImages, async (req, res) => {
+  const project = await findOwnProject(req)
+  const data = z
+    .object({
+      note: z.string().trim().min(5, 'Please write a few words about the progress').max(600, 'Please keep the update under 600 characters'),
+      progress: z.union([z.literal(''), z.coerce.number().int().min(0, 'Progress is between 0 and 100').max(100, 'Progress is between 0 and 100')]).optional().transform((v) => (v === '' || v === undefined ? null : v)),
+    })
+    .parse(req.body)
+  const files = req.files || []
+  if (files.length > 1) throw new ApiError(400, 'An update can carry one photo.', 'too_many_files')
+  const count = await query('SELECT count(*)::int AS count FROM project_updates WHERE project_id = $1', [project.id])
+  if (count.rows[0].count >= MAX_UPDATES) throw new ApiError(409, `A project can have up to ${MAX_UPDATES} updates. Delete an old one first.`, 'too_many_updates')
+
+  let image = null
+  if (files[0]) {
+    image = await savePropertyImage(project.id, files[0].buffer)
+    if (!image) throw new ApiError(400, 'Only a JPG, PNG or WebP photo can be uploaded. The file is not a photo or is damaged.', 'invalid_image')
+  }
+  try {
+    const { rows } = await query(
+      'INSERT INTO project_updates (project_id, note, progress, image_url, thumb_url) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [project.id, data.note, data.progress, image?.url || null, image?.thumbUrl || null],
+    )
+    res.status(201).json({ update: toUpdate(rows[0]) })
+  } catch (err) {
+    if (image) await Promise.all([deleteFile(image.url), deleteFile(image.thumbUrl)])
+    throw err
+  }
+})
+
+// DELETE /api/projects/:id/updates/:updateId — the lister, or any of the team
+router.delete('/:id/updates/:updateId', requireAuth, async (req, res) => {
+  const project = STAFF_ROLES.includes(req.user.role) ? await findProject(req.params.id) : await findOwnProject(req)
+  if (!uuid.safeParse(req.params.updateId).success) throw new ApiError(404, 'Update not found.', 'not_found')
+  const { rows } = await query('DELETE FROM project_updates WHERE id = $1 AND project_id = $2 RETURNING image_url, thumb_url', [req.params.updateId, project.id])
+  if (!rows[0]) throw new ApiError(404, 'Update not found.', 'not_found')
+  await Promise.all([rows[0].image_url && deleteFile(rows[0].image_url), rows[0].thumb_url && deleteFile(rows[0].thumb_url)])
+  res.json({ message: 'Update deleted.' })
+})
+
 /* ---------- Public ---------- */
 
 // GET /api/projects?city=Noida&stage=New Launch&q=&page=1 — live projects, newest first
@@ -285,7 +421,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
     [row.id],
   )
   const images = await loadImages(listings.rows.map((r) => r.id))
-  res.json({ project, listings: listings.rows.map((r) => toCard(r, images.get(r.id))) })
+  res.json({ project, listings: listings.rows.map((r) => toCard(r, images.get(r.id))), updates: await updatesOf(row.id) })
 })
 
 /* ---------- Enquiries on a project ---------- */

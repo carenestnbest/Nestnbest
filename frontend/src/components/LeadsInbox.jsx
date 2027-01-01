@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
-import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban } from 'lucide-react'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
 
@@ -74,6 +74,7 @@ const Lead = ({ lead, onChange }) => {
     lead.enquiredAt && [Send, 'Sent an enquiry'],
     lead.phoneViewedAt && [Eye, 'Viewed your number'],
     lead.whatsappAt && [MessageCircle, 'Opened WhatsApp'],
+    lead.brochureAt && [FileDown, 'Downloaded the brochure'],
   ].filter(Boolean)
   const action = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors'
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Phone, Send, MessageCircle, Flag, CheckCircle2, AlertCircle, User } from 'lucide-react'
+import { Phone, Send, MessageCircle, Flag, CheckCircle2, AlertCircle, User, ClipboardCheck } from 'lucide-react'
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { AppContext } from '../context/AppContext'
@@ -272,10 +272,16 @@ const ContactPanel = ({ property, listedBy }) => {
               Thank you. Our team will check this listing.
             </p>
           ) : !reporting ? (
+            <>
+            <Link to="/checklist" className="flex items-center gap-1.5 text-xs font-medium text-[#1E88E5] hover:underline mb-2.5">
+              <ClipboardCheck size={12} />
+              Papers to check before you pay
+            </Link>
             <button type="button" onClick={() => setReporting(true)} className="flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-red-600 transition-colors">
               <Flag size={12} />
               Report this listing
             </button>
+            </>
           ) : (
             <div className="space-y-2.5">
               <p className="text-sm font-semibold" style={{ color: NAVY }}>What is wrong with this listing?</p>

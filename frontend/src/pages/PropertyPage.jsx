@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ShieldCheck,
   Printer,
+  Handshake,
   Dumbbell,
   Trees,
   Car,
@@ -38,6 +39,8 @@ import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
 import { FloorPlans, VideoTour } from '../components/ListingMedia'
 import PriceHistory from '../components/PriceHistory'
+import PriceMeter from '../components/PriceMeter'
+import FacingCompass, { isKnownFacing, VASTU_PREFERRED } from '../components/FacingCompass'
 import { TYPES, areaText, formatMoney, idFromLink, projectLink, propertyLink } from '../lib/search'
 import Gallery from '../components/Gallery'
 import PropertyCard from '../components/PropertyCard'
@@ -261,6 +264,16 @@ const PropertyPage = () => {
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold break-words" style={{ color: NAVY }}>{p.title}</h1>
+              {p.lister.role === 'owner' && (
+                <p className="inline-flex items-center gap-1.5 mt-2 mr-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-[#1E88E5] text-xs font-semibold">
+                  <Handshake size={13} /> Direct from the owner: no brokerage
+                </p>
+              )}
+              {p.verified && (
+                <p className="inline-flex items-center gap-1.5 mt-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  <ShieldCheck size={13} /> Verified: ownership papers checked by Nestnbest
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500 mt-3">
                 <span className="flex items-center gap-1.5"><MapPin size={14} />{p.location}{p.pincode && p.location !== p.pincode ? ` - ${p.pincode}` : ''}</span>
                 {p.builderName && <span className="flex items-center gap-1.5"><Building2 size={14} />{p.builderName}</span>}
@@ -349,6 +362,25 @@ const PropertyPage = () => {
                     )
                   })}
                 </div>
+              </SectionCard>
+            )}
+
+            {isKnownFacing(p.facing) && (
+              <SectionCard eyebrow="Direction" title={`${p.facing}-facing`}>
+                <div className="flex items-center gap-5">
+                  <FacingCompass facing={p.facing} />
+                  <div className="min-w-0 text-sm text-slate-600 leading-relaxed">
+                    <p>The main entrance faces <span className="font-semibold text-slate-800">{p.facing}</span>, as given by the lister.</p>
+                    {VASTU_PREFERRED.includes(p.facing) && <p className="mt-1.5">East, North and North-East are the directions many buyers who follow Vastu look for first.</p>}
+                    <p className="mt-1.5 text-xs text-slate-400">Check the direction yourself on your visit: a phone compass at the main door is enough.</p>
+                  </div>
+                </div>
+              </SectionCard>
+            )}
+
+            {p.priceCheck && (
+              <SectionCard eyebrow="Price" title="Is the price fair?">
+                <PriceMeter check={p.priceCheck} rent={p.listingFor === 'rent'} />
               </SectionCard>
             )}
 

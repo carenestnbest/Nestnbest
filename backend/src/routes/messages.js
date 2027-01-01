@@ -47,6 +47,30 @@ router.post('/contact', limiter, async (req, res) => {
   res.status(201).json({ message: 'Thank you. Our team will get back to you.' })
 })
 
+const FEEDBACK_TOPICS = { problem: 'Something is not working', idea: 'An idea', other: 'Something else' }
+const feedbackSchema = z.object({
+  topic: z.enum(['problem', 'idea', 'other']).default('other'),
+  rating: z.number().int().min(1).max(5).nullable().default(null),
+  message: z.string().trim().max(2000, 'Please keep it within 2,000 letters').default(''),
+  name: z.string().trim().max(120).default(''),
+  // Only needed if the person wants an answer
+  email: email.or(z.literal('')).default(''),
+  // Where they were on the site: a path on this site only
+  page: z.string().trim().max(300).regex(/^\/(?!\/)[^\s]*$/).or(z.literal('')).default(''),
+}).superRefine((data, ctx) => {
+  if (data.rating === null && data.message.length < 10) ctx.addIssue({ code: 'custom', path: ['message'], message: 'Please give a rating or write a few words' })
+})
+
+// POST /api/feedback  { topic, rating, message, name, email, page } — the Feedback button on every page
+router.post('/feedback', limiter, async (req, res) => {
+  const data = feedbackSchema.parse(req.body)
+  await query(
+    `INSERT INTO contact_messages (kind, subject, name, email, message, rating, page) VALUES ('feedback', $1, $2, $3, $4, $5, $6)`,
+    [FEEDBACK_TOPICS[data.topic], data.name || 'A visitor', data.email, data.message || '(rating only)', data.rating, data.page || null],
+  )
+  res.status(201).json({ message: 'Thank you. Your feedback has reached our team.' })
+})
+
 // POST /api/newsletter  { email } — subscribing twice is fine
 router.post('/newsletter', limiter, async (req, res) => {
   const data = z.object({ email }).parse(req.body)

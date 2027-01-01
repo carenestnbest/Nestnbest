@@ -126,6 +126,45 @@ export const deleteFile = async (url) => {
   if (diskPath) await fs.rm(diskPath, { force: true })
 }
 
+// Files that must not be reachable by a plain web address (brochures given only after sign-in).
+// They live beside the uploads folder, not inside it, so no web server setting can expose them by accident.
+export const PRIVATE_ROOT = config.privateDir ? path.resolve(config.privateDir) : path.join(UPLOAD_ROOT, '..', 'private')
+
+// Saves a project's brochure and returns its file name, or null when the file is not a PDF.
+// The type is read from the file's first bytes, not from its name.
+export const saveBrochure = async (projectId, buffer) => {
+  if (buffer.length < 5 || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') return null
+  const dir = path.join(PRIVATE_ROOT, 'brochures', projectId)
+  await fs.rm(dir, { recursive: true, force: true })
+  await fs.mkdir(dir, { recursive: true })
+  const name = `${crypto.randomBytes(16).toString('hex')}.pdf`
+  await fs.writeFile(path.join(dir, name), buffer)
+  return name
+}
+// Only a name this code made itself is ever opened: 32 hex letters and ".pdf"
+export const brochurePath = (projectId, name) => (/^[0-9a-f]{32}\.pdf$/.test(name || '') ? path.join(PRIVATE_ROOT, 'brochures', projectId, name) : null)
+export const deleteBrochure = async (projectId) => {
+  await fs.rm(path.join(PRIVATE_ROOT, 'brochures', projectId), { recursive: true, force: true })
+}
+
+// Ownership papers of a listing: a PDF or a photo of the paper, kept private like brochures.
+// Returns the stored file name and its type, or null when the file is neither.
+export const saveDocument = async (propertyId, buffer) => {
+  const type = buffer.length >= 5 && buffer.subarray(0, 5).toString('latin1') === '%PDF-' ? 'pdf' : detectImageType(buffer)
+  if (!type) return null
+  const dir = path.join(PRIVATE_ROOT, 'documents', propertyId)
+  await fs.mkdir(dir, { recursive: true })
+  const name = `${crypto.randomBytes(16).toString('hex')}.${type}`
+  await fs.writeFile(path.join(dir, name), buffer)
+  return { name, type }
+}
+export const documentPath = (propertyId, name) => (/^[0-9a-f]{32}\.(pdf|jpg|png|webp)$/.test(name || '') ? path.join(PRIVATE_ROOT, 'documents', propertyId, name) : null)
+export const deleteDocument = async (propertyId, name) => {
+  const file = documentPath(propertyId, name)
+  if (file) await fs.rm(file, { force: true })
+}
+
 export const deletePropertyFolder = async (propertyId) => {
   await fs.rm(path.join(UPLOAD_ROOT, 'properties', propertyId), { recursive: true, force: true })
+  await fs.rm(path.join(PRIVATE_ROOT, 'documents', propertyId), { recursive: true, force: true })
 }

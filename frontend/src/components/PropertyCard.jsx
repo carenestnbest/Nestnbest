@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2, TrendingDown, Star } from 'lucide-react'
+import { MapPin, ArrowRight, ImageOff, Bed, Maximize, Building2, TrendingDown, Star, ShieldCheck } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 import { areaText, propertyLink } from '../lib/search'
 import HeartButton from './HeartButton'
@@ -29,6 +29,11 @@ const PropertyCard = ({ property: p, compact = false }) => (
         {p.featured && (
           <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-amber-900 bg-amber-300 shadow">
             <Star size={12} fill="currentColor" /> Featured
+          </span>
+        )}
+        {p.verified && (
+          <span className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold text-white bg-emerald-600 shadow" title="Ownership papers checked by Nestnbest">
+            <ShieldCheck size={12} /> Verified
           </span>
         )}
       </div>

@@ -26,11 +26,24 @@ import projectRoutes from './routes/projects.js'
 import siteRoutes from './routes/site.js'
 import { UPLOAD_ROOT } from './services/storage.js'
 import { ApiError, errorHandler, notFound } from './middleware/errors.js'
+import { emailsDone } from './services/notifier.js'
 
 const app = express()
 
 // Needed for correct client IPs and secure cookies behind a hosting proxy
 app.set('trust proxy', 1)
+
+// Tests only: an answer waits for the emails it started, so a test can check them straight away
+if (config.env === 'test') {
+  app.use((req, res, next) => {
+    const end = res.end.bind(res)
+    res.end = (...args) => {
+      emailsDone().then(() => end(...args))
+      return res
+    }
+    next()
+  })
+}
 
 // Photos are loaded by the website from another address, so allow cross-origin image loading
 app.use(helmet({

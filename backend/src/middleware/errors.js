@@ -3,10 +3,12 @@ import { ZodError } from 'zod'
 // Throw this anywhere to send a clean error to the client:
 //   throw new ApiError(404, 'Property not found')
 export class ApiError extends Error {
-  constructor(status, message, code) {
+  // fields (optional): [{ field, message }] to show a message under a box of a form
+  constructor(status, message, code, fields) {
     super(message)
     this.status = status
     this.code = code
+    this.fields = fields
   }
 }
 
@@ -27,7 +29,7 @@ export const errorHandler = (err, req, res, next) => {
     })
   }
   if (err instanceof ApiError) {
-    return res.status(err.status).json({ error: { message: err.message, code: err.code } })
+    return res.status(err.status).json({ error: { message: err.message, code: err.code, ...(err.fields ? { fields: err.fields } : {}) } })
   }
   if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: { message: 'Invalid JSON in request body' } })

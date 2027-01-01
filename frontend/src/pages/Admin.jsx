@@ -39,6 +39,9 @@ import {
   FileText,
   History,
   Megaphone,
+  SlidersHorizontal,
+  BarChart3,
+  MailCheck,
   Star,
   ClipboardList,
 } from 'lucide-react'
@@ -47,7 +50,11 @@ import BlogManager from '../components/BlogManager'
 import ActivityLog from '../components/ActivityLog'
 import AdminTrends from '../components/AdminTrends'
 import ReviewsAdmin from '../components/ReviewsAdmin'
+import ListingPapers from '../components/ListingPapers'
 import AnnouncementAdmin from '../components/AnnouncementAdmin'
+import SiteSettings from '../components/SiteSettings'
+import EmailWording from '../components/EmailWording'
+import SearchReport from '../components/SearchReport'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
 const NAVY = '#193C06'
@@ -278,6 +285,8 @@ const ReviewModal = ({ propertyId, onClose, onDecided }) => {
                   </p>
                 )}
               </div>
+
+              <ListingPapers propertyId={p.id} mode="team" onVerifiedChange={(verified) => setData((old) => ({ ...old, property: { ...old.property, verified } }))} />
 
               {p.possibleDuplicate && (
                 <div className="px-5 py-4 rounded-2xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
@@ -673,6 +682,11 @@ const ListingsTab = ({ status, setStatus, canExport }) => {
                 <p className="text-sm text-slate-500 mt-1 truncate">
                   By <span className="font-medium text-slate-700">{p.owner.name}</span> ({p.owner.role}) · {p.owner.email}
                 </p>
+                {(p.verified || p.documentCount > 0) && (
+                  <p className={`text-xs font-semibold mt-1.5 ${p.verified ? 'text-emerald-700' : 'text-[#1E88E5]'}`}>
+                    {p.verified ? 'Verified: ownership papers checked' : `${p.documentCount} ownership ${p.documentCount === 1 ? 'paper' : 'papers'} waiting to be checked`}
+                  </p>
+                )}
                 {p.possibleDuplicate && (
                   <p className="text-xs font-semibold text-amber-700 mt-1.5">
                     Looks like a listing already posted by {p.possibleDuplicate.sameOwner ? 'the same person' : 'someone else'}:{' '}
@@ -995,9 +1009,10 @@ const MessagesTab = () => {
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className={`px-3 py-1 rounded-full text-xs font-semibold ${m.kind === 'job' ? 'bg-purple-100 text-purple-700' : 'bg-blue-50 text-[#1E88E5]'}`}>
-                    {m.kind === 'job' ? 'Job application' : 'Contact'}
+                  <span className={`px-3 py-1 rounded-full text-xs font-semibold ${m.kind === 'job' ? 'bg-purple-100 text-purple-700' : m.kind === 'feedback' ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-[#1E88E5]'}`}>
+                    {m.kind === 'job' ? 'Job application' : m.kind === 'feedback' ? 'Feedback' : 'Contact'}
                   </span>
+                  {m.rating && <span className="text-sm font-semibold text-slate-700 whitespace-nowrap" title={`Rated ${m.rating} out of 5`}>{'★'.repeat(m.rating)}<span className="text-slate-300">{'★'.repeat(5 - m.rating)}</span></span>}
                   <span className="text-sm font-semibold text-slate-700">{m.subject}</span>
                 </div>
                 <h3 className="font-bold text-lg" style={{ color: NAVY }}>{m.name}</h3>
@@ -1006,9 +1021,12 @@ const MessagesTab = () => {
             </div>
             <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">{m.message}</p>
             <div className="flex flex-wrap items-center gap-2 mt-4">
-              <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                <Mail size={14} />{m.email}
-              </a>
+              {m.email && (
+                <a href={`mailto:${m.email}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <Mail size={14} />{m.email}
+                </a>
+              )}
+              {m.page && <a href={m.page} target="_blank" rel="noreferrer" className="text-sm text-slate-500 hover:underline break-all">Written on {m.page}</a>}
               {m.phone && (
                 <a href={`tel:${m.phone.replace(/[^\d+]/g, '')}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">
                   <Phone size={14} />{m.phone}
@@ -1501,7 +1519,8 @@ const Admin = () => {
     { id: 'requirements', label: 'Requirements', icon: ClipboardList },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
-    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'activity', label: 'Activity', icon: History }] : []),
+    { id: 'search', label: 'Search report', icon: BarChart3 },
+    ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'emails', label: 'Emails', icon: MailCheck }, { id: 'settings', label: 'Settings', icon: SlidersHorizontal }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
   const tab = tabs.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview'
@@ -1626,6 +1645,9 @@ const Admin = () => {
           {tab === 'reports' && <ReportsTab />}
           {tab === 'reviews' && <ReviewsAdmin />}
           {tab === 'announcement' && isAdmin && <AnnouncementAdmin />}
+          {tab === 'search' && <SearchReport />}
+          {tab === 'emails' && isAdmin && <EmailWording />}
+          {tab === 'settings' && isAdmin && <SiteSettings />}
           {tab === 'requirements' && <RequirementsAdmin />}
           {tab === 'messages' && <MessagesTab />}
           {tab === 'blog' && <BlogManager canDelete={isAdmin} />}

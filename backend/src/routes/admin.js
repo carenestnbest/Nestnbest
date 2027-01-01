@@ -10,12 +10,14 @@ import { sendCsv, plainPhone, EXPORT_LIMIT } from '../services/csv.js'
 import { checkPriceDrop } from '../services/priceDrops.js'
 import { turnOff } from '../services/twoStep.js'
 import { renderEmail } from '../services/emailTemplate.js'
-import { sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
+import { sendEmail, sendListingDecision, sendListingTakenDown } from '../services/notifier.js'
 import { deletePropertyFolder } from '../services/storage.js'
 import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
-import { loadImages, toPublicProperty } from './properties.js'
+import { documentsOf, loadImages, toPublicProperty } from './properties.js'
+import { EMAIL_TEMPLATES, findTemplate, wordsIn } from '../services/emailWording.js'
+import { SETTINGS, applySettings, currentSettings, settingDefaults } from '../services/settings.js'
 
 const router = Router()
 router.use(requireAuth, requireRole('admin', 'moderator'))
@@ -104,6 +106,40 @@ router.get('/stats/daily', async (req, res) => {
   res.json({ period: 30, days: rows, totals: { users: sum('users'), listings: sum('listings'), leads: sum('leads') } })
 })
 
+// GET /api/admin/reports/search?days=30 — the path from search to visit, what people search for,
+// and where a search finds little (so the team knows where to look for more listings)
+router.get('/reports/search', async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30
+  const since = `now() - make_interval(days => $1)`
+  const group = `type, lower(city), lower(locality), bedrooms`
+  const place = `type, min(city) AS city, min(locality) AS locality, bedrooms,
+                 count(*)::int AS searches, round(avg(results))::int AS "avgResults",
+                 count(*) FILTER (WHERE results = 0)::int AS "noResults"`
+  const [funnel, top, gaps, words] = await Promise.all([
+    query(
+      `SELECT (SELECT count(*)::int FROM search_log WHERE created_at > ${since}) AS searches,
+              (SELECT coalesce(sum(views), 0)::int FROM property_daily_views WHERE day > ((now() AT TIME ZONE 'Asia/Kolkata')::date - $1::int)) AS views,
+              (SELECT count(*)::int FROM leads WHERE created_at > ${since}) AS contacts,
+              (SELECT count(*)::int FROM visits WHERE created_at > ${since}) AS visits,
+              -- Searches are only counted since this feature was switched on
+              (SELECT min(created_at) FROM search_log) AS first_search`,
+      [days],
+    ),
+    query(`SELECT ${place} FROM search_log WHERE created_at > ${since} AND (city IS NOT NULL OR locality IS NOT NULL) GROUP BY ${group} ORDER BY searches DESC, city, locality LIMIT 15`, [days]),
+    // Searched at least twice, and on average fewer than three listings came back
+    query(`SELECT ${place} FROM search_log WHERE created_at > ${since} GROUP BY ${group} HAVING count(*) >= 2 AND avg(results) < 3 ORDER BY searches DESC, "avgResults" LIMIT 15`, [days]),
+    query(
+      `SELECT words, count(*)::int AS searches, round(avg(results))::int AS "avgResults" FROM search_log
+       WHERE created_at > ${since} AND words IS NOT NULL GROUP BY words ORDER BY searches DESC, words LIMIT 15`,
+      [days],
+    ),
+  ])
+  const { first_search: firstSearch, ...steps } = funnel.rows[0]
+  // Set when searching was not yet counted for the whole period, so the page can say so
+  const countedSince = firstSearch && new Date(firstSearch) > new Date(Date.now() - days * 86_400_000) ? firstSearch : null
+  res.json({ days, funnel: steps, searchesCountedSince: countedSince, top: top.rows, gaps: gaps.rows, words: words.rows })
+})
+
 // GET /api/admin/stats
 router.get('/stats', async (req, res) => {
   const [properties, users, today, inbox] = await Promise.all([
@@ -145,7 +181,7 @@ router.get('/stats', async (req, res) => {
 const ACTIVITY_GROUPS = {
   listings: "a.target_type = 'property'",
   projects: "a.target_type = 'project'",
-  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%'",
+  users: "a.target_type = 'user' AND a.action NOT LIKE 'export.%' AND a.action NOT LIKE 'review.%' AND a.action NOT LIKE 'requirement.%' AND a.action NOT LIKE 'announcement.%' AND a.action NOT LIKE 'settings.%' AND a.action NOT LIKE 'email.%'",
   blog: "a.target_type = 'blog'",
   downloads: "a.action LIKE 'export.%'",
 }
@@ -176,7 +212,7 @@ router.get('/activity', requireRole('admin'), async (req, res) => {
       action: r.action,
       targetType: r.target_type,
       // A download is about the whole list, not about one person
-      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') ? null : r.target_name,
+      targetName: r.action.startsWith('export.') || r.action.startsWith('announcement.') || r.action.startsWith('settings.') || r.action.startsWith('email.') ? null : r.target_name,
       note: r.note,
       at: r.created_at,
       by: r.staff_first_name ? { name: `${r.staff_first_name} ${r.staff_last_name}`, role: r.staff_role } : null,
@@ -280,8 +316,12 @@ router.get('/properties', async (req, res) => {
     }))
   }
 
+  // How many ownership papers each listing has, so the team sees which ones are waiting to be verified
+  const paperRows = await query('SELECT property_id, count(*)::int AS count FROM property_documents WHERE property_id = ANY($1) GROUP BY property_id', [rows.map((r) => r.id)])
+  const papers = new Map(paperRows.rows.map((r) => [r.property_id, r.count]))
+
   res.json({
-    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null })),
+    properties: rows.map((r) => ({ ...toPublicProperty(r, images.get(r.id)), owner: ownerOf(r), possibleDuplicate: lookalikes.get(r.id) || null, documentCount: papers.get(r.id) || 0 })),
     page,
     pageSize: PAGE_SIZE,
     total: total.rows[0].count,
@@ -401,6 +441,32 @@ router.post('/properties/:id/take-down', async (req, res) => {
 })
 
 // POST /api/admin/properties/:id/feature  { days: 7 | 15 | 30 | 0 } — 0 takes the listing out of the featured row
+// POST /api/admin/properties/:id/verify  { verified: true | false } — the "Verified" badge, given
+// after the team has looked at the ownership papers the lister uploaded
+router.post('/properties/:id/verify', async (req, res) => {
+  const { verified } = z.object({ verified: z.boolean() }).parse(req.body)
+  const before = await findPropertyWithOwner(req.params.id)
+  if (verified) {
+    const papers = await query('SELECT count(*)::int AS count FROM property_documents WHERE property_id = $1', [before.id])
+    if (papers.rows[0].count === 0) throw new ApiError(409, 'This listing has no ownership papers to check yet.', 'no_documents')
+  }
+  await withTransaction(async (client) => {
+    await client.query(`UPDATE properties SET verified_at = ${verified ? 'now()' : 'NULL'}, verified_by = $2 WHERE id = $1`, [before.id, verified ? req.user.id : null])
+    await logAction(client, { adminId: req.user.id, action: verified ? 'property.verify' : 'property.unverify', targetType: 'property', targetId: before.id })
+  })
+  if (verified && !before.verified_at) {
+    sendEmail({
+      to: before.owner_email,
+      notify: { kind: 'listings', link: '/dashboard', title: `"${before.title}" is now Verified`, body: 'Our team checked your ownership papers. Buyers now see a Verified badge on it.' },
+      subject: 'Your Nestnbest listing is now Verified',
+      text: `Hi ${before.owner_first_name},\n\nOur team has checked the ownership papers you uploaded for "${before.title}". The listing now carries a Verified badge, which buyers can also filter by.\n\nNestnbest`,
+    }).catch((err) => console.error('Could not tell the lister about the verification:', err.message))
+  }
+  const row = await findPropertyWithOwner(before.id)
+  const images = await loadImages([row.id])
+  res.json({ property: { ...toPublicProperty(row, images.get(row.id)), owner: ownerOf(row), documents: await documentsOf(row.id) } })
+})
+
 router.post('/properties/:id/feature', async (req, res) => {
   const { days } = z.object({ days: z.union([z.literal(0), z.literal(7), z.literal(15), z.literal(30)]) }).parse(req.body)
   const before = await findPropertyWithOwner(req.params.id)
@@ -661,6 +727,114 @@ router.put('/announcement', requireRole('admin'), async (req, res) => {
   res.json({ announcement: toAnnouncement(rows[0]), message: data.active ? 'The announcement is now showing on the website.' : 'Saved. The announcement is switched off.' })
 })
 
+/* ---------- Site settings (admins only) ---------- */
+
+const settingsSchema = z.object(Object.fromEntries(SETTINGS.map((s) => [s.key, s.type === 'boolean'
+  ? z.boolean()
+  : z.number({ error: 'Please enter a number' }).int('Please enter a whole number').min(s.min, `Please enter ${s.min} or more`).max(s.max, `Please enter ${s.max} or less`)])))
+const settingsView = async () => {
+  const { rows } = await query(
+    `SELECT s.key, s.updated_at, u.first_name, u.last_name FROM site_settings s LEFT JOIN users u ON u.id = s.updated_by ORDER BY s.updated_at DESC LIMIT 1`,
+  )
+  return {
+    settings: currentSettings(),
+    defaults: settingDefaults(),
+    limits: Object.fromEntries(SETTINGS.filter((s) => s.type === 'number').map((s) => [s.key, { min: s.min, max: s.max }])),
+    updatedAt: rows[0]?.updated_at || null,
+    updatedBy: rows[0]?.first_name ? `${rows[0].first_name} ${rows[0].last_name || ''}`.trim() : null,
+  }
+}
+
+// GET /api/admin/settings
+router.get('/settings', requireRole('admin'), async (req, res) => {
+  await applySettings()
+  res.json(await settingsView())
+})
+
+// PUT /api/admin/settings  { listingDays, listingsPerDay, contactsPerDay, maxImagesPerProperty, watermarkPhotos }
+router.put('/settings', requireRole('admin'), async (req, res) => {
+  const data = settingsSchema.parse(req.body)
+  const before = currentSettings()
+  const changed = SETTINGS.filter((s) => before[s.key] !== data[s.key])
+  for (const s of changed) {
+    await query(
+      `INSERT INTO site_settings (key, value, updated_at, updated_by) VALUES ($1, $2::jsonb, now(), $3)
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = now(), updated_by = $3`,
+      [s.key, JSON.stringify(data[s.key]), req.user.id],
+    )
+  }
+  await applySettings()
+  if (changed.length > 0) {
+    await logAction({ query }, {
+      adminId: req.user.id, action: 'settings.update', targetType: 'user', targetId: req.user.id,
+      note: changed.map((s) => `${s.key}: ${before[s.key]} to ${data[s.key]}`).join(', ').slice(0, 300),
+    })
+  }
+  res.json({ ...(await settingsView()), message: changed.length > 0 ? 'Saved. The new settings are in use now.' : 'Nothing was changed.' })
+})
+
+/* ---------- Wording of the emails (admins only) ---------- */
+
+const templateView = (template, saved) => ({
+  key: template.key,
+  name: template.name,
+  when: template.when,
+  subject: saved?.subject ?? template.subject,
+  body: saved?.body ?? template.body,
+  original: { subject: template.subject, body: template.body },
+  changed: Boolean(saved),
+  updatedAt: saved?.updated_at || null,
+  // The words in curly brackets that can be used, what each stands for, and which must stay
+  fields: Object.entries(template.fields).map(([word, meaning]) => ({ word, meaning, required: (template.required || []).includes(word) })),
+  // Made-up values for the preview
+  sample: { dashboard: `${config.appUrl}/dashboard`, contact: `${config.appUrl}/contact`, ...template.sample },
+})
+const savedTemplates = async () => Object.fromEntries((await query('SELECT * FROM email_templates')).rows.map((r) => [r.key, r]))
+const templateOr404 = (key) => {
+  const template = findTemplate(key)
+  if (!template) throw new ApiError(404, 'We do not have this email.', 'not_found')
+  return template
+}
+const wordingSchema = z.object({
+  subject: z.string().trim().min(5, 'Please write the subject').max(150, 'Please keep the subject within 150 letters').refine((v) => !/[\r\n]/.test(v), 'The subject must be one line'),
+  body: z.string().trim().min(20, 'Please write the email').max(2000, 'Please keep the email within 2,000 letters'),
+})
+
+// GET /api/admin/email-templates
+router.get('/email-templates', requireRole('admin'), async (req, res) => {
+  const saved = await savedTemplates()
+  res.json({ templates: EMAIL_TEMPLATES.map((t) => templateView(t, saved[t.key])) })
+})
+
+// PUT /api/admin/email-templates/:key  { subject, body }
+router.put('/email-templates/:key', requireRole('admin'), async (req, res) => {
+  const template = templateOr404(req.params.key)
+  const data = wordingSchema.parse(req.body)
+  const fields = []
+  for (const [field, text] of [['subject', data.subject], ['body', data.body]]) {
+    const unknown = wordsIn(text).filter((w) => !(w in template.fields))
+    if (unknown.length > 0) fields.push({ field, message: `We cannot fill in {${unknown[0]}}. Please use only the words listed below the email.` })
+  }
+  const missing = (template.required || []).filter((w) => !wordsIn(data.body).includes(w))
+  if (missing.length > 0 && !fields.some((f) => f.field === 'body')) fields.push({ field: 'body', message: `The email must keep {${missing[0]}}, or the person will not get what they need.` })
+  if (fields.length > 0) throw new ApiError(400, 'Please check the wording.', 'validation_error', fields)
+  const { rows } = await query(
+    `INSERT INTO email_templates (key, subject, body, updated_at, updated_by) VALUES ($1, $2, $3, now(), $4)
+     ON CONFLICT (key) DO UPDATE SET subject = $2, body = $3, updated_at = now(), updated_by = $4 RETURNING *`,
+    [template.key, data.subject, data.body, req.user.id],
+  )
+  await logAction({ query }, { adminId: req.user.id, action: 'email.update', targetType: 'user', targetId: req.user.id, note: template.name })
+  res.json({ template: templateView(template, rows[0]), message: 'Saved. New emails will use this wording.' })
+})
+
+// DELETE /api/admin/email-templates/:key — back to the original wording
+router.delete('/email-templates/:key', requireRole('admin'), async (req, res) => {
+  const template = templateOr404(req.params.key)
+  const { rowCount } = await query('DELETE FROM email_templates WHERE key = $1', [template.key])
+  if (rowCount > 0) await logAction({ query }, { adminId: req.user.id, action: 'email.reset', targetType: 'user', targetId: req.user.id, note: template.name })
+  res.json({ template: templateView(template, null), message: 'The original wording is back.' })
+})
+
 /* ---------- Cities and localities (admins only) ---------- */
 
 const cityName = z.string().trim().min(2, 'Please enter the name').max(60)
@@ -748,7 +922,7 @@ router.get('/messages', async (req, res) => {
   const params = status === 'all' ? [] : [status]
   const total = await query(`SELECT count(*)::int AS count FROM contact_messages ${where}`, params)
   const { rows } = await query(
-    `SELECT id, kind, subject, name, email, phone, message, status, created_at AS "createdAt"
+    `SELECT id, kind, subject, name, email, phone, message, rating, page, status, created_at AS "createdAt"
      FROM contact_messages ${where} ORDER BY created_at DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )

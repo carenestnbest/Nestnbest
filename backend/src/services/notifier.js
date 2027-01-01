@@ -7,6 +7,7 @@ import config from '../config.js'
 import { query } from '../db/pool.js'
 import { renderEmail } from './emailTemplate.js'
 import { unsubscribeLink } from '../routes/unsubscribe.js'
+import { emailWording } from './emailWording.js'
 
 let transporter = null
 if (config.smtp.host) {
@@ -55,34 +56,111 @@ const accountOf = async (to) => {
   return { id: rows[0]?.id || null, off: rows[0]?.notifications_off || [] }
 }
 
-export const sendEmail = async ({ to, subject, text, notify }) => {
+// The time "now"; the tests set it to check quiet hours
+export const clock = { now: () => new Date() }
+
+const IST = 5.5 * 3_600_000
+// When an alert email written now may go out: null = right away, otherwise the end of quiet hours.
+// Quiet hours are in India time and may run over midnight (22 to 7).
+export const quietUntil = (now = clock.now()) => {
+  const { quietHours, quietStart: start, quietEnd: end } = config
+  if (!quietHours || start === end) return null
+  const india = new Date(now.getTime() + IST)
+  const hour = india.getUTCHours()
+  const quiet = start < end ? hour >= start && hour < end : hour >= start || hour < end
+  if (!quiet) return null
+  let until = Date.UTC(india.getUTCFullYear(), india.getUTCMonth(), india.getUTCDate(), end) - IST
+  if (until <= now.getTime()) until += 86_400_000
+  return new Date(until)
+}
+
+// Hands one email to the mail server (or the console / the test outbox)
+const deliver = async ({ to, subject, text, stopLink = null, canSwitchOff = false }) => {
+  // The branded version; the plain text goes along for mail programs that do not show HTML
+  const html = renderEmail({ subject, text, canSwitchOff, stopLink })
+  if (config.env === 'test') {
+    testOutbox.push({ to, subject, text, html })
+  } else if (!transporter) {
+    logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
+  } else {
+    await transporter.sendMail({
+      from: config.smtp.from, to, subject, text, html,
+      // Lets Gmail, Outlook and others show their own "Unsubscribe" button next to the sender
+      ...(stopLink ? { headers: { 'List-Unsubscribe': `<${stopLink.replace('/unsubscribe?', '/api/unsubscribe?')}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
+    })
+  }
+}
+
+// Emails on their way. Most are started without being waited for, so a slow mail server never holds
+// up a page; the tests wait for them here.
+const pending = new Set()
+export const emailsDone = () => Promise.allSettled([...pending])
+
+//   wording: ['listing.approved', { name, title }] takes the subject and text from the email wording
+//   an admin can change, in place of `subject` and `text`
+export const sendEmail = (email) => {
+  const sending = sendNow(email)
+  pending.add(sending)
+  sending.catch(() => {}).finally(() => pending.delete(sending))
+  return sending
+}
+
+const sendNow = async ({ to, subject, text, notify, wording }) => {
+  if (wording) ({ subject, text } = await emailWording(...wording))
   const account = notify?.kind ? await accountOf(to) : { id: null, off: [] }
   const wantsEmail = !account.off.includes(`${notify?.kind}.email`)
   const wantsBell = !account.off.includes(`${notify?.kind}.bell`)
   // Emails of a kind that can be switched off carry a link that stops them with one click
   const stopLink = account.id ? unsubscribeLink(account.id, notify.kind) : null
   if (stopLink) text = `${text}\n\nTo stop emails like this one: ${stopLink}`
-  // The branded version; the plain text goes along for mail programs that do not show HTML
-  const html = renderEmail({ subject, text, canSwitchOff: Boolean(notify?.kind), stopLink })
   // Started first and not waited for here, so the email itself is never held up by it
   const saved = notify && wantsBell ? saveNotification(to, subject, text, notify) : null
   try {
     if (!wantsEmail) {
       // The person asked not to be emailed about this
-    } else if (config.env === 'test') {
-      testOutbox.push({ to, subject, text, html })
-    } else if (!transporter) {
-      logMessage('EMAIL (not sent, SMTP not configured)', to, `${subject}\n${text}`)
+    } else if (!account.id) {
+      // Codes, password resets and decisions of the team: always sent, and sent at once
+      await deliver({ to, subject, text, canSwitchOff: Boolean(notify?.kind) })
     } else {
-      await transporter.sendMail({
-        from: config.smtp.from, to, subject, text, html,
-        // Lets Gmail, Outlook and others show their own "Unsubscribe" button next to the sender
-        ...(stopLink ? { headers: { 'List-Unsubscribe': `<${stopLink.replace('/unsubscribe?', '/api/unsubscribe?')}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } } : {}),
-      })
+      // An alert to an account: at most so many in 24 hours, and none during the night
+      const now = clock.now()
+      const recent = await query(`SELECT count(*)::int AS count FROM email_outbox WHERE user_id = $1 AND created_at > $2::timestamptz - interval '24 hours'`, [account.id, now])
+      if (recent.rows[0].count < config.emailsPerDay) {
+        const holdUntil = quietUntil(now)
+        await query(
+          `INSERT INTO email_outbox (user_id, to_email, subject, body, stop_link, created_at, send_after, sent_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [account.id, to, subject, text, stopLink, now, holdUntil, holdUntil ? null : now],
+        )
+        if (!holdUntil) await deliver({ to, subject, text, stopLink, canSwitchOff: true })
+      }
     }
   } finally {
     await saved
   }
+}
+
+// Sends the emails that waited through quiet hours. Returns how many went out.
+export const sendHeldEmails = async (now = clock.now()) => {
+  // Marked first, so an email is never sent twice even if two checks overlap
+  const { rows } = await query(
+    `UPDATE email_outbox SET sent_at = $1 WHERE sent_at IS NULL AND send_after <= $1 RETURNING to_email, subject, body, stop_link`,
+    [now],
+  )
+  for (const row of rows) {
+    await deliver({ to: row.to_email, subject: row.subject, text: row.body, stopLink: row.stop_link, canSwitchOff: true })
+      .catch((err) => console.error('Could not send a held email:', err.message))
+  }
+  await query(`DELETE FROM email_outbox WHERE created_at < now() - interval '14 days'`)
+  return rows.length
+}
+
+// Checks once at start-up and then every five minutes
+export const startHeldEmailTimer = () => {
+  const run = () => sendHeldEmails()
+    .then((count) => { if (count) console.log(`Sent ${count} email(s) that waited through quiet hours.`) })
+    .catch((err) => console.error('Could not send the held emails:', err.message))
+  run()
+  setInterval(run, 5 * 60_000).unref()
 }
 
 export const sendSms = async ({ to, text, channel = 'sms' }) => {
@@ -100,11 +178,7 @@ export const sendOtp = async ({ channel, target, code }) => {
 }
 
 export const sendPasswordReset = async ({ to, name, link }) => {
-  await sendEmail({
-    to,
-    subject: 'Reset your Nestnbest password',
-    text: `Hi ${name},\n\nUse this link to set a new password. It is valid for ${config.resetTokenTtlMinutes} minutes.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`,
-  })
+  await sendEmail({ to, wording: ['password.reset', { name, link, minutes: config.resetTokenTtlMinutes }] })
 }
 
 export const sendListingDecision = async ({ to, name, title, approved, reason, link = '/dashboard' }) => {
@@ -117,10 +191,7 @@ export const sendListingDecision = async ({ to, name, title, approved, reason, l
       title: approved ? `"${title}" is approved and live` : `"${title}" was not approved`,
       body: approved ? 'Buyers can now see it on Nestnbest.' : `Reason: ${reason}`,
     },
-    subject: approved ? 'Your Nestnbest listing is live' : 'Your Nestnbest listing needs changes',
-    text: approved
-      ? `Hi ${name},\n\nYour listing "${title}" has been approved and is now live on Nestnbest.\n\nYou can manage it from your dashboard: ${config.appUrl}/dashboard`
-      : `Hi ${name},\n\nYour listing "${title}" was not approved.\n\nReason: ${reason}\n\nPlease update the listing from your dashboard and submit it again: ${config.appUrl}/dashboard`,
+    wording: [approved ? 'listing.approved' : 'listing.rejected', { name, title, reason, dashboard: `${config.appUrl}/dashboard` }],
   })
 }
 
@@ -128,10 +199,7 @@ export const sendListingTakenDown = async ({ to, name, title, reason, deleted })
   await sendEmail({
     to,
     notify: { link: '/dashboard', title: deleted ? `"${title}" was removed by our team` : `"${title}" was taken down`, body: `Reason: ${reason}` },
-    subject: deleted ? 'Your Nestnbest listing was removed' : 'Your Nestnbest listing was taken down',
-    text: deleted
-      ? `Hi ${name},\n\nOur team has removed your listing "${title}" from Nestnbest.\n\nReason: ${reason}\n\nIf you think this is a mistake, reply to this email or write to us: ${config.appUrl}/contact`
-      : `Hi ${name},\n\nOur team has taken your listing "${title}" off the site.\n\nReason: ${reason}\n\nYou can correct the listing from your dashboard and submit it again: ${config.appUrl}/dashboard`,
+    wording: [deleted ? 'listing.removed' : 'listing.takenDown', { name, title, reason, dashboard: `${config.appUrl}/dashboard`, contact: `${config.appUrl}/contact` }],
   })
 }
 
@@ -139,8 +207,7 @@ export const sendListingExpired = async ({ to, name, title }) => {
   await sendEmail({
     to,
     notify: { kind: 'listings', link: '/dashboard', body: 'Buyers can no longer see it. Renew it with one click if it is still available.' },
-    subject: `Your listing "${title}" has expired`,
-    text: `Hi ${name},\n\nYour listing "${title}" has been on Nestnbest for ${config.listingDays} days, so it is no longer shown to buyers.\n\nIf the property is still available, renew it with one click from your dashboard: ${config.appUrl}/dashboard`,
+    wording: ['listing.expired', { name, title, days: config.listingDays, dashboard: `${config.appUrl}/dashboard` }],
   })
 }
 
@@ -153,7 +220,8 @@ export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPho
   await sendEmail({
     to,
     notify: { kind: 'leads', link: '/dashboard?tab=leads', body: `${buyerName}: ${message}` },
-    subject: `New enquiry for "${title}"`,
-    text: `Hi ${ownerName},\n\n${buyerName} is interested in your listing "${title}".\n\nMessage: ${message}\n\nPhone: ${buyerPhone || 'not given'}\nEmail: ${buyerEmail}\n\nReply soon: buyers usually choose the owner who answers first.\n\nYour dashboard: ${config.appUrl}/dashboard`,
+    wording: ['enquiry.new', {
+      name: ownerName, title, buyer: buyerName, message, phone: buyerPhone || 'not given', email: buyerEmail, dashboard: `${config.appUrl}/dashboard`,
+    }],
   })
 }

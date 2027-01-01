@@ -1,6 +1,7 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import AnnouncementBar from './components/AnnouncementBar'
+import FeedbackButton from './components/FeedbackButton'
 import TwoStepPrompt from './components/TwoStepPrompt'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import Home from './pages/Home'
@@ -28,6 +29,7 @@ const Blog = lazy(() => import('./pages/Blog'))
 const Auth = lazy(() => import('./pages/Auth'))
 const Insight = lazy(() => import('./pages/Insight'))
 const Help = lazy(() => import('./pages/Help'))
+const Checklist = lazy(() => import('./pages/Checklist'))
 const Area = lazy(() => import('./pages/Area'))
 const Lister = lazy(() => import('./pages/Lister'))
 const Unsubscribe = lazy(() => import('./pages/Unsubscribe'))
@@ -110,10 +112,13 @@ const App = () => {
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/insight" element={<Insight />} />
               <Route path="/help" element={<Help />} />
+              <Route path="/checklist" element={<Checklist />} />
               <Route path="/lister/:id" element={<Lister />} />
               <Route path="/unsubscribe" element={<Unsubscribe />} />
               <Route path="/property-in/:city" element={<Area />} />
               <Route path="/property-in/:city/:locality" element={<Area />} />
+              <Route path="/property-in/:city/for/:kind" element={<Area />} />
+              <Route path="/property-in/:city/:locality/for/:kind" element={<Area />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
               <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
               <Route path="/projects" element={<Projects />} />
@@ -131,6 +136,7 @@ const App = () => {
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}
+          {shouldShowFooter && <FeedbackButton />}
         </div>
         </ShortlistProvider>
       </AppContextProvider>

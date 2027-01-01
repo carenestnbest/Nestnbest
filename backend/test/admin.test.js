@@ -379,3 +379,71 @@ test('a listing that looks like one already posted is pointed out to the lister 
   assert.equal(flag(third.id).sameOwner, false)
   assert.equal(flag(different.id), null)
 })
+
+test('ownership papers are private, and the team gives the Verified badge after seeing them', async () => {
+  const owner = await signUp('owner')
+  const other = await signUp('owner')
+  const buyer = await signUp('buyer')
+  const admin = await signUp('admin')
+  const flat = await post(owner, { title: 'Verified villa' })
+  await admin.api('POST', `/admin/properties/${flat.id}/approve`)
+  const login = async (who) => (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: who.user.email, password: 'correct-horse-9' }) })).headers.get('set-cookie').split(';')[0]
+  const upload = async (who, bytes, kind = 'Sale deed or allotment letter') => {
+    const form = new FormData()
+    form.append('kind', kind)
+    form.append('document', new Blob([bytes]), '../my deed.exe')
+    const res = await fetch(`${base}/properties/${flat.id}/documents`, { method: 'POST', headers: { Cookie: await login(who) }, body: form })
+    return { status: res.status, body: await res.json() }
+  }
+  const pdf = Buffer.from('%PDF-1.4\n%%EOF\n')
+
+  // No papers yet: no badge can be given
+  assert.equal((await admin.api('POST', `/admin/properties/${flat.id}/verify`, { verified: true })).body.error.code, 'no_documents')
+  // Only the lister uploads, and only a PDF or a photo
+  assert.equal((await upload(other, pdf)).status, 404)
+  assert.equal((await upload(owner, Buffer.from('MZ this is a program'))).body.error.code, 'invalid_file')
+  const up = await upload(owner, pdf)
+  assert.equal(up.status, 201, JSON.stringify(up.body))
+  assert.equal(up.body.document.name, 'Sale-deed-or-allotment-letter-1.pdf')
+
+  // The lister and the team can list and open them; nobody else can, signed in or not
+  const path = `/properties/${flat.id}/documents`
+  assert.equal((await owner.api('GET', path)).body.documents.length, 1)
+  assert.equal((await admin.api('GET', path)).body.documents.length, 1)
+  assert.equal((await buyer.api('GET', path)).status, 404)
+  assert.equal((await other.api('GET', path)).status, 404)
+  assert.equal((await makeClient()('GET', path)).status, 401)
+  const fileUrl = `${base}${path}/${up.body.document.id}/file`
+  assert.equal((await fetch(fileUrl)).status, 401)
+  assert.equal((await fetch(fileUrl, { headers: { Cookie: await login(buyer) } })).status, 404)
+  const got = await fetch(fileUrl, { headers: { Cookie: await login(admin) } })
+  assert.equal(got.status, 200)
+  assert.match(got.headers.get('content-disposition'), /attachment/)
+  assert.equal(Buffer.from(await got.arrayBuffer()).equals(pdf), true)
+  // Nothing about the papers is in what the public gets
+  const shown = (await makeClient()('GET', `/properties/${flat.id}`)).body.property
+  assert.equal(shown.verified, false)
+  assert.equal(JSON.stringify(shown).includes('Sale-deed'), false)
+
+  // The team sees how many papers wait, verifies, and the badge shows and can be searched for
+  assert.equal((await admin.api('GET', '/admin/properties?status=live')).body.properties[0].documentCount, 1)
+  assert.equal((await owner.api('POST', `/admin/properties/${flat.id}/verify`, { verified: true })).status, 403)
+  const done = await admin.api('POST', `/admin/properties/${flat.id}/verify`, { verified: true })
+  assert.equal(done.status, 200)
+  assert.equal(done.body.property.verified, true)
+  assert.equal((await makeClient()('GET', `/properties/${flat.id}`)).body.property.verified, true)
+  const plain = await post(other, { title: 'Plain villa', locality: 'Sector 10' })
+  await admin.api('POST', `/admin/properties/${plain.id}/approve`)
+  assert.deepEqual((await makeClient()('GET', '/properties?verified=1')).body.properties.map((p) => p.title), ['Verified villa'])
+  assert.equal((await makeClient()('GET', '/properties')).body.properties.length, 2)
+  assert.equal((await owner.api('GET', path)).body.verified, true)
+
+  // The badge can be taken away, and both actions are in the activity log
+  assert.equal((await admin.api('POST', `/admin/properties/${flat.id}/verify`, { verified: false })).body.property.verified, false)
+  const log = (await admin.api('GET', '/admin/activity')).body.actions.map((a) => a.action)
+  assert.equal(log[0], 'property.unverify')
+  assert.equal(log.includes('property.verify'), true)
+  // The lister removes a paper
+  assert.equal((await owner.api('DELETE', `${path}/${up.body.document.id}`)).status, 200)
+  assert.equal((await owner.api('GET', path)).body.documents.length, 0)
+})

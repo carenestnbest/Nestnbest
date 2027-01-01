@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, Plus, Pencil, Trash2, ExternalLink, AlertCircle, CheckCircle2, ImageOff, ArrowLeft, X, Upload } from 'lucide-react'
+import { Building2, Plus, Pencil, Trash2, ExternalLink, AlertCircle, CheckCircle2, ImageOff, ArrowLeft, X, Upload, HardHat } from 'lucide-react'
+import { ProjectUpdatesManager } from './ProjectUpdates'
 import api, { fileUrl } from '../lib/api'
 import { projectLink } from '../lib/search'
 import { useLocations } from '../lib/locations'
@@ -46,6 +47,21 @@ const Field = ({ label, required, children }) => (
 const ProjectForm = ({ project, listings, onDone, onCancel }) => {
   const { popularCities, localitiesOf } = useLocations()
   const [form, setForm] = useState(() => (project ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, project[k] ?? EMPTY[k]])) } : EMPTY))
+  // Unit types with size and price: one row each, with an empty row ready to fill in
+  const [units, setUnits] = useState(() => [...(project?.units || []).map((u) => ({ name: u.name, area: u.area ?? '', price: u.price ?? '' })), { name: '', area: '', price: '' }])
+  const setUnit = (index, field, value) => setUnits((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+  const [paymentPlan, setPaymentPlan] = useState(project?.paymentPlan || '')
+  // A newly chosen brochure file, or a request to remove the one already uploaded
+  const [brochure, setBrochure] = useState({ file: null, remove: false })
+  const chooseBrochure = (event) => {
+    const file = event.target.files[0]
+    event.target.value = ''
+    if (!file) return
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setError('The brochure must be a PDF file.')
+    if (file.size > 10 * 1024 * 1024) return setError('The brochure must be 10 MB or smaller.')
+    setError('')
+    setBrochure({ file, remove: false })
+  }
   const [priceMin, setPriceMin] = useState(() => splitPrice(project?.priceMin))
   const [priceMax, setPriceMax] = useState(() => splitPrice(project?.priceMax))
   const [attached, setAttached] = useState(() => listings.filter((l) => project && l.projectId === project.id).map((l) => l.id))
@@ -79,13 +95,25 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
     setBusy(true)
     setError('')
     try {
-      const body = { ...form, priceMin: joinPrice(priceMin), priceMax: joinPrice(priceMax), totalTowers: form.totalTowers || null, totalUnits: form.totalUnits || null }
+      const body = {
+        ...form, priceMin: joinPrice(priceMin), priceMax: joinPrice(priceMax), totalTowers: form.totalTowers || null, totalUnits: form.totalUnits || null,
+        units: units.filter((u) => u.name.trim()).map((u) => ({ name: u.name, area: u.area || null, price: u.price || null })),
+        paymentPlan,
+      }
       const saved = project ? (await api.put(`/projects/${project.id}`, body)).project : (await api.post('/projects', body)).project
       await api.put(`/projects/${saved.id}/listings`, { propertyIds: attached })
       if (newPhotos.length > 0) {
         const data = new FormData()
         newPhotos.forEach(({ file }) => data.append('images', file))
         await api.post(`/projects/${saved.id}/images`, data)
+      }
+      // The brochure: a new file replaces the old one; "Remove" takes it away
+      if (brochure.file) {
+        const data = new FormData()
+        data.append('brochure', brochure.file)
+        await api.post(`/projects/${saved.id}/brochure`, data)
+      } else if (brochure.remove && project?.hasBrochure) {
+        await api.delete(`/projects/${saved.id}/brochure`)
       }
       onDone(project ? 'Your changes were saved. The project is in review and will be live again once our team approves it.' : 'Your project was sent for review. It will be public once our team approves it.')
     } catch (err) {
@@ -151,6 +179,30 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
         <Field label="About the project"><textarea className={`${FIELD} mt-1.5`} rows={5} value={form.description} onChange={set('description')} maxLength={4000} placeholder="Location advantages, design, what makes it different" /></Field>
       </div>
 
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+        <h3 className="font-bold" style={{ color: NAVY }}>Unit types and prices</h3>
+        <p className="text-sm text-slate-500 mt-1 mb-4">One row for each kind of unit, for example 2 BHK, 950 sq.ft, 6500000. Leave the price empty to show "Price on request".</p>
+        <div className="space-y-3">
+          {units.map((unit, index) => (
+            <div key={index} className="grid grid-cols-2 sm:grid-cols-[1fr_9rem_11rem_auto] gap-2 items-center">
+              <input className={`${FIELD} col-span-2 sm:col-span-1`} value={unit.name} onChange={(e) => setUnit(index, 'name', e.target.value)} maxLength={40} placeholder="Unit type, e.g. 2 BHK" aria-label={`Unit type ${index + 1}`} />
+              <input type="number" min="0" className={FIELD} value={unit.area} onChange={(e) => setUnit(index, 'area', e.target.value)} placeholder="Size (sq.ft)" aria-label={`Size of unit type ${index + 1} in square feet`} />
+              <input type="number" min="0" className={FIELD} value={unit.price} onChange={(e) => setUnit(index, 'price', e.target.value)} placeholder="Price in ₹" aria-label={`Price of unit type ${index + 1} in rupees`} />
+              <button type="button" onClick={() => setUnits((rows) => (rows.length > 1 ? rows.filter((_, i) => i !== index) : [{ name: '', area: '', price: '' }]))}
+                className="col-span-2 sm:col-span-1 justify-self-start px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50" aria-label={`Remove unit type ${index + 1}`}>Remove</button>
+            </div>
+          ))}
+        </div>
+        {units.length < 30 && (
+          <button type="button" onClick={() => setUnits((rows) => [...rows, { name: '', area: '', price: '' }])} className="mt-3 text-sm font-semibold text-[#1E88E5] hover:underline">+ Add another unit type</button>
+        )}
+        <div className="mt-5">
+          <Field label="Payment plan">
+            <textarea className={`${FIELD} mt-1.5`} rows={3} value={paymentPlan} onChange={(e) => setPaymentPlan(e.target.value)} maxLength={1500} placeholder="E.g., 10% on booking, 80% linked to construction stages, 10% on possession." />
+          </Field>
+        </div>
+      </div>
+
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6 space-y-4">
         <h2 className="font-bold" style={{ color: NAVY }}>Location</h2>
         <div className="grid sm:grid-cols-3 gap-4">
@@ -192,6 +244,27 @@ const ProjectForm = ({ project, listings, onDone, onCancel }) => {
               {name}
             </label>
           ))}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-6">
+        <h2 className="font-bold" style={{ color: NAVY }}>Brochure</h2>
+        <p className="text-sm text-slate-500 mt-1 mb-4">One PDF, up to 10 MB. Visitors sign in to download it, and each person who does appears in your Leads.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {brochure.file ? (
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 text-sm text-slate-700 max-w-full"><span className="truncate max-w-[14rem]">{brochure.file.name}</span> (new)</span>
+          ) : project?.hasBrochure && !brochure.remove ? (
+            <span className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-100 text-sm font-medium text-emerald-700"><CheckCircle2 size={14} /> A brochure is uploaded</span>
+          ) : (
+            <span className="text-sm text-slate-500">No brochure yet.</span>
+          )}
+          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+            <Upload size={14} /> {project?.hasBrochure || brochure.file ? 'Choose another PDF' : 'Choose a PDF'}
+            <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={chooseBrochure} />
+          </label>
+          {(brochure.file || (project?.hasBrochure && !brochure.remove)) && (
+            <button type="button" onClick={() => setBrochure({ file: null, remove: true })} className="text-sm font-semibold text-red-600 hover:underline">Remove</button>
+          )}
         </div>
       </div>
 
@@ -259,6 +332,7 @@ const ProjectsManager = () => {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState(null) // null = list, 'new' = empty form, or a project
+  const [updatesFor, setUpdatesFor] = useState(null) // the project whose construction updates are open
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -345,11 +419,16 @@ const ProjectsManager = () => {
                   <Pencil size={14} />
                   Edit
                 </button>
+                <button onClick={() => setUpdatesFor((open) => (open === p.id ? null : p.id))} aria-expanded={updatesFor === p.id} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  <HardHat size={14} />
+                  Construction updates
+                </button>
                 <button onClick={() => remove(p)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50">
                   <Trash2 size={14} />
                   Delete
                 </button>
               </div>
+              {updatesFor === p.id && <ProjectUpdatesManager projectId={p.id} live={p.status === 'live'} />}
             </div>
           </div>
         ))}
