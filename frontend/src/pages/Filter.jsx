@@ -257,7 +257,8 @@ const Filter = () => {
     setLoading(true)
     setError('')
     api
-      .get(`/properties?${address}`)
+      // "from=search" tells the server this is a person searching, for the team's search report
+      .get(`/properties?${address}${address ? '&' : ''}from=search`)
       .then(async (data) => {
         if (cancelled) return
         setResult(data)

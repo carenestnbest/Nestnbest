@@ -106,6 +106,40 @@ router.get('/stats/daily', async (req, res) => {
   res.json({ period: 30, days: rows, totals: { users: sum('users'), listings: sum('listings'), leads: sum('leads') } })
 })
 
+// GET /api/admin/reports/search?days=30 — the path from search to visit, what people search for,
+// and where a search finds little (so the team knows where to look for more listings)
+router.get('/reports/search', async (req, res) => {
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30
+  const since = `now() - make_interval(days => $1)`
+  const group = `type, lower(city), lower(locality), bedrooms`
+  const place = `type, min(city) AS city, min(locality) AS locality, bedrooms,
+                 count(*)::int AS searches, round(avg(results))::int AS "avgResults",
+                 count(*) FILTER (WHERE results = 0)::int AS "noResults"`
+  const [funnel, top, gaps, words] = await Promise.all([
+    query(
+      `SELECT (SELECT count(*)::int FROM search_log WHERE created_at > ${since}) AS searches,
+              (SELECT coalesce(sum(views), 0)::int FROM property_daily_views WHERE day > ((now() AT TIME ZONE 'Asia/Kolkata')::date - $1::int)) AS views,
+              (SELECT count(*)::int FROM leads WHERE created_at > ${since}) AS contacts,
+              (SELECT count(*)::int FROM visits WHERE created_at > ${since}) AS visits,
+              -- Searches are only counted since this feature was switched on
+              (SELECT min(created_at) FROM search_log) AS first_search`,
+      [days],
+    ),
+    query(`SELECT ${place} FROM search_log WHERE created_at > ${since} AND (city IS NOT NULL OR locality IS NOT NULL) GROUP BY ${group} ORDER BY searches DESC, city, locality LIMIT 15`, [days]),
+    // Searched at least twice, and on average fewer than three listings came back
+    query(`SELECT ${place} FROM search_log WHERE created_at > ${since} GROUP BY ${group} HAVING count(*) >= 2 AND avg(results) < 3 ORDER BY searches DESC, "avgResults" LIMIT 15`, [days]),
+    query(
+      `SELECT words, count(*)::int AS searches, round(avg(results))::int AS "avgResults" FROM search_log
+       WHERE created_at > ${since} AND words IS NOT NULL GROUP BY words ORDER BY searches DESC, words LIMIT 15`,
+      [days],
+    ),
+  ])
+  const { first_search: firstSearch, ...steps } = funnel.rows[0]
+  // Set when searching was not yet counted for the whole period, so the page can say so
+  const countedSince = firstSearch && new Date(firstSearch) > new Date(Date.now() - days * 86_400_000) ? firstSearch : null
+  res.json({ days, funnel: steps, searchesCountedSince: countedSince, top: top.rows, gaps: gaps.rows, words: words.rows })
+})
+
 // GET /api/admin/stats
 router.get('/stats', async (req, res) => {
   const [properties, users, today, inbox] = await Promise.all([

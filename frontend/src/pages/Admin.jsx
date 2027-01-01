@@ -40,6 +40,7 @@ import {
   History,
   Megaphone,
   SlidersHorizontal,
+  BarChart3,
   MailCheck,
   Star,
   ClipboardList,
@@ -53,6 +54,7 @@ import ListingPapers from '../components/ListingPapers'
 import AnnouncementAdmin from '../components/AnnouncementAdmin'
 import SiteSettings from '../components/SiteSettings'
 import EmailWording from '../components/EmailWording'
+import SearchReport from '../components/SearchReport'
 import RequirementsAdmin from '../components/RequirementsAdmin'
 
 const NAVY = '#193C06'
@@ -1513,6 +1515,7 @@ const Admin = () => {
     { id: 'requirements', label: 'Requirements', icon: ClipboardList },
     { id: 'messages', label: 'Messages', icon: Mail },
     { id: 'blog', label: 'Blog', icon: FileText },
+    { id: 'search', label: 'Search report', icon: BarChart3 },
     ...(isAdmin ? [{ id: 'users', label: 'Users', icon: Users }, { id: 'cities', label: 'Cities', icon: MapPin }, { id: 'announcement', label: 'Announcement', icon: Megaphone }, { id: 'emails', label: 'Emails', icon: MailCheck }, { id: 'settings', label: 'Settings', icon: SlidersHorizontal }, { id: 'activity', label: 'Activity', icon: History }] : []),
   ]
   // The open screen lives in the address (/admin?tab=reports) so a refresh keeps it
@@ -1638,6 +1641,7 @@ const Admin = () => {
           {tab === 'reports' && <ReportsTab />}
           {tab === 'reviews' && <ReviewsAdmin />}
           {tab === 'announcement' && isAdmin && <AnnouncementAdmin />}
+          {tab === 'search' && <SearchReport />}
           {tab === 'emails' && isAdmin && <EmailWording />}
           {tab === 'settings' && isAdmin && <SiteSettings />}
           {tab === 'requirements' && <RequirementsAdmin />}

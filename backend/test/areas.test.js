@@ -207,3 +207,47 @@ test('narrower area pages: "2 BHK for rent in Sector 62" has its own listings, t
   assert.equal(sitemap.includes('/for/1-bhk-for-sale'), false)
   assert.equal(sitemap.includes('/for/plots-for-sale'), false)
 })
+
+test('the search report: searches are counted, with the path to a visit and the gaps', async () => {
+  await pool.query('TRUNCATE search_log')
+  const api = await owner()
+  const id = await live(api, { title: 'Rent 2 BHK', listingFor: 'rent', price: '25', priceUnit: 'Thousand', bedrooms: '2', subType: 'Flats / Apartments' })
+  const search = (address, headers = {}) => fetch(`${base}/properties?${address}`, { headers })
+  const settled = () => new Promise((done) => setTimeout(done, 200))
+
+  // Counted: a person's first page on the search page. Not counted: home page rows, page 2, robots.
+  await search('type=rent&city=Noida&locality=Sector+62,Sector+6&bedrooms=3,2&from=search')
+  await search('type=rent&city=noida&locality=sector+62&bedrooms=2,3&from=search')
+  for (let i = 0; i < 3; i += 1) await search('type=buy&city=Noida&locality=Sector+137&q=Pent+House&from=search')
+  await search('type=rent&city=Noida')
+  await search('type=rent&city=Noida&from=search&page=2')
+  await search('type=rent&city=Noida&from=search', { 'User-Agent': 'Googlebot/2.1' })
+  await settled()
+
+  // A view, a contact and a visit request
+  const buyerApi = client()
+  counter += 1
+  await buyerApi('POST', '/auth/register', { firstName: 'Meena', lastName: 'Rao', email: `area${counter}@example.com`, countryCode: '+91', phone: `91${String(10000000 + counter)}`, password: 'correct-horse-9', role: 'buyer' })
+  await buyerApi('GET', `/properties/${id}`)
+  assert.equal((await buyerApi('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })).status, 201)
+
+  // Staff only
+  assert.equal((await buyerApi('GET', '/admin/reports/search')).status, 403)
+  await pool.query(`UPDATE users SET role = 'moderator' WHERE email = $1`, [`area${counter}@example.com`])
+  const report = (await buyerApi('GET', '/admin/reports/search?days=7')).body
+  assert.equal(report.days, 7)
+  assert.equal(report.funnel.searches, 5)
+  assert.equal(report.funnel.views >= 1, true)
+  assert.equal(report.funnel.contacts, 1)
+  assert.equal(report.funnel.visits, 0)
+  assert.equal(typeof report.searchesCountedSince, 'string')
+  assert.deepEqual(Object.keys(report.funnel), ['searches', 'views', 'contacts', 'visits'])
+
+  // Two spellings of the same search are one line; it found the one listing both times
+  assert.deepEqual(report.top.map((r) => [r.locality, r.type, r.bedrooms, r.searches, r.avgResults, r.noResults]),
+    [['Sector 137', 'buy', null, 3, 0, 3], ['Sector 62', 'rent', '2,3', 2, 1, 0]])
+  // Both were searched at least twice and found fewer than three listings
+  assert.deepEqual(report.gaps.map((r) => r.locality), ['Sector 137', 'Sector 62'])
+  assert.deepEqual(report.words, [{ words: 'pent house', searches: 3, avgResults: 0 }])
+  assert.equal((await buyerApi('GET', '/admin/reports/search?days=500')).body.days, 30)
+})

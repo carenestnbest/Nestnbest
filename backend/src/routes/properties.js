@@ -1,4 +1,5 @@
 // Post and manage property listings — SRS module M4
+import { isCountedSearch, logSearch } from '../services/searchLog.js'
 import { Router } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
@@ -408,6 +409,8 @@ router.get('/', async (req, res) => {
     query(`SELECT count(*)::int AS count ${search.from}`, search.params),
     query(`SELECT p.* ${search.from} ORDER BY ${search.orderBy} ${search.limit}`, search.params),
   ])
+  // Remembered for the search report; never holds up or breaks the search itself
+  if (isCountedSearch(req)) logSearch(req.query, total.rows[0].count).catch((err) => console.error('Could not note a search:', err.message))
   const images = await loadImages(found.rows.map((r) => r.id))
   res.json({
     properties: found.rows.map((r) => toCard(r, images.get(r.id))),
