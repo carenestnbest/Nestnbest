@@ -35,7 +35,7 @@ import LocalityPicker from '../components/LocalityPicker'
 import SearchShortcuts from '../components/SearchShortcuts'
 import { readRecentSearches, rememberSearch, clearRecentSearches } from '../lib/recentSearches'
 import HeartButton from '../components/HeartButton'
-import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType } from '../lib/search'
+import { TYPES, SORTS, FILTERS, filtersFor, listOf, propertyLink, withType, readSentence } from '../lib/search'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -52,6 +52,28 @@ const QUICK_FILTERS = [
 ]
 // Entrance directions many buyers who follow Vastu look for first; one tap ticks all three under Facing
 const VASTU_FACING = ['East', 'North', 'North-East']
+// Says back, in plain words, what was understood from a typed sentence
+const rupeesShort = (n) => (n >= 1e7 ? `₹${Number((n / 1e7).toFixed(2))} Cr` : n >= 1e5 ? `₹${Number((n / 1e5).toFixed(2))} Lakh` : `₹${Number(n).toLocaleString('en-IN')}`)
+const sentenceWords = (found) => {
+  const spaced = (v) => String(v).replace(/,/g, ', ')
+  const [low, high] = String(found.price || '').split('-').map((v) => Number(v) || 0)
+  return [
+    found.type && TYPES.find((t) => t.id === found.type)?.label,
+    found.for && `for ${found.for}`,
+    found.bedrooms && `${spaced(found.bedrooms)} BHK`,
+    found.category && spaced(found.category),
+    found.price && (low && high ? `${rupeesShort(low)} to ${rupeesShort(high)}` : high ? `up to ${rupeesShort(high)}` : `from ${rupeesShort(low)}`),
+    found.locality,
+    found.q,
+    found.city,
+    found.furnishing && spaced(found.furnishing).toLowerCase(),
+    found.amenities && `with ${spaced(found.amenities).toLowerCase()}`,
+    found.facing && `${spaced(found.facing)} facing`,
+    found.verified && 'verified only',
+    found.direct && 'direct from owner',
+    found.photos && 'with photos',
+  ].filter(Boolean).join(' · ')
+}
 
 const optionsOf = (filter, type, rentOrSale) =>
   typeof filter.options === 'function' ? filter.options(type, rentOrSale) : filter.options
@@ -256,8 +278,24 @@ const Filter = () => {
   const addressText = params.get('q') || ''
   useEffect(() => setText(addressText), [addressText])
   // Search shortly after typing stops
+  // A sentence such as "3 BHK in Sector 62 under 80 lakh" is not searched as text: the visitor
+  // presses Enter (or the button) and it becomes filters (S1)
+  const sentence = text.trim() !== addressText ? readSentence(text) : null
+  const applySentence = (event) => {
+    event?.preventDefault()
+    const found = readSentence(text)
+    if (!found) return setValue('q', text.trim())
+    const next = new URLSearchParams()
+    // Keep the kind of search the visitor was on unless the sentence names another
+    next.set('type', found.type || type || 'buy')
+    Object.entries(found).forEach(([name, value]) => { if (name !== 'type' && value) next.set(name, value) })
+    setText(found.q || '')
+    return setParams(next, { preventScrollReset: true })
+  }
   useEffect(() => {
     if (text.trim() === addressText) return undefined
+    // Wait for Enter when the text reads as a sentence with filters in it
+    if (readSentence(text)) return undefined
     const timer = setTimeout(() => setValue('q', text.trim()), 500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -516,17 +554,20 @@ const Filter = () => {
           <div className="flex-1 min-w-0">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
               <div className="flex flex-col sm:flex-row gap-4">
-                <div className="flex-1 relative">
+                <form onSubmit={applySentence} className="flex-1 relative">
                   <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="search"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    aria-label="Search by sector, locality, project or PIN code"
-                    placeholder="Sector, locality, project or PIN code"
+                    aria-label="Search by sector, locality or project, or describe what you want"
+                    placeholder="Sector or project, or type: 3 BHK in Sector 62 under 80 lakh"
                     className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all duration-200"
                   />
-                </div>
+                  {sentence && (
+                    <button type="submit" className="absolute right-2 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg text-white text-xs font-semibold bg-[#193C06]">Search</button>
+                  )}
+                </form>
                 <div className="relative">
                   <MapPin size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
                   <select
@@ -553,6 +594,14 @@ const Filter = () => {
                 />
               </div>
             </div>
+
+            {sentence ? (
+              <p className="-mt-2 mb-4 px-1 text-sm text-slate-600" role="status">
+                Press <span className="font-semibold">Enter</span> to search for: <span className="font-semibold text-slate-800">{sentenceWords(sentence)}</span>
+              </p>
+            ) : !text && chips.length === 0 && (
+              <p className="-mt-2 mb-4 px-1 text-xs text-slate-400">Tip: you can type what you want in plain words, for example "3 BHK flat in Sector 62 under 80 lakh with parking", and press Enter.</p>
+            )}
 
             <SearchShortcuts
               recent={recent.filter((r) => r.query !== searchKey)}
