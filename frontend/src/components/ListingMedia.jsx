@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Play, X, Maximize2 } from 'lucide-react'
+import { Play, X, Maximize2, Rotate3d, ExternalLink } from 'lucide-react'
 import { fileUrl } from '../lib/api'
 
 // Floor plan drawings of a listing: small pictures that open full screen
@@ -59,6 +59,37 @@ export const VideoTour = ({ videoId, title }) => {
           <span className="text-xs text-white/60">Plays from YouTube</span>
         </button>
       )}
+    </div>
+  )
+}
+
+// A 360° walk-through made on Kuula or Matterport. Like the video, nothing is loaded from the
+// other site until the visitor asks for it.
+export const VirtualTour = ({ url, title }) => {
+  const [open, setOpen] = useState(false)
+  const from = url.includes('matterport.com') ? 'Matterport' : 'Kuula'
+  return (
+    <div>
+      <div className="relative w-full rounded-xl overflow-hidden bg-slate-900 aspect-video">
+        {open ? (
+          <iframe
+            src={url}
+            title={`360° tour of ${title}`}
+            allow="xr-spatial-tracking; gyroscope; accelerometer; fullscreen"
+            allowFullScreen
+            className="absolute inset-0 w-full h-full"
+          />
+        ) : (
+          <button type="button" onClick={() => setOpen(true)} aria-label={`Open the 360° tour of ${title}`} className="absolute inset-0 w-full h-full flex flex-col items-center justify-center gap-3 text-white hover:bg-white/5">
+            <span className="w-16 h-16 rounded-full bg-white/95 flex items-center justify-center shadow-lg"><Rotate3d size={28} className="text-[#193C06]" /></span>
+            <span className="text-sm font-semibold">Look around in 360°</span>
+            <span className="text-xs text-white/60">Opens from {from}</span>
+          </button>
+        )}
+      </div>
+      <a href={url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1.5 mt-3 text-sm font-semibold text-[#1E88E5] hover:underline">
+        <ExternalLink size={14} />Open the tour in a new tab
+      </a>
     </div>
   )
 }

@@ -54,8 +54,11 @@ export const sendSearchAlerts = async () => {
     await sendEmail({
       to: search.email,
       notify: { kind: 'searches', link: `/filter?${search.query}`, body: lines.slice(0, 2).map((l) => l.slice(2)).join('; ') },
-      subject: `${total} new ${total === 1 ? 'property' : 'properties'} for your search "${search.name}"`,
-      text: `Hi ${search.first_name},\n\nNew on Nestnbest for your saved search "${search.name}":\n\n${lines.join('\n')}${total > lines.length ? `\n...and ${total - lines.length} more` : ''}\n\nSee them all: ${config.appUrl}/filter?${search.query}\n\nTo stop these emails, switch off alerts for this search: ${config.appUrl}/account?tab=searches`,
+      wording: ['search.alert', {
+        name: search.first_name, search: search.name, count: `${total} new ${total === 1 ? 'property' : 'properties'}`,
+        list: `${lines.join('\n')}${total > lines.length ? `\n...and ${total - lines.length} more` : ''}`,
+        link: `${config.appUrl}/filter?${search.query}`, settings: `${config.appUrl}/account?tab=searches`,
+      }],
     }).then(() => { sent += 1 }).catch((err) => console.error('Could not send a search alert:', err.message))
   }
   return sent

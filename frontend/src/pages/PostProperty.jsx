@@ -358,7 +358,7 @@ const ToggleField = ({ label, icon: Icon, value, onChange }) => (
 const CORE_FIELDS = [
   'title', 'description', 'subType', 'country', 'pincode', 'state', 'district', 'city', 'locality',
   'neighbourhood', 'projectName', 'builderName', 'societyName', 'towerBlock', 'floorNumber', 'totalFloors',
-  'videoUrl', 'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
+  'videoUrl', 'tourUrl', 'reraId', 'bedrooms', 'bathrooms', 'balconies', 'furnishing', 'facing', 'possession', 'ownershipType',
   'constructionStatus', 'postedBy', 'saleType', 'price', 'priceUnit', 'priceNegotiable', 'securityDeposit',
   'superArea', 'builtUpArea', 'areaUnit', 'contactName', 'contactPhone', 'contactEmail', 'contactTime',
 ]
@@ -413,6 +413,7 @@ const PostPropertyForm = ({ editId }) => {
     neighbourhood: '',
     projectName: '',
     videoUrl: '',
+    tourUrl: '',
     reraId: '',
     builderName: '',
     societyName: '',
@@ -1853,6 +1854,19 @@ const PostPropertyForm = ({ editId }) => {
               className="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
             />
             <p className="text-xs text-slate-500 mt-2">Upload a short video of the property to YouTube and paste its link here. Buyers can play it on your listing page.</p>
+          </div>
+
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+            <Label>360° tour link (optional)</Label>
+            <input
+              type="url"
+              name="tourUrl"
+              value={formData.tourUrl || ''}
+              onChange={handleChange}
+              placeholder="https://kuula.co/share/... or https://my.matterport.com/show/?m=..."
+              className="w-full px-4 py-3.5 rounded-xl border border-slate-200 focus:border-[#1E88E5] focus:ring-2 focus:ring-[#1E88E5]/20 outline-none transition-all duration-200"
+            />
+            <p className="text-xs text-slate-500 mt-2">If you made a 360° walk-through of the property on Kuula or Matterport, paste its share link here. Buyers can look around every room from your listing page.</p>
           </div>
 
           <div className="p-5 rounded-2xl border border-slate-200 bg-white">

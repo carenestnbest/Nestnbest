@@ -1,4 +1,7 @@
 import React, { useState, useEffect } from 'react'
+import ChatBox from './ChatBox'
+import TeamPanel from './TeamPanel'
+import { useAuth } from '../context/AuthContext'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
 import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer } from 'lucide-react'
@@ -30,7 +33,15 @@ const whatsappNumber = (phone) => {
   return digits.length === 10 ? `91${digits}` : digits
 }
 
-const Lead = ({ lead, onChange }) => {
+// What the lister sends to a team member on WhatsApp about one lead
+const handOver = (lead) => [
+  `Lead from Nestnbest: ${lead.buyer.name}`,
+  lead.buyer.phone && `Phone: ${lead.buyer.phone}`,
+  `About: ${lead.propertyTitle}`,
+  lead.message && `Message: ${lead.message}`,
+].filter(Boolean).join('\n')
+
+const Lead = ({ lead, onChange, team }) => {
   const [notes, setNotes] = useState(lead.notes)
   const [saving, setSaving] = useState('')
   const [saved, setSaved] = useState(false)
@@ -41,7 +52,7 @@ const Lead = ({ lead, onChange }) => {
     setError('')
     try {
       const { lead: updated } = await api.patch(`/leads/${lead.id}`, change)
-      onChange(updated, what === 'status')
+      onChange(updated, what === 'status' || what === 'team')
       if (what === 'notes') {
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
@@ -147,6 +158,26 @@ const Lead = ({ lead, onChange }) => {
           {saving === 'block' ? 'Please wait...' : lead.blocked ? 'Unblock' : 'Block this person'}
         </button>
       </div>
+      {team && team.members.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mt-4 text-sm">
+          <label htmlFor={`give-${lead.id}`} className="font-semibold text-slate-600">Give this lead to</label>
+          <select id={`give-${lead.id}`} value={lead.assignedTo?.id || ''} disabled={saving === 'team'}
+            onChange={(e) => save({ assignedTo: e.target.value || null }, 'team')}
+            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 focus:outline-none focus:border-[#1E88E5]">
+            <option value="">Nobody (I follow up)</option>
+            {team.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          {lead.assignedTo && (
+            // A button, not a link: some ad blockers hide links that open WhatsApp with a ready message
+            <button type="button" data-hand-over
+              onClick={() => window.open(`https://wa.me/${whatsappNumber(lead.assignedTo.phone)}?text=${encodeURIComponent(handOver(lead))}`, '_blank', 'noopener')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white font-medium text-slate-700 hover:bg-slate-50">
+              <MessageCircle size={14} className="text-emerald-600" />Send to {lead.assignedTo.name.split(' ')[0]} on WhatsApp
+            </button>
+          )}
+        </div>
+      )}
+      <ChatBox leadId={lead.id} unread={lead.unreadMessages} />
       {lead.blocked && (
         <p className="mt-3 px-4 py-2.5 rounded-xl bg-red-50 border border-red-100 text-xs font-medium text-red-700">
           You have blocked this person. They cannot send you enquiries, see your number or book visits on your listings.
@@ -193,19 +224,36 @@ const LeadsInbox = () => {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
+  // Builders and consultants can keep a team and give leads to its people
+  const { user } = useAuth()
+  const hasTeam = ['builder', 'consultant', 'admin'].includes(user?.role)
+  const [team, setTeam] = useState(null)
+  // '' = everyone, 'none' = given to nobody, or the id of one person
+  const [member, setMember] = useState('')
+  useEffect(() => {
+    if (hasTeam) api.get('/team').then(setTeam).catch(() => {})
+  }, [hasTeam])
+  const onTeam = (next) => {
+    setTeam(next)
+    if (member && member !== 'none' && !next.members.some((m) => m.id === member)) setMember('')
+    setReload((n) => n + 1)
+  }
 
   useEffect(() => {
     let cancelled = false
     api
-      .get(`/leads?status=${status}&page=${page}`)
+      .get(`/leads?status=${status}&page=${page}${member ? `&member=${member}` : ''}`)
       .then((res) => { if (!cancelled) { setData(res); setError('') } })
       .catch((err) => { if (!cancelled) setError(err.message) })
     return () => { cancelled = true }
-  }, [status, page, reload])
+  }, [status, page, reload, member])
 
   const onChange = (updated, statusChanged) => {
     setData((current) => ({ ...current, leads: current.leads.map((l) => (l.id === updated.id ? updated : l)) }))
-    if (statusChanged) setReload((n) => n + 1) // refresh the counts on the filter buttons
+    if (statusChanged) {
+      setReload((n) => n + 1) // refresh the counts on the filter buttons
+      if (hasTeam) api.get('/team').then(setTeam).catch(() => {})
+    }
   }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
@@ -229,6 +277,19 @@ const LeadsInbox = () => {
           <DownloadButton path={`/leads/export.csv${status === 'all' ? '' : `?status=${status}`}`} />
         )}
       </div>
+
+      {hasTeam && team && <TeamPanel team={team} onTeam={onTeam} />}
+      {hasTeam && team?.members.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
+          <span className="font-semibold text-slate-500">Show the leads of:</span>
+          {[['', 'Everyone'], ['none', 'Not given to anyone'], ...team.members.map((m) => [m.id, m.name])].map(([id, label]) => (
+            <button key={id || 'all'} type="button" onClick={() => { setMember(id); setPage(1) }} aria-pressed={member === id}
+              className={`px-3 py-1.5 rounded-full border font-medium ${member === id ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 mb-6">
         {filters.map((f) => (
@@ -258,16 +319,27 @@ const LeadsInbox = () => {
       {!data && !error && <div className="h-40 rounded-2xl bg-slate-100 animate-pulse" />}
 
       <div className="space-y-4">
-        {data?.leads.map((lead) => <Lead key={lead.id} lead={lead} onChange={onChange} />)}
+        {data?.leads.map((lead) => <Lead key={lead.id} lead={lead} onChange={onChange} team={hasTeam ? team : null} />)}
       </div>
 
       {data && data.leads.length === 0 && (
         <div className="text-center py-16">
           <Users size={64} className="mx-auto text-slate-300 mb-4" />
-          <h3 className="text-xl font-semibold text-slate-600 mb-2">{status === 'all' ? 'No leads yet' : 'No leads with this status'}</h3>
-          <p className="text-slate-400 max-w-md mx-auto">
-            {status === 'all' ? 'When a buyer sends an enquiry or asks for your number on a live listing, they appear here.' : 'Choose another status above.'}
-          </p>
+          {member && member !== 'none' ? (
+            <>
+              {/* Looking at one person's leads, and they have none (with this status) */}
+              <h3 className="text-xl font-semibold text-slate-600 mb-2">No leads given to {team?.members.find((m) => m.id === member)?.name || 'this person'}{status === 'all' ? ' yet' : ' with this status'}</h3>
+              <p className="text-slate-400 max-w-md mx-auto">To give them one: show everyone's leads, then use the "Give this lead to" box inside a lead.</p>
+              <button type="button" onClick={() => { setMember(''); setStatus('all'); setPage(1) }} className="mt-5 px-5 py-2.5 rounded-xl text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>Show everyone's leads</button>
+            </>
+          ) : (
+            <>
+              <h3 className="text-xl font-semibold text-slate-600 mb-2">{status !== 'all' ? 'No leads with this status' : member === 'none' ? 'Every lead is given to someone' : 'No leads yet'}</h3>
+              <p className="text-slate-400 max-w-md mx-auto">
+                {status !== 'all' ? 'Choose another status above.' : member === 'none' ? 'There is no lead left without a person.' : 'When a buyer sends an enquiry or asks for your number on a live listing, they appear here.'}
+              </p>
+            </>
+          )}
         </div>
       )}
 

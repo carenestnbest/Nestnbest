@@ -56,10 +56,11 @@ const ShareShortlist = () => {
             <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}{copied ? 'Copied' : 'Copy'}
             </button>
-            <a href={`https://wa.me/?text=${encodeURIComponent(`Properties I saved on Nestnbest: ${link}`)}`} target="_blank" rel="noreferrer"
+            {/* A button, not a link: some ad blockers hide links that open WhatsApp with a ready message */}
+            <button type="button" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Properties I saved on Nestnbest: ${link}`)}`, '_blank', 'noopener')}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               <MessageCircle size={15} className="text-emerald-600" />WhatsApp
-            </a>
+            </button>
             <button type="button" onClick={() => run(() => api.delete('/me/shortlist/share'))} disabled={busy} className="px-2 py-2 text-sm font-semibold text-red-600 hover:underline disabled:opacity-50">
               Stop sharing
             </button>

@@ -11,7 +11,7 @@ import { ApiError } from '../middleware/errors.js'
 const router = Router()
 
 // Must match NOTIFICATION_KINDS in services/notifier.js
-const KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements', 'reviews', 'requests']
+const KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements', 'reviews', 'requests', 'messages']
 
 // The pass inside an email link. It has no end date: an old email must still be able to stop the emails.
 export const unsubscribeToken = (userId, kind) => jwt.sign({ sub: userId, kind, purpose: 'unsubscribe' }, config.jwtSecret)

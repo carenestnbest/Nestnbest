@@ -1,6 +1,7 @@
 // The lister's leads inbox — SRS F7.7 and F7.8.
 // A lead is one buyer on one listing; the owner sets a status and keeps private notes.
 import { responseOf } from '../services/responseTime.js'
+import { unreadByLead } from './chats.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { query } from '../db/pool.js'
@@ -18,8 +19,10 @@ const SELECT = `
   SELECT l.*, b.email AS buyer_email,
          EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.blocker_id = l.owner_id AND ub.blocked_id = l.buyer_id) AS buyer_blocked,
          p.category, p.listing_for, p.status AS property_status, p.title AS current_title,
-         pr.name AS project_name, pr.status AS project_status
+         pr.name AS project_name, pr.status AS project_status,
+         tm.name AS member_name, tm.phone AS member_phone
   FROM leads l
+  LEFT JOIN team_members tm ON tm.id = l.assigned_to
   JOIN users b ON b.id = l.buyer_id
   LEFT JOIN properties p ON p.id = l.property_id
   LEFT JOIN projects pr ON pr.id = l.project_id`
@@ -32,6 +35,8 @@ const toLead = (row) => ({
   buyer: { name: row.buyer_name, phone: row.buyer_phone, email: row.buyer_email },
   // This lister has blocked the person: nothing new from them arrives
   blocked: row.buyer_blocked,
+  // The person of the lister's team who follows this lead up, if any
+  assignedTo: row.assigned_to && row.member_name ? { id: row.assigned_to, name: row.member_name, phone: row.member_phone } : null,
   enquiredAt: row.enquired_at,
   phoneViewedAt: row.phone_viewed_at,
   whatsappAt: row.whatsapp_at,
@@ -49,23 +54,35 @@ const toLead = (row) => ({
 
 // GET /api/leads?status=all&page=1 — my leads, the most recently active first
 router.get('/', async (req, res) => {
-  const { status, page } = z
-    .object({ status: z.enum([...LEAD_STATUSES, 'all']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1) })
+  const { status, page, member } = z
+    .object({
+      status: z.enum([...LEAD_STATUSES, 'all']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1),
+      // One person of the team, or 'none' for the leads given to nobody
+      member: z.uuid().or(z.literal('none')).optional(),
+    })
     .parse(req.query)
+  const mine = member === 'none' ? 'AND assigned_to IS NULL' : member ? 'AND assigned_to = $2' : ''
 
-  const byStatus = await query('SELECT status, count(*)::int AS count FROM leads WHERE owner_id = $1 GROUP BY status', [req.user.id])
+  const byStatus = await query(`SELECT status, count(*)::int AS count FROM leads WHERE owner_id = $1 ${mine} GROUP BY status`, member && member !== 'none' ? [req.user.id, member] : [req.user.id])
   const counts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]))
   byStatus.rows.forEach((r) => { counts[r.status] = r.count })
   counts.all = Object.values(counts).reduce((a, b) => a + b, 0)
 
   const params = [req.user.id]
-  if (status !== 'all') params.push(status)
+  const where = ['l.owner_id = $1']
+  if (status !== 'all') { params.push(status); where.push(`l.status = $${params.length}`) }
+  if (member === 'none') where.push('l.assigned_to IS NULL')
+  else if (member) { params.push(member); where.push(`l.assigned_to = $${params.length}`) }
   const { rows } = await query(
-    `${SELECT} WHERE l.owner_id = $1 ${status === 'all' ? '' : 'AND l.status = $2'}
+    `${SELECT} WHERE ${where.join(' AND ')}
      ORDER BY l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )
-  res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id) })
+  const unread = await unreadByLead(req.user.id, rows.map((r) => r.id))
+  res.json({
+    leads: rows.map((r) => ({ ...toLead(r), unreadMessages: unread.get(r.id) || 0 })),
+    counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id),
+  })
 })
 
 const STATUS_LABELS = { new: 'New', contacted: 'Contacted', visit_planned: 'Visit planned', closed: 'Deal closed', lost: 'Not interested' }
@@ -77,6 +94,7 @@ const LEAD_COLUMNS = [
   { title: 'Status', value: (r) => STATUS_LABELS[r.status] || r.status },
   { title: 'Message', value: (r) => r.message },
   { title: 'Your notes', value: (r) => r.notes },
+  { title: 'Given to', value: (r) => r.member_name },
   { title: 'First contact', value: (r) => r.created_at },
   { title: 'Sent enquiry', value: (r) => r.enquired_at },
   { title: 'Saw phone number', value: (r) => r.phone_viewed_at },
@@ -97,22 +115,31 @@ router.get('/export.csv', async (req, res) => {
   sendCsv(res, 'leads', LEAD_COLUMNS, rows)
 })
 
-// PATCH /api/leads/:id  { status?, notes? }
+// PATCH /api/leads/:id  { status?, notes?, assignedTo? }
 router.patch('/:id', async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Lead not found.', 'not_found')
   const data = z
-    .object({ status: z.enum(LEAD_STATUSES).optional(), notes: z.string().trim().max(2000, 'Please keep notes under 2000 characters').optional() })
-    .refine((d) => d.status !== undefined || d.notes !== undefined, 'Nothing to change')
+    .object({
+      status: z.enum(LEAD_STATUSES).optional(), notes: z.string().trim().max(2000, 'Please keep notes under 2000 characters').optional(),
+      // A person of my team, or null to take the lead back
+      assignedTo: z.uuid().nullable().optional(),
+    })
+    .refine((d) => d.status !== undefined || d.notes !== undefined || d.assignedTo !== undefined, 'Nothing to change')
     .parse(req.body)
+  if (data.assignedTo) {
+    const member = await query('SELECT 1 FROM team_members WHERE id = $1 AND owner_id = $2', [data.assignedTo, req.user.id])
+    if (!member.rows[0]) throw new ApiError(400, 'This person is not in your team.', 'not_in_team')
+  }
 
   // updated_at is left alone: it orders the inbox by what the buyer did last, not by the owner's own notes
   const updated = await query(
     `UPDATE leads SET
        -- The first time a lead leaves "New" is when the lister answered it
        first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' AND $1::text IS NOT NULL AND $1::text <> 'new' THEN now() ELSE first_response_at END,
-       status = coalesce($1::text, status), notes = coalesce($2, notes)
+       status = coalesce($1::text, status), notes = coalesce($2, notes),
+       assigned_to = CASE WHEN $5::boolean THEN $6::uuid ELSE assigned_to END
      WHERE id = $3 AND owner_id = $4 RETURNING id`,
-    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id],
+    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id, data.assignedTo !== undefined, data.assignedTo ?? null],
   )
   if (!updated.rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
   const { rows } = await query(`${SELECT} WHERE l.id = $1`, [req.params.id])

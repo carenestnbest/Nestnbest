@@ -37,7 +37,7 @@ import {
 } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
-import { FloorPlans, VideoTour } from '../components/ListingMedia'
+import { FloorPlans, VideoTour, VirtualTour } from '../components/ListingMedia'
 import PriceHistory from '../components/PriceHistory'
 import PriceMeter from '../components/PriceMeter'
 import FacingCompass, { isKnownFacing, VASTU_PREFERRED } from '../components/FacingCompass'
@@ -409,6 +409,14 @@ const PropertyPage = () => {
               <div className="no-print">
                 <SectionCard eyebrow="Video" title="Video tour">
                   <VideoTour key={p.videoId} videoId={p.videoId} title={p.title} />
+                </SectionCard>
+              </div>
+            )}
+
+            {p.tourUrl && (
+              <div className="no-print">
+                <SectionCard eyebrow="360°" title="360° tour">
+                  <VirtualTour key={p.tourUrl} url={p.tourUrl} title={p.title} />
                 </SectionCard>
               </div>
             )}

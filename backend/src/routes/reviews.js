@@ -104,8 +104,7 @@ router.post('/', requireAuth, async (req, res) => {
     sendEmail({
       to: to.email,
       notify: { kind: 'reviews', link: `/lister/${lister.id}`, title: `You have a new ${data.rating}-star review`, body: data.comment },
-      subject: `You have a new ${data.rating}-star review on Nestnbest`,
-      text: `Hi ${to.first_name},\n\nSomeone who contacted you on Nestnbest has reviewed you: ${data.rating} out of 5 stars.\n\n"${data.comment}"\n\nSee your profile page: ${config.appUrl.replace(/\/$/, '')}/lister/${lister.id}\n\nIf a review breaks our rules (abuse, false claims, not a real customer), tell us from the Contact page and our team will look at it.`,
+      wording: ['review.new', { name: to.first_name, stars: data.rating, comment: data.comment, link: `${config.appUrl.replace(/\/$/, '')}/lister/${lister.id}` }],
     }).catch((err) => console.error('Could not tell the lister about a review:', err.message))
   }
   res.status(before.rows[0] ? 200 : 201).json({ mine: rows[0], rating: await ratingOf(lister.id) })

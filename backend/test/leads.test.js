@@ -382,3 +382,96 @@ test('response time: counted from the first time a lead leaves New, and shown on
   await owner.api('PATCH', `/leads/${third.id}`, { status: 'contacted' })
   assert.equal(await page(), 'within a few hours')
 })
+
+test('messages: the buyer and the lister write to each other about a lead, and nobody else can read', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const id = await post(owner)
+  const buyer = await signUp('buyer', 'Meena')
+  const stranger = await signUp('buyer', 'Other')
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  const lead = (await owner.api('GET', '/leads')).body.leads[0]
+  assert.equal(lead.unreadMessages, 0)
+  testOutbox.length = 0
+  const chat = `/chats/${lead.id}`
+
+  // Only the two people of the lead
+  assert.equal((await stranger.api('GET', chat)).status, 404)
+  assert.equal((await stranger.api('POST', chat, { body: 'Hello' })).status, 404)
+  assert.equal((await owner.api('GET', '/chats/not-a-lead')).status, 404)
+  assert.equal((await buyer.api('POST', chat, { body: '   ' })).status, 400)
+
+  // The buyer writes twice: the lister is emailed once, and sees two unread
+  assert.equal((await buyer.api('POST', chat, { body: 'Can I visit on Sunday?' })).status, 201)
+  await buyer.api('POST', chat, { body: 'Around 11 am.' })
+  assert.equal(testOutbox.length, 1)
+  assert.equal(testOutbox[0].to, owner.user.email)
+  assert.match(testOutbox[0].text, /Meena Kumar wrote to you[\s\S]*Can I visit on Sunday\?/)
+  assert.equal((await owner.api('GET', '/leads')).body.leads[0].unreadMessages, 2)
+
+  // The lister opens it (now read) and answers: the lead leaves New and the answer is timed
+  const opened = (await owner.api('GET', chat)).body
+  assert.deepEqual([opened.side, opened.with, opened.closed], ['lister', 'Meena Kumar', null])
+  assert.deepEqual(opened.messages.map((m) => [m.mine, m.body]), [[false, 'Can I visit on Sunday?'], [false, 'Around 11 am.']])
+  assert.equal((await owner.api('GET', '/leads')).body.leads[0].unreadMessages, 0)
+  await owner.api('POST', chat, { body: 'Yes, Sunday 11 am is fine.' })
+  const row = (await leads())[0]
+  assert.equal(row.status, 'contacted')
+  assert.notEqual(row.first_response_at, null)
+  assert.equal(testOutbox.length, 2)
+  assert.equal(testOutbox[1].to, buyer.user.email)
+
+  // The buyer sees it in their enquiries and in the conversation, without the lister's surname in full
+  assert.equal((await buyer.api('GET', '/me/enquiries')).body.enquiries[0].unreadMessages, 1)
+  const mine = (await buyer.api('GET', chat)).body
+  assert.deepEqual([mine.side, mine.with], ['buyer', 'Ravi K.'])
+  assert.deepEqual(mine.messages.map((m) => m.mine), [true, true, false])
+  assert.equal(mine.messages[0].read, true)
+
+  // Blocked by the lister: the buyer can read but not write
+  await owner.api('POST', `/leads/${lead.id}/block`)
+  assert.equal((await buyer.api('POST', chat, { body: 'Hello again' })).status, 403)
+  assert.match((await buyer.api('GET', chat)).body.closed, /not taking messages/)
+  // People can switch these emails off like the others
+  assert.equal((await buyer.api('PUT', '/me/notification-settings', { off: ['messages.email'] })).status < 300, true)
+})
+
+test('team: a consultant adds people and gives leads to them', async () => {
+  const boss = await signUp('consultant', 'Ravi')
+  const other = await signUp('consultant', 'Other')
+  const owner = await signUp('owner', 'Solo')
+  const id = await post(boss)
+  const buyers = [await signUp('buyer', 'Asha'), await signUp('buyer', 'Bina'), await signUp('buyer', 'Chand')]
+  for (const buyer of buyers) await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+
+  // Builders and consultants only; a name and a real phone number
+  assert.equal((await owner.api('GET', '/team')).status, 403)
+  assert.equal((await boss.api('POST', '/team', { name: 'A', phone: '98' })).status, 400)
+  const team = (await boss.api('POST', '/team', { name: 'Kiran Mehta', phone: '98765 43210' })).body.members
+  const kiran = team[0]
+  assert.deepEqual([kiran.name, kiran.phone, kiran.openLeads], ['Kiran Mehta', '98765 43210', 0])
+  const outsider = (await other.api('POST', '/team', { name: 'Not Mine', phone: '9876500000' })).body.members[0]
+
+  // Give two leads to Kiran; someone else's team member is refused; another lister's lead is not found
+  const leadsNow = (await boss.api('GET', '/leads')).body.leads
+  assert.equal(leadsNow[0].assignedTo, null)
+  const given = await boss.api('PATCH', `/leads/${leadsNow[0].id}`, { assignedTo: kiran.id })
+  assert.deepEqual(given.body.lead.assignedTo, { id: kiran.id, name: 'Kiran Mehta', phone: '98765 43210' })
+  await boss.api('PATCH', `/leads/${leadsNow[1].id}`, { assignedTo: kiran.id })
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[2].id}`, { assignedTo: outsider.id })).status, 400)
+  assert.equal((await other.api('PATCH', `/leads/${leadsNow[0].id}`, { assignedTo: outsider.id })).status, 404)
+  // Changing the status keeps who has the lead
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[0].id}`, { status: 'closed' })).body.lead.assignedTo.name, 'Kiran Mehta')
+
+  // The list by person, the leads given to nobody, and the open count (the closed one is not open)
+  const kirans = (await boss.api('GET', `/leads?member=${kiran.id}`)).body
+  assert.deepEqual([kirans.leads.length, kirans.counts.all, kirans.counts.closed], [2, 2, 1])
+  assert.equal((await boss.api('GET', '/leads?member=none')).body.leads.length, 1)
+  assert.equal((await boss.api('GET', '/team')).body.members[0].openLeads, 1)
+
+  // Taking a lead back, and removing the person: their leads stay, given to nobody
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[1].id}`, { assignedTo: null })).body.lead.assignedTo, null)
+  assert.equal((await other.api('DELETE', `/team/${kiran.id}`)).status, 404)
+  assert.deepEqual((await boss.api('DELETE', `/team/${kiran.id}`)).body.members, [])
+  assert.equal((await boss.api('GET', '/leads')).body.leads.every((l) => l.assignedTo === null), true)
+  assert.equal((await boss.api('GET', '/leads')).body.leads.length, 3)
+})

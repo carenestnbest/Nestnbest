@@ -5,6 +5,7 @@ import api from '../lib/api'
 import { setSeo } from '../lib/seo'
 import PropertyCard from '../components/PropertyCard'
 import AreaReviews from '../components/AreaReviews'
+import AreaPrices from '../components/AreaPrices'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -148,6 +149,8 @@ const Area = () => {
             </div>
           </section>
         )}
+
+        <AreaPrices prices={area.prices} place={area.locality || area.city} />
 
         {area.locality && !area.kind && <AreaReviews path={area.path} name={area.name} />}
 

@@ -105,7 +105,8 @@ const helpJsonLd = () => {
     return {
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
-      mainEntity: items.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+      // {days} and {photos} in an answer are the numbers set in Admin → Settings
+      mainEntity: items.map(({ q, a }) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a.replaceAll('{days}', config.listingDays).replaceAll('{photos}', config.maxImagesPerProperty) } })),
     }
   } catch {
     return undefined // an older build without the file: the page still works, only without this extra

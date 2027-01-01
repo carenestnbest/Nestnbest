@@ -13,6 +13,7 @@ import api, { fileUrl, downloadUrl } from '../lib/api'
 import Devices from '../components/Devices'
 import SavedNote from '../components/SavedNote'
 import ShareShortlist from '../components/ShareShortlist'
+import ChatBox from '../components/ChatBox'
 import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
@@ -207,6 +208,7 @@ const EnquiriesTab = () => {
                 ))}
               </div>
               {e.message && <p className="mt-3 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">“{e.message}”</p>}
+              <ChatBox leadId={e.id} unread={e.unreadMessages} />
             </div>
           </div>
         )

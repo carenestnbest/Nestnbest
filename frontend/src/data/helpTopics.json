@@ -71,11 +71,11 @@
       },
       {
         "q": "How many photos can I add?",
-        "a": "Up to 20 photos per listing, each up to 5 MB, in JPG, PNG or WebP format. Clear, bright photos get more enquiries."
+        "a": "Up to {photos} photos per listing, each up to 5 MB, in JPG, PNG or WebP format. Clear, bright photos get more enquiries."
       },
       {
         "q": "How long does a listing stay live?",
-        "a": "A listing stays live for 60 days. We remind you before it expires, and you can renew it from your dashboard with one click."
+        "a": "A listing stays live for {days} days. We remind you before it expires, and you can renew it from your dashboard with one click."
       },
       {
         "q": "Where do I see the buyers who contacted me?",

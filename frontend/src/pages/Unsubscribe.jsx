@@ -15,6 +15,7 @@ const KINDS = {
   requirements: 'answers to your requirements',
   reviews: 'new reviews of you',
   requests: 'buyer requests that fit your listings',
+  messages: 'messages in your conversations on the website',
 }
 
 // Opened from the "Stop emails like this one" link in an email. Works without logging in.

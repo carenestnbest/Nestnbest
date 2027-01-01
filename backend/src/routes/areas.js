@@ -8,6 +8,7 @@ import { optionalAuth, requireAuth } from '../middleware/auth.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { buildSearch, localityPattern, TYPES } from '../services/propertySearch.js'
+import { areaPricesOf } from '../services/priceTrends.js'
 import { loadImages, toCard } from './properties.js'
 import { NATURAL_ORDER } from './meta.js'
 
@@ -235,6 +236,8 @@ router.get(['/:city', '/:city/:locality'], async (req, res) => {
       name: locality ? `${locality}, ${city.name}` : city.name,
       path: areaPath(city.name, locality),
       cityPath: areaPath(city.name),
+      // What homes are asking here; null until there are enough listings. Not on the narrower pages.
+      prices: kind ? null : await areaPricesOf({ city: city.name, locality }),
       // What people say about living here; only a locality has reviews
       rating: locality ? await areaRatingOf(city.name, locality) : null,
       // Set on a narrower page: what it is about, and the address of the whole-area page

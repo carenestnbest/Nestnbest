@@ -400,3 +400,24 @@ test('bulk upload: a spreadsheet file is checked line by line and the ready line
   assert.equal(download.status, 200)
   assert.match(download.headers.get('content-disposition'), /nestnbest-listings-template\.csv/)
 })
+
+test('a 360° tour link: only from Kuula or Matterport, saved in its clean form', async () => {
+  const { tourLink } = await import('../src/routes/properties.js')
+  assert.equal(tourLink('https://kuula.co/share/7l3Yq/collection/7PsTH?logo=0&fs=1'), 'https://kuula.co/share/7l3Yq/collection/7PsTH')
+  assert.equal(tourLink('https://www.kuula.co/post/7l3Yq'), 'https://kuula.co/share/7l3Yq')
+  assert.equal(tourLink('https://my.matterport.com/show/?m=NHcj2tbncSU&play=1'), 'https://my.matterport.com/show/?m=NHcj2tbncSU')
+  for (const bad of ['http://kuula.co/share/7l3Yq', 'https://kuula.co.evil.example/share/7l3Yq', 'https://evil.example/?u=https://kuula.co/share/7l3Yq', 'https://my.matterport.com/show/?m=<script>', 'https://kuula.co/explore', 'javascript:alert(1)', '']) {
+    assert.equal(tourLink(bad), null, bad)
+  }
+
+  const owner = await signUp('owner')
+  const refused = await owner.api('POST', '/api/properties', { ...listing, tourUrl: 'https://example.com/my-tour' })
+  assert.equal(refused.status, 400)
+  assert.match(refused.body.error.fields[0].message, /Kuula .* or Matterport/)
+  const made = await owner.api('POST', '/api/properties', { ...listing, tourUrl: 'https://kuula.co/post/7l3Yq/collection/7PsTH' })
+  assert.equal(made.status, 201)
+  assert.equal(made.body.property.tourUrl, 'https://kuula.co/share/7l3Yq/collection/7PsTH')
+  // Taking the link off again
+  const cleared = await owner.api('PUT', `/api/properties/${made.body.property.id}`, { ...listing, tourUrl: '' })
+  assert.equal(cleared.body.property.tourUrl, null)
+})

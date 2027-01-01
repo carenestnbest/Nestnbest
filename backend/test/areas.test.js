@@ -300,3 +300,38 @@ test('locality reviews: one per person, shown with a rating, and the team can hi
   assert.equal((await meena.api('POST', path, { rating: 5, connection: 'live', good: 'Lovely parks and a metro nearby.' })).status, 403)
   assert.equal((await ravi.api('GET', '/admin/area-reviews?status=hidden')).body.reviews.length, 1)
 })
+
+test('prices in an area: shown only when enough listings stand behind a number', async () => {
+  const api = await owner()
+  const prices = async (path) => (await (await fetch(`${base}${path}`)).json()).area.prices
+  const sale = (price, area, extra = {}) => live(api, { price: String(price), priceUnit: 'Lakh', superArea: String(area), ...extra })
+
+  // Two homes for sale: not enough to say anything
+  await sale(100, 1000)
+  await sale(120, 1000)
+  assert.equal(await prices('/areas/noida/sector-62'), null)
+
+  // A third: the middle price per sq.ft, and no month chart from one month alone
+  await sale(90, 1000)
+  const first = await prices('/areas/noida/sector-62')
+  assert.deepEqual(first.sale, { perSqft: 10000, sample: 3 })
+  assert.deepEqual([first.months, first.change, first.rent], [[], null, []])
+  // The narrower pages and other localities say nothing
+  assert.equal((await (await fetch(`${base}/areas/noida/sector-62?kind=homes-for-sale`)).json()).area.prices, null)
+  assert.equal(await prices('/areas/noida/sector-6'), null)
+
+  // Three more that were listed two months ago at a lower price: now there is a change to show
+  for (const lakh of [70, 80, 90]) {
+    const id = await sale(lakh, 1000, { title: `Older ${lakh}` })
+    await pool.query(`UPDATE properties SET published_at = date_trunc('month', now()) - interval '2 months' + interval '5 days' WHERE id = $1`, [id])
+  }
+  const later = await prices('/areas/noida/sector-62')
+  assert.equal(later.sale.sample, 6)
+  assert.deepEqual(later.months.map((m) => [m.perSqft, m.sample]), [[8000, 3], [10000, 3]])
+  assert.equal(later.change.percent, 25)
+
+  // Rents by bedrooms: only the group with three listings
+  for (const rent of [20, 24, 30]) await live(api, { listingFor: 'rent', price: String(rent), priceUnit: 'Thousand', bedrooms: '2', subType: 'Flats / Apartments' })
+  await live(api, { listingFor: 'rent', price: '40', priceUnit: 'Thousand', bedrooms: '3', subType: 'Flats / Apartments' })
+  assert.deepEqual((await prices('/areas/noida')).rent, [{ bedrooms: 2, rent: 24000, sample: 3 }])
+})

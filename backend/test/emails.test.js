@@ -72,7 +72,7 @@ test('an admin changes the wording of an email, and can go back to the original'
   testOutbox.length = 0
 
   const list = (await admin.api('GET', '/admin/email-templates')).body.templates
-  assert.equal(list.length, 8)
+  assert.equal(list.length, 12)
   const approved = list.find((t) => t.key === 'listing.approved')
   assert.equal(approved.changed, false)
   assert.deepEqual(approved.fields.map((f) => f.word), ['name', 'title', 'dashboard'])
@@ -234,4 +234,14 @@ test('the monthly report: each lister gets last month once, in the first week', 
   assert.equal(await sendMonthlyReports({ now: new Date('2027-01-03T05:00:00Z') }), 0)
   assert.equal(await sendMonthlyReports({ now: new Date('2027-02-01T05:00:00Z') }), 1)
   assert.match(testOutbox[1].text, /"Busy villa": 9 views, 0 new leads/)
+})
+
+test('the numbers the Help page quotes follow the settings', async () => {
+  const get = async () => (await fetch(`${base}/meta/limits`)).json()
+  assert.deepEqual(await get(), { days: 60, photos: 20 })
+  config.listingDays = 45
+  config.maxImagesPerProperty = 15
+  assert.deepEqual(await get(), { days: 45, photos: 15 })
+  config.listingDays = 60
+  config.maxImagesPerProperty = 20
 })
