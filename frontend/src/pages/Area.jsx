@@ -18,24 +18,31 @@ const KINDS = [
   { id: 'industrial', label: 'Industrial', icon: Factory },
 ]
 
-// A page for one city (/property-in/noida) or one locality (/property-in/noida/sector-62).
+// A page for one city (/property-in/noida) or one locality (/property-in/noida/sector-62), and the
+// narrower pages under each, such as /property-in/noida/sector-62/for/2-bhk-for-rent.
 const Area = () => {
-  const { city, locality } = useParams()
+  const { city, locality, kind } = useParams()
   // undefined while loading, null when there is no such place
   const [area, setArea] = useState(undefined)
 
   useEffect(() => {
     let live = true
     setArea(undefined)
-    api.get(`/areas/${encodeURIComponent(city)}${locality ? `/${encodeURIComponent(locality)}` : ''}`)
+    api.get(`/areas/${encodeURIComponent(city)}${locality ? `/${encodeURIComponent(locality)}` : ''}${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`)
       .then((res) => live && setArea(res.area))
       .catch(() => live && setArea(null))
     return () => { live = false }
-  }, [city, locality])
+  }, [city, locality, kind])
 
   useEffect(() => {
     if (area) {
-      setSeo({
+      setSeo(area.kind ? {
+        title: `${area.kind.label} in ${area.name}`,
+        description: area.total > 0
+          ? `${area.total} ${area.kind.words} in ${area.name}. See photos, prices and details, and contact the lister directly.`
+          : `Looking for ${area.kind.words} in ${area.name}? Save a search and we will tell you when something is listed.`,
+        noindex: area.total === 0,
+      } : {
         title: `Property in ${area.name}: Flats, Houses and Plots for Sale and Rent`,
         description: area.total > 0
           ? `${area.total} ${area.total === 1 ? 'property' : 'properties'} in ${area.name}. See photos, prices and details, and contact owners directly.`
@@ -60,7 +67,10 @@ const Area = () => {
     )
   }
 
-  const kinds = KINDS.filter((k) => area.counts[k.id] > 0)
+  // The six count cards belong to the whole-area page; a narrower page shows its own listings only
+  const kinds = area.kind ? [] : KINDS.filter((k) => area.counts[k.id] > 0)
+  const narrower = area.kinds.filter((k) => k.slug !== area.kind?.slug)
+  const here = area.kind ? area.kind.label : 'Property'
   const places = area.localities
   return (
     <div className="w-full bg-white pt-20">
@@ -70,14 +80,15 @@ const Area = () => {
             <Link to="/" className="hover:text-white">Home</Link>
             <ChevronRight size={14} />
             {area.locality ? <Link to={area.cityPath} className="hover:text-white">{area.city}</Link> : <span className="text-white font-medium">{area.city}</span>}
-            {area.locality && <><ChevronRight size={14} /><span className="text-white font-medium">{area.locality}</span></>}
+            {area.locality && <><ChevronRight size={14} />{area.kind ? <Link to={area.path} className="hover:text-white">{area.locality}</Link> : <span className="text-white font-medium">{area.locality}</span>}</>}
+            {area.kind && <><ChevronRight size={14} /><span className="text-white font-medium">{area.kind.label}</span></>}
           </nav>
-          <h1 className="text-3xl sm:text-4xl font-bold text-white leading-tight">Property in {area.name}</h1>
+          <h1 className="text-3xl sm:text-4xl font-bold text-white leading-tight">{here} in {area.name}</h1>
           <p className="flex items-center gap-2 text-white/85 mt-3">
             <MapPin size={16} />
             {area.total > 0
               ? `${area.total} ${area.total === 1 ? 'property' : 'properties'} listed right now`
-              : 'Nothing is listed here right now'}
+              : area.kind ? 'Nothing of this kind is listed here right now' : 'Nothing is listed here right now'}
           </p>
         </div>
       </div>
@@ -98,7 +109,7 @@ const Area = () => {
         {area.properties.length > 0 ? (
           <section className="mb-12">
             <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-              <h2 className="text-2xl font-bold" style={{ color: NAVY }}>Newest in {area.locality || area.city}</h2>
+              <h2 className="text-2xl font-bold" style={{ color: NAVY }}>{area.kind ? `${area.kind.label} in ${area.locality || area.city}` : `Newest in ${area.locality || area.city}`}</h2>
               {area.total > area.properties.length && (
                 <Link to={`/filter?${area.search}`} className="inline-flex items-center gap-2 text-sm font-semibold hover:gap-3 transition-all" style={{ color: BLUE }}>
                   See all {area.total} <ArrowRight size={16} />
@@ -111,7 +122,7 @@ const Area = () => {
           </section>
         ) : (
           <section className="mb-12 rounded-2xl bg-slate-50 border border-slate-100 p-8 text-center">
-            <h2 className="text-xl font-bold mb-2" style={{ color: NAVY }}>No properties in {area.name} yet</h2>
+            <h2 className="text-xl font-bold mb-2" style={{ color: NAVY }}>{area.kind ? `No ${area.kind.label.toLowerCase()} in ${area.name} yet` : `No properties in ${area.name} yet`}</h2>
             <p className="text-slate-500 mb-5">Own a property here? List it for free. Looking to buy or rent? Search nearby areas.</p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/post-property" className="px-5 py-3 rounded-xl text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>Post your property</Link>
@@ -120,9 +131,26 @@ const Area = () => {
           </section>
         )}
 
+        {narrower.length > 0 && (
+          <section className="mb-12">
+            <h2 className="text-2xl font-bold mb-4" style={{ color: NAVY }}>{area.kind ? `More in ${area.locality || area.city}` : `Popular searches in ${area.locality || area.city}`}</h2>
+            <div className="flex flex-wrap gap-2">
+              {area.kind && (
+                <Link to={area.path} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors">All property in {area.locality || area.city}</Link>
+              )}
+              {narrower.map((k) => (
+                <Link key={k.slug} to={k.path} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors">
+                  {k.label}
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-xs font-semibold text-slate-600 tabular-nums">{k.count}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {places.length > 0 && (
           <section>
-            <h2 className="text-2xl font-bold mb-4" style={{ color: NAVY }}>{area.locality ? `Other areas in ${area.city}` : `Areas in ${area.city}`}</h2>
+            <h2 className="text-2xl font-bold mb-4" style={{ color: NAVY }}>{area.kind ? `${area.kind.label} in other areas of ${area.city}` : area.locality ? `Other areas in ${area.city}` : `Areas in ${area.city}`}</h2>
             <div className="flex flex-wrap gap-2">
               {places.map((l) => (
                 <Link key={l.path} to={l.path} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium text-slate-700 hover:border-[#193C06] hover:text-[#193C06] transition-colors">

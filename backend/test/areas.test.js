@@ -166,3 +166,44 @@ test('pages carry structured data for search engines: breadcrumbs, listing, arti
   assert.equal(lister.jsonLd.name, 'Lake Homes')
   assert.equal(lister.jsonLd.aggregateRating, undefined) // no reviews yet, so no stars are claimed
 })
+
+test('narrower area pages: "2 BHK for rent in Sector 62" has its own listings, title and sitemap line', async () => {
+  const api = await owner()
+  await live(api, { title: 'Sale 3 BHK', bedrooms: '3' })
+  await live(api, { title: 'Rent 2 BHK', listingFor: 'rent', price: '25', priceUnit: 'Thousand', bedrooms: '2', subType: 'Flats / Apartments' })
+  await live(api, { title: 'Rent 3 BHK', listingFor: 'rent', price: '35', priceUnit: 'Thousand', bedrooms: '3', subType: 'Flats / Apartments' })
+  const get = async (path) => {
+    const res = await fetch(base + path)
+    return { status: res.status, body: await res.json() }
+  }
+
+  // The whole-area page lists which narrower pages have something
+  const whole = (await get('/areas/noida/sector-62')).body.area
+  assert.equal(whole.kind, null)
+  assert.deepEqual(whole.kinds.map((k) => [k.slug, k.count]), [['homes-for-sale', 1], ['homes-for-rent', 2], ['3-bhk-for-sale', 1], ['2-bhk-for-rent', 1], ['3-bhk-for-rent', 1]])
+  assert.equal(whole.kinds[3].path, '/property-in/noida/sector-62/for/2-bhk-for-rent')
+
+  // The narrower page shows only its own listings
+  const narrow = (await get('/areas/noida/sector-62?kind=2-bhk-for-rent')).body.area
+  assert.equal(narrow.kind.label, '2 BHK for Rent')
+  assert.equal(narrow.total, 1)
+  assert.deepEqual(narrow.properties.map((p) => p.title), ['Rent 2 BHK'])
+  assert.equal(new URLSearchParams(narrow.search).get('bedrooms'), '2')
+  assert.equal((await get('/areas/noida?kind=homes-for-rent')).body.area.total, 2)
+  assert.equal((await get('/areas/noida?kind=9-bhk-for-rent')).status, 404)
+
+  // Title for Google; an empty one is kept out of Google
+  const meta = await areaMeta('noida', 'sector-62', '2-bhk-for-rent')
+  assert.equal(meta.title, '2 BHK for Rent in Sector 62, Noida | Nestnbest')
+  assert.match(meta.description, /^1 2 BHK flats and houses for rent in Sector 62, Noida/)
+  assert.equal(meta.noindex, false)
+  assert.deepEqual(meta.jsonLd.itemListElement.map((step) => step.name), ['Home', 'Noida', 'Sector 62', '2 BHK for Rent'])
+  assert.equal((await areaMeta('noida', 'sector-62', '1-bhk-for-sale')).noindex, true)
+  assert.equal(await areaMeta('noida', 'sector-62', 'castles-for-sale'), null)
+
+  const sitemap = await (await fetch(`${root}/sitemap.xml`)).text()
+  assert.equal(sitemap.includes('/property-in/noida/for/homes-for-rent</loc>'), true)
+  assert.equal(sitemap.includes('/property-in/noida/sector-62/for/2-bhk-for-rent</loc>'), true)
+  assert.equal(sitemap.includes('/for/1-bhk-for-sale'), false)
+  assert.equal(sitemap.includes('/for/plots-for-sale'), false)
+})

@@ -8,7 +8,8 @@ import express, { Router } from 'express'
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { loadImages, toPublicProperty } from './properties.js'
-import { areaPath, areaPathsWithListings, areaSummary, findArea } from './areas.js'
+import { areaKindPath, areaPath, areaPathsWithListings, areaSummary, findArea, findAreaKind } from './areas.js'
+import { buildSearch } from '../services/propertySearch.js'
 import { findLister } from './listers.js'
 import { ratingOf } from './reviews.js'
 
@@ -177,9 +178,27 @@ export const projectMeta = async (id) => {
 }
 
 // Title and description for a city or locality page; null when there is no such place
-export const areaMeta = async (citySlug, localitySlug) => {
+export const areaMeta = async (citySlug, localitySlug, kindSlug = null) => {
   const area = await findArea(citySlug, localitySlug)
   if (!area) return null
+  // A narrower page, e.g. "2 BHK for Rent in Sector 62, Noida"
+  if (kindSlug) {
+    const kind = findAreaKind(kindSlug)
+    if (!kind) return null
+    const place = area.locality ? `${area.locality}, ${area.city.name}` : area.city.name
+    const search = buildSearch({ city: area.city.name, ...(area.locality ? { locality: area.locality } : {}), ...kind.search })
+    const count = (await query(`SELECT count(*)::int AS count ${search.from}`, search.params)).rows[0].count
+    const url = site + areaKindPath(area.city.name, area.locality, kind)
+    return {
+      title: `${kind.label} in ${place} | Nestnbest`,
+      description: count > 0
+        ? `${count} ${kind.words} in ${place}. See photos, prices and details, and contact the lister directly on Nestnbest.`
+        : `Looking for ${kind.words} in ${place}? Save a search on Nestnbest and we will tell you when something is listed.`,
+      url,
+      noindex: count === 0,
+      jsonLd: breadcrumbs([...placeSteps(area.city.name, area.locality), [kind.label, url]]),
+    }
+  }
   const { total, counts } = await areaSummary(area)
   const name = area.locality ? `${area.locality}, ${area.city.name}` : area.city.name
   const parts = [[counts.buy, 'for sale'], [counts.rent, 'for rent'], [counts.commercial, 'commercial'], [counts.land, 'plots']].filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`)
@@ -203,7 +222,7 @@ const PAGES = new Set([
 ])
 const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
 
-const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?\/?$/
+const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?(?:\/for\/([a-z0-9-]{1,60}))?\/?$/
 // Title, summary and cover photo for one published article; null when it cannot be shown
 export const articleMeta = async (slug) => {
   const { rows } = await query(
@@ -288,7 +307,7 @@ if (hasWebsite) {
     const article = ARTICLE.exec(req.path)
     const lister = LISTER.exec(req.path)
     if (areaMatch) {
-      const meta = await areaMeta(areaMatch[1], areaMatch[2] || null)
+      const meta = await areaMeta(areaMatch[1], areaMatch[2] || null, areaMatch[3] || null)
       if (meta) tags = headTags(meta)
       else {
         status = 404

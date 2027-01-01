@@ -116,6 +116,8 @@ const App = () => {
               <Route path="/unsubscribe" element={<Unsubscribe />} />
               <Route path="/property-in/:city" element={<Area />} />
               <Route path="/property-in/:city/:locality" element={<Area />} />
+              <Route path="/property-in/:city/for/:kind" element={<Area />} />
+              <Route path="/property-in/:city/:locality/for/:kind" element={<Area />} />
               <Route path="/dashboard" element={<ProtectedRoute roles={LISTER_ROLES}><Dashboard /></ProtectedRoute>} />
               <Route path="/post-property" element={<ProtectedRoute roles={LISTER_ROLES}><PostProperty /></ProtectedRoute>} />
               <Route path="/projects" element={<Projects />} />
