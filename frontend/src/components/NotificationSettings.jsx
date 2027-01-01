@@ -7,6 +7,7 @@ const KINDS = [
   { id: 'requests', label: 'Buyer requests', text: 'A buyer posts a requirement that one of your live listings may fit.', listers: true },
   { id: 'listings', label: 'Your listings', text: 'A listing is approved, is about to expire, or has expired.', listers: true },
   { id: 'reviews', label: 'Reviews', text: 'Someone who contacted you writes a review of you.', business: true },
+  { id: 'messages', label: 'Messages', text: 'A buyer or a lister writes to you in a conversation on the website.' },
   { id: 'visits', label: 'Visits', text: 'A visit is requested, confirmed, changed or cancelled, and a reminder the day before.' },
   { id: 'searches', label: 'Saved searches', text: 'New properties that match a search you saved.' },
   { id: 'prices', label: 'Price drops', text: 'The price of a property you saved comes down.' },

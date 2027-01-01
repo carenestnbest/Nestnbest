@@ -18,6 +18,7 @@ import { deviceName, isPhone } from '../services/sessions.js'
 import { loadImages, toCard } from './properties.js'
 import { cleanQuery, countNew } from '../services/savedSearches.js'
 import { createOtp, verifyOtp } from '../services/otp.js'
+import { unreadByLead } from './chats.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -136,9 +137,12 @@ router.get('/enquiries', async (req, res) => {
     [req.user.id],
   )
   const images = await loadImages(rows.filter((r) => r.id).map((r) => r.id))
+  const unread = await unreadByLead(req.user.id, rows.map((r) => r.lead_id))
   res.json({
     enquiries: rows.map((r) => ({
       id: r.lead_id,
+      // Messages from the lister this person has not opened yet
+      unreadMessages: unread.get(r.lead_id) || 0,
       propertyTitle: r.property_title,
       message: r.message,
       enquiredAt: r.enquired_at,
@@ -478,7 +482,7 @@ const exportLimiter = rateLimit({
 router.get('/export', exportLimiter, async (req, res) => {
   const id = req.user.id
   const rowsOf = async (sql) => (await query(sql, [id])).rows
-  const [account, listings, projects, saved, enquiries, visits, searches, requirements, reviews, reports, recent, notifications] = await Promise.all([
+  const [account, listings, projects, saved, enquiries, visits, searches, requirements, reviews, reports, recent, notifications, messages, areaReviews] = await Promise.all([
     rowsOf(`SELECT first_name, middle_name, last_name, email, country_code, phone, role, email_verified, phone_verified,
                    company_name, about, rera_number, notifications_off, (totp_enabled_at IS NOT NULL) AS two_step_login,
                    created_at, last_login_at FROM users WHERE id = $1`),
@@ -496,6 +500,9 @@ router.get('/export', exportLimiter, async (req, res) => {
             FROM property_reports r LEFT JOIN properties p ON p.id = r.property_id WHERE r.reporter_id = $1 ORDER BY r.created_at`),
     rowsOf('SELECT p.title, v.viewed_at FROM recent_views v JOIN properties p ON p.id = v.property_id WHERE v.user_id = $1 ORDER BY v.viewed_at'),
     rowsOf('SELECT title, body, created_at, read_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500'),
+    // Only what this person wrote: the other person's messages are theirs
+    rowsOf(`SELECT l.property_title AS about, m.body, m.created_at FROM lead_messages m JOIN leads l ON l.id = m.lead_id WHERE m.sender_id = $1 ORDER BY m.created_at`),
+    rowsOf('SELECT locality, city, rating, connection, good, bad, status, created_at FROM area_reviews WHERE author_id = $1 ORDER BY created_at'),
   ])
   const file = {
     about_this_file: 'Everything Nestnbest holds about your account. Your password and sign-in secrets are never included.',
@@ -509,6 +516,8 @@ router.get('/export', exportLimiter, async (req, res) => {
     saved_searches: searches,
     my_requirements: requirements,
     reviews_i_wrote: reviews,
+    locality_reviews_i_wrote: areaReviews,
+    messages_i_sent: messages,
     listings_i_reported: reports,
     recently_viewed: recent,
     notifications,

@@ -47,7 +47,7 @@ const saveNotification = async (to, subject, text, notify) => {
 
 // The kinds of alert a person can switch off in Account -> Profile. Anything sent without a kind
 // (one-time codes, password resets, a listing rejected or taken down by the team) always goes out.
-export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements', 'reviews', 'requests']
+export const NOTIFICATION_KINDS = ['leads', 'visits', 'listings', 'searches', 'prices', 'requirements', 'reviews', 'requests', 'messages']
 
 // What the account behind an email address has switched off, e.g. ['searches.email']
 // The account behind an email address: its id and what it has switched off, e.g. ['searches.email']

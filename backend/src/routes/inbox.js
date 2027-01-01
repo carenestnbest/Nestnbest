@@ -1,6 +1,7 @@
 // The lister's leads inbox — SRS F7.7 and F7.8.
 // A lead is one buyer on one listing; the owner sets a status and keeps private notes.
 import { responseOf } from '../services/responseTime.js'
+import { unreadByLead } from './chats.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { query } from '../db/pool.js'
@@ -65,7 +66,11 @@ router.get('/', async (req, res) => {
      ORDER BY l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )
-  res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id) })
+  const unread = await unreadByLead(req.user.id, rows.map((r) => r.id))
+  res.json({
+    leads: rows.map((r) => ({ ...toLead(r), unreadMessages: unread.get(r.id) || 0 })),
+    counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id),
+  })
 })
 
 const STATUS_LABELS = { new: 'New', contacted: 'Contacted', visit_planned: 'Visit planned', closed: 'Deal closed', lost: 'Not interested' }

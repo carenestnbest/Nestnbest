@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import ChatBox from './ChatBox'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
 import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer } from 'lucide-react'
@@ -147,6 +148,7 @@ const Lead = ({ lead, onChange }) => {
           {saving === 'block' ? 'Please wait...' : lead.blocked ? 'Unblock' : 'Block this person'}
         </button>
       </div>
+      <ChatBox leadId={lead.id} unread={lead.unreadMessages} />
       {lead.blocked && (
         <p className="mt-3 px-4 py-2.5 rounded-xl bg-red-50 border border-red-100 text-xs font-medium text-red-700">
           You have blocked this person. They cannot send you enquiries, see your number or book visits on your listings.
