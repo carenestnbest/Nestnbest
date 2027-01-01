@@ -434,3 +434,44 @@ test('messages: the buyer and the lister write to each other about a lead, and n
   // People can switch these emails off like the others
   assert.equal((await buyer.api('PUT', '/me/notification-settings', { off: ['messages.email'] })).status < 300, true)
 })
+
+test('team: a consultant adds people and gives leads to them', async () => {
+  const boss = await signUp('consultant', 'Ravi')
+  const other = await signUp('consultant', 'Other')
+  const owner = await signUp('owner', 'Solo')
+  const id = await post(boss)
+  const buyers = [await signUp('buyer', 'Asha'), await signUp('buyer', 'Bina'), await signUp('buyer', 'Chand')]
+  for (const buyer of buyers) await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+
+  // Builders and consultants only; a name and a real phone number
+  assert.equal((await owner.api('GET', '/team')).status, 403)
+  assert.equal((await boss.api('POST', '/team', { name: 'A', phone: '98' })).status, 400)
+  const team = (await boss.api('POST', '/team', { name: 'Kiran Mehta', phone: '98765 43210' })).body.members
+  const kiran = team[0]
+  assert.deepEqual([kiran.name, kiran.phone, kiran.openLeads], ['Kiran Mehta', '98765 43210', 0])
+  const outsider = (await other.api('POST', '/team', { name: 'Not Mine', phone: '9876500000' })).body.members[0]
+
+  // Give two leads to Kiran; someone else's team member is refused; another lister's lead is not found
+  const leadsNow = (await boss.api('GET', '/leads')).body.leads
+  assert.equal(leadsNow[0].assignedTo, null)
+  const given = await boss.api('PATCH', `/leads/${leadsNow[0].id}`, { assignedTo: kiran.id })
+  assert.deepEqual(given.body.lead.assignedTo, { id: kiran.id, name: 'Kiran Mehta', phone: '98765 43210' })
+  await boss.api('PATCH', `/leads/${leadsNow[1].id}`, { assignedTo: kiran.id })
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[2].id}`, { assignedTo: outsider.id })).status, 400)
+  assert.equal((await other.api('PATCH', `/leads/${leadsNow[0].id}`, { assignedTo: outsider.id })).status, 404)
+  // Changing the status keeps who has the lead
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[0].id}`, { status: 'closed' })).body.lead.assignedTo.name, 'Kiran Mehta')
+
+  // The list by person, the leads given to nobody, and the open count (the closed one is not open)
+  const kirans = (await boss.api('GET', `/leads?member=${kiran.id}`)).body
+  assert.deepEqual([kirans.leads.length, kirans.counts.all, kirans.counts.closed], [2, 2, 1])
+  assert.equal((await boss.api('GET', '/leads?member=none')).body.leads.length, 1)
+  assert.equal((await boss.api('GET', '/team')).body.members[0].openLeads, 1)
+
+  // Taking a lead back, and removing the person: their leads stay, given to nobody
+  assert.equal((await boss.api('PATCH', `/leads/${leadsNow[1].id}`, { assignedTo: null })).body.lead.assignedTo, null)
+  assert.equal((await other.api('DELETE', `/team/${kiran.id}`)).status, 404)
+  assert.deepEqual((await boss.api('DELETE', `/team/${kiran.id}`)).body.members, [])
+  assert.equal((await boss.api('GET', '/leads')).body.leads.every((l) => l.assignedTo === null), true)
+  assert.equal((await boss.api('GET', '/leads')).body.leads.length, 3)
+})

@@ -20,6 +20,7 @@ import leadRoutes from './routes/leads.js'
 import inboxRoutes from './routes/inbox.js'
 import accountRoutes from './routes/account.js'
 import chatRoutes from './routes/chats.js'
+import teamRoutes from './routes/team.js'
 import sharedShortlistRoutes from './routes/sharedShortlist.js'
 import metaRoutes from './routes/meta.js'
 import messageRoutes from './routes/messages.js'
@@ -111,6 +112,7 @@ app.use('/api/properties', propertyRoutes)
 app.use('/api/properties', leadRoutes)
 app.use('/api/leads', inboxRoutes)
 app.use('/api/chats', chatRoutes)
+app.use('/api/team', teamRoutes)
 app.use('/api/projects', projectRoutes)
 app.use('/api/me/two-step', twoStepRoutes)
 app.use('/api/me', accountRoutes)
