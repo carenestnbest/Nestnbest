@@ -321,3 +321,45 @@ test('a private note on a saved property: only its owner sees it, and it goes wh
   await buyer.api('PUT', `/me/shortlist/${listing}`)
   assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties[0].note, '')
 })
+
+test('a buyer shares the shortlist with a private link, and can stop', async () => {
+  const owner = await signUp('owner')
+  const [first, second] = [await post(owner), await post(owner)]
+  const buyer = await signUp('buyer', 'Meena')
+  await buyer.api('PUT', `/me/shortlist/${first}`)
+  await buyer.api('PUT', `/me/shortlist/${second}`)
+  await buyer.api('PUT', `/me/shortlist/${first}/note`, { note: 'Too close to the main road' })
+  const open = async (link) => {
+    const res = await fetch(`${base}/shortlists/${link.split('/').pop()}`)
+    return { status: res.status, body: await res.json() }
+  }
+
+  // Not shared until the buyer asks; asking twice gives the same link
+  assert.equal((await buyer.api('GET', '/me/shortlist/share')).body.link, null)
+  const { link } = (await buyer.api('POST', '/me/shortlist/share')).body
+  assert.match(link, /\/shortlist\/[0-9a-f]{32}$/)
+  assert.equal((await buyer.api('POST', '/me/shortlist/share')).body.link, link)
+  assert.equal((await buyer.api('GET', '/me/shortlist/share')).body.link, link)
+
+  // Anyone with the link sees the first name and the saved properties, never the notes or contact details
+  const shared = await open(link)
+  assert.equal(shared.status, 200)
+  assert.equal(shared.body.name, 'Meena')
+  assert.deepEqual(shared.body.properties.map((p) => p.id).sort(), [first, second].sort())
+  assert.equal(JSON.stringify(shared.body).includes('main road'), false)
+  assert.equal(JSON.stringify(shared.body).includes(buyer.user.email), false)
+
+  // A property taken off the site is not shown
+  await pool.query(`UPDATE properties SET status = 'sold' WHERE id = $1`, [second])
+  assert.deepEqual((await open(link)).body.properties.map((p) => p.id), [first])
+
+  // A wrong link, and the old link after "Stop sharing", do not work; a new link is different
+  assert.equal((await open(`/shortlist/${'a'.repeat(32)}`)).status, 404)
+  assert.equal((await open('/shortlist/not-a-link')).status, 404)
+  assert.equal((await buyer.api('DELETE', '/me/shortlist/share')).body.link, null)
+  assert.equal((await open(link)).status, 404)
+  const again = (await buyer.api('POST', '/me/shortlist/share')).body.link
+  assert.notEqual(again, link)
+  // The saved properties themselves are untouched
+  assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties.length, 2)
+})

@@ -4,6 +4,7 @@ import { MapPin, ArrowRight, Home as HomeIcon, KeyRound, Building2, LandPlot, Be
 import api from '../lib/api'
 import { setSeo } from '../lib/seo'
 import PropertyCard from '../components/PropertyCard'
+import AreaReviews from '../components/AreaReviews'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -147,6 +148,8 @@ const Area = () => {
             </div>
           </section>
         )}
+
+        {area.locality && !area.kind && <AreaReviews path={area.path} name={area.name} />}
 
         {places.length > 0 && (
           <section>

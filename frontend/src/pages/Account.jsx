@@ -12,6 +12,7 @@ import {
 import api, { fileUrl, downloadUrl } from '../lib/api'
 import Devices from '../components/Devices'
 import SavedNote from '../components/SavedNote'
+import ShareShortlist from '../components/ShareShortlist'
 import { projectLink, propertyLink } from '../lib/search'
 import { useAuth } from '../context/AuthContext'
 import { useShortlist } from '../context/ShortlistContext'
@@ -95,6 +96,7 @@ const ShortlistTab = () => {
 
   return (
     <>
+      {open.length > 0 && <ShareShortlist />}
       {open.length > 0 && (
         <p className="flex items-center gap-2 mb-5 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-600">
           <Bell size={16} className="flex-shrink-0 text-[#1E88E5]" />

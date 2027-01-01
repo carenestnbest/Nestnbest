@@ -1,6 +1,10 @@
 // Area pages — one page per city and per locality, e.g. /property-in/noida/sector-62.
 // They use the same search as the search page, so the numbers always agree with "View all".
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import { z } from 'zod'
+import config from '../config.js'
+import { optionalAuth, requireAuth } from '../middleware/auth.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { buildSearch, localityPattern, TYPES } from '../services/propertySearch.js'
@@ -114,6 +118,95 @@ router.get('/', async (req, res) => {
   res.json({ cities: result })
 })
 
+/* ---------- What people say about living in a locality ---------- */
+
+const REVIEW_PAGE = 10
+const STAFF = ['admin', 'moderator', 'support']
+// "Meena K." — enough to look real, not enough to find the person
+const authorName = (r) => `${r.first_name} ${r.last_name ? `${r.last_name[0]}.` : ''}`.trim()
+
+// Average and count of the published reviews of one locality
+export const areaRatingOf = async (city, locality) => {
+  const { rows } = await query(
+    `SELECT count(*)::int AS count, round(avg(rating), 1)::float AS average FROM area_reviews
+     WHERE lower(city) = lower($1) AND lower(locality) = lower($2) AND status = 'published'`,
+    [city, locality],
+  )
+  return { count: rows[0].count, average: rows[0].count ? rows[0].average : null }
+}
+
+const localityOr404 = async (req) => {
+  const area = await findArea(String(req.params.city).slice(0, 80), String(req.params.locality).slice(0, 80))
+  if (!area) throw new ApiError(404, 'We do not have a page for this place.', 'not_found')
+  return { city: area.city.name, locality: area.locality }
+}
+
+const reviewLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, skip: () => config.env === 'test',
+  message: { error: { message: 'Too many reviews. Please try again in an hour.', code: 'rate_limited' } },
+})
+const words = (label) => z.string().trim().max(1000, `Please keep "${label}" within 1,000 letters`).default('')
+const areaReviewSchema = z.object({
+  rating: z.number({ error: 'Please choose 1 to 5 stars' }).int().min(1, 'Please choose 1 to 5 stars').max(5),
+  connection: z.enum(['live', 'lived', 'work', 'visit'], { message: 'Please say how you know this place' }),
+  good: words('What is good'),
+  bad: words('What could be better'),
+}).superRefine((data, ctx) => {
+  if (data.good.length + data.bad.length < 20) ctx.addIssue({ code: 'custom', path: ['good'], message: 'Please write a few words (at least 20 letters) about the place' })
+})
+
+// GET /api/areas/noida/sector-62/reviews?page= — published reviews, the rating, and the visitor's own review
+router.get('/:city/:locality/reviews', optionalAuth, async (req, res) => {
+  const { city, locality } = await localityOr404(req)
+  const page = /^[1-9]\d{0,3}$/.test(req.query.page || '') ? Number(req.query.page) : 1
+  const { rows } = await query(
+    `SELECT r.id, r.rating, r.connection, r.good, r.bad, r.created_at, u.first_name, u.last_name
+     FROM area_reviews r JOIN users u ON u.id = r.author_id
+     WHERE lower(r.city) = lower($1) AND lower(r.locality) = lower($2) AND r.status = 'published'
+     ORDER BY r.created_at DESC, r.id LIMIT ${REVIEW_PAGE} OFFSET ${(page - 1) * REVIEW_PAGE}`,
+    [city, locality],
+  )
+  let mine = null
+  if (req.user) {
+    const own = await query(
+      'SELECT rating, connection, good, bad, status FROM area_reviews WHERE author_id = $1 AND lower(city) = lower($2) AND lower(locality) = lower($3)',
+      [req.user.id, city, locality],
+    )
+    mine = own.rows[0] ? { ...own.rows[0], good: own.rows[0].good || '', bad: own.rows[0].bad || '' } : null
+  }
+  res.set('Cache-Control', 'no-store')
+  res.json({
+    rating: await areaRatingOf(city, locality),
+    reviews: rows.map((r) => ({ id: r.id, rating: r.rating, connection: r.connection, good: r.good || '', bad: r.bad || '', at: r.created_at, author: authorName(r) })),
+    page, pageSize: REVIEW_PAGE,
+    mine,
+    // 'ok', or why this visitor cannot write one
+    canWrite: !req.user ? 'sign_in' : STAFF.includes(req.user.role) ? 'staff' : mine?.status === 'hidden' ? 'hidden' : 'ok',
+  })
+})
+
+// POST /api/areas/noida/sector-62/reviews  { rating, connection, good, bad } — write a review, or replace my earlier one
+router.post('/:city/:locality/reviews', requireAuth, reviewLimiter, async (req, res) => {
+  const { city, locality } = await localityOr404(req)
+  if (STAFF.includes(req.user.role)) throw new ApiError(403, 'Staff accounts cannot write reviews.', 'staff')
+  const data = areaReviewSchema.parse(req.body)
+  const before = await query('SELECT id, status FROM area_reviews WHERE author_id = $1 AND lower(city) = lower($2) AND lower(locality) = lower($3)', [req.user.id, city, locality])
+  if (before.rows[0]?.status === 'hidden') throw new ApiError(403, 'Your review of this place was removed by our team.', 'review_hidden')
+  if (before.rows[0]) {
+    await query('UPDATE area_reviews SET rating = $1, connection = $2, good = $3, bad = $4, updated_at = now() WHERE id = $5', [data.rating, data.connection, data.good || null, data.bad || null, before.rows[0].id])
+  } else {
+    await query('INSERT INTO area_reviews (city, locality, author_id, rating, connection, good, bad) VALUES ($1, $2, $3, $4, $5, $6, $7)', [city, locality, req.user.id, data.rating, data.connection, data.good || null, data.bad || null])
+  }
+  res.status(before.rows[0] ? 200 : 201).json({ rating: await areaRatingOf(city, locality) })
+})
+
+// DELETE /api/areas/noida/sector-62/reviews — take back my own review
+router.delete('/:city/:locality/reviews', requireAuth, async (req, res) => {
+  const { city, locality } = await localityOr404(req)
+  await query("DELETE FROM area_reviews WHERE author_id = $1 AND lower(city) = lower($2) AND lower(locality) = lower($3) AND status = 'published'", [req.user.id, city, locality])
+  res.json({ rating: await areaRatingOf(city, locality) })
+})
+
 // GET /api/areas/noida  and  /api/areas/noida/sector-62, each optionally with ?kind=2-bhk-for-rent
 router.get(['/:city', '/:city/:locality'], async (req, res) => {
   const area = await findArea(String(req.params.city).slice(0, 80), req.params.locality ? String(req.params.locality).slice(0, 80) : null)
@@ -142,6 +235,8 @@ router.get(['/:city', '/:city/:locality'], async (req, res) => {
       name: locality ? `${locality}, ${city.name}` : city.name,
       path: areaPath(city.name, locality),
       cityPath: areaPath(city.name),
+      // What people say about living here; only a locality has reviews
+      rating: locality ? await areaRatingOf(city.name, locality) : null,
       // Set on a narrower page: what it is about, and the address of the whole-area page
       kind: kind ? { slug: kind.slug, label: kind.label, words: kind.words, path: areaKindPath(city.name, locality, kind), cityKindPath: areaKindPath(city.name, null, kind) } : null,
       // The narrower pages of this area that have listings, for links

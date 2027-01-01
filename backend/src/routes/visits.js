@@ -219,7 +219,8 @@ router.patch('/visits/:id', requireAuth, async (req, res) => {
     // A confirmed visit moves the lead forward in the lister's Leads
     if (rule.to === 'confirmed' && before.property_id) {
       await client.query(
-        `UPDATE leads SET status = 'visit_planned', updated_at = now()
+        `UPDATE leads SET first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' THEN now() ELSE first_response_at END,
+           status = 'visit_planned', updated_at = now()
          WHERE property_id = $1 AND buyer_id = $2 AND status IN ('new', 'contacted')`,
         [before.property_id, before.buyer_id],
       )

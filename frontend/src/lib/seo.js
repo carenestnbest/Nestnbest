@@ -76,6 +76,7 @@ const PAGES = [
   [/^\/projects/, { title: 'New Projects', description: 'New housing and commercial projects in Noida and Greater Noida, with prices, possession dates, amenities and available units.' }],
   [/^\/project\//, { title: 'Project Details' }],
   [/^\/compare/, { title: 'Compare Properties', noindex: true }],
+  [/^\/shortlist\//, { title: 'A Shared Shortlist', noindex: true }],
   [/^\/auth/, { title: 'Login or Sign Up', noindex: true }],
   [/^\/reset-password/, { title: 'Reset Password', noindex: true }],
   [/^\/dashboard/, { title: 'My Dashboard', noindex: true }],

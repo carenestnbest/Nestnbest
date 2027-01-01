@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
-import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown } from 'lucide-react'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
 
@@ -217,6 +217,13 @@ const LeadsInbox = () => {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold" style={{ color: NAVY }}>Leads</h1>
           <p className="text-slate-500 mt-1">Buyers who sent an enquiry or asked for your phone number</p>
+          {data?.response && (data.response.words || data.response.waiting > 0) && (
+            <p className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 mt-3 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-600">
+              <Timer className="w-4 h-4 text-slate-400 shrink-0" />
+              {data.response.words && <span>You usually answer a new lead <span className="font-semibold text-slate-800">{data.response.words}</span>.</span>}
+              {data.response.waiting > 0 && <span><span className="font-semibold text-amber-700">{data.response.waiting} still marked New.</span> Buyers usually choose the lister who answers first.</span>}
+            </p>
+          )}
         </div>
         {data?.counts.all > 0 && (
           <DownloadButton path={`/leads/export.csv${status === 'all' ? '' : `?status=${status}`}`} />

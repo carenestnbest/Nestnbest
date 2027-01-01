@@ -221,6 +221,8 @@ const PAGES = new Set([
   '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies', '/unsubscribe',
 ])
 const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
+// A shortlist shared by a private link: the page opens, but it is never listed by search engines
+const SHARED = /^\/shortlist\/[0-9a-f]{32}\/?$/
 
 const AREA = /^\/property-in\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}))?(?:\/for\/([a-z0-9-]{1,60}))?\/?$/
 // Title, summary and cover photo for one published article; null when it cannot be shown
@@ -341,6 +343,8 @@ if (hasWebsite) {
         status = 404
         tags = headTags({ title: 'Profile not found | Nestnbest', url, noindex: true })
       }
+    } else if (SHARED.test(req.path)) {
+      tags = headTags({ title: 'A shared shortlist | Nestnbest', url, noindex: true })
     } else if (!PAGES.has(req.path.replace(/\/+$/, '') || '/')) {
       // No such page: the website shows its "not found" screen, and search engines are told so
       status = 404

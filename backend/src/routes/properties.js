@@ -1,4 +1,5 @@
 // Post and manage property listings — SRS module M4
+import { BULK_MAX_ROWS, bulkTemplate, readBulkFile } from '../services/bulkListings.js'
 import { isCountedSearch, logSearch } from '../services/searchLog.js'
 import { Router } from 'express'
 import multer from 'multer'
@@ -362,6 +363,56 @@ router.post('/', requireAuth, requireRole(...LISTER_ROLES), requireVerified, asy
     columns.map((c) => row[c]),
   )
   res.status(201).json({ property: toPublicProperty(rows[0]) })
+})
+
+/* ---------- Many listings from one spreadsheet file (builders and consultants) ---------- */
+const BULK_ROLES = ['builder', 'consultant', 'admin']
+// The most listings one account may add in 24 hours when it uploads files
+const BULK_PER_DAY = 100
+
+// GET /api/properties/bulk/template.csv — the empty file to fill in
+router.get('/bulk/template.csv', requireAuth, requireRole(...BULK_ROLES), (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', 'attachment; filename="nestnbest-listings-template.csv"')
+  res.setHeader('Cache-Control', 'no-store')
+  res.send(bulkTemplate())
+})
+
+// POST /api/properties/bulk  { csv, create } — checks every line of the file. With create: true the
+// lines that are ready are added as drafts: the lister adds photos and submits each one for review.
+router.post('/bulk', requireAuth, requireRole(...BULK_ROLES), requireVerified, async (req, res) => {
+  const { csv, create } = z.object({ csv: z.string().min(1, 'Please choose a file').max(400_000, 'The file is too big'), create: z.boolean().default(false) }).parse(req.body)
+  const file = readBulkFile(csv, createSchema, buildTitle)
+  if (file.error) throw new ApiError(400, file.error, 'bad_file')
+  const ready = file.rows.filter((r) => r.data)
+
+  let created = 0
+  if (create && ready.length > 0) {
+    if (req.user.role !== 'admin') {
+      const recent = await query(`SELECT count(*)::int AS count FROM properties WHERE owner_id = $1 AND created_at > now() - interval '24 hours'`, [req.user.id])
+      if (recent.rows[0].count + ready.length > BULK_PER_DAY) {
+        throw new ApiError(429, `You can add up to ${BULK_PER_DAY} listings in 24 hours. You have added ${recent.rows[0].count} so far.`, 'listing_limit')
+      }
+    }
+    // All or none: a problem half-way leaves nothing behind
+    await withTransaction(async (client) => {
+      for (const item of ready) {
+        const row = toRow(item.data)
+        row.owner_id = req.user.id
+        row.status = 'draft'
+        const columns = Object.keys(row)
+        await client.query(`INSERT INTO properties (${columns.join(', ')}) VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})`, columns.map((c) => row[c]))
+      }
+    })
+    created = ready.length
+  }
+  res.status(created > 0 ? 201 : 200).json({
+    rows: file.rows.map(({ line, title, problems }) => ({ line, title, problems })),
+    ready: ready.length,
+    withProblems: file.rows.length - ready.length,
+    created,
+    maxRows: BULK_MAX_ROWS,
+  })
 })
 
 // GET /api/properties/mine — the signed-in lister's own listings, newest first

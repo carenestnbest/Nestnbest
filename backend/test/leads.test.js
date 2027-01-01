@@ -346,3 +346,39 @@ test('a lister can block a person: nothing new from them arrives, until unblocke
   assert.equal(lifted.body.lead.blocked, false)
   assert.equal((await pest.api('POST', `/properties/${second}/enquiries`, { message: 'Is it still available?' })).status, 201)
 })
+
+test('response time: counted from the first time a lead leaves New, and shown once there is enough to go by', async () => {
+  const { responseWords } = await import('../src/services/responseTime.js')
+  assert.deepEqual([30, 200, 1000, 2000, 6000].map(responseWords), ['within an hour', 'within a few hours', 'within a day', 'within 2 days', 'in about 4 days'])
+
+  // A consultant, because only builders and consultants have a public page
+  const owner = await signUp('consultant', 'Ravi')
+  const id = await post(owner)
+  const buyers = [await signUp('buyer', 'Asha'), await signUp('buyer', 'Bina'), await signUp('buyer', 'Chand'), await signUp('buyer', 'Dev')]
+  for (const buyer of buyers) assert.equal((await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })).status, 201)
+  // The enquiries came in three hours ago
+  await pool.query(`UPDATE leads SET created_at = now() - interval '3 hours'`)
+
+  let inbox = (await owner.api('GET', '/leads')).body
+  assert.deepEqual([inbox.response.answered, inbox.response.waiting, inbox.response.words], [0, 4, null])
+
+  // A note alone is not an answer; marking it contacted is
+  const [first, second, third] = inbox.leads
+  await owner.api('PATCH', `/leads/${first.id}`, { notes: 'Call after 6 pm' })
+  assert.equal((await leads()).filter((l) => l.first_response_at).length, 0)
+  await owner.api('PATCH', `/leads/${first.id}`, { status: 'contacted' })
+  await owner.api('PATCH', `/leads/${second.id}`, { status: 'lost' })
+  inbox = (await owner.api('GET', '/leads')).body
+  assert.deepEqual([inbox.response.answered, inbox.response.waiting, inbox.response.words], [2, 2, 'within a few hours'])
+
+  // The first answer is kept when the status changes again
+  const answeredAt = (await leads()).find((l) => l.id === first.id).first_response_at
+  await owner.api('PATCH', `/leads/${first.id}`, { status: 'closed' })
+  assert.deepEqual((await leads()).find((l) => l.id === first.id).first_response_at, answeredAt)
+
+  // Buyers see it on the lister's page only after three answered leads
+  const page = async () => (await (await fetch(`${base}/listers/${owner.user.id}`)).json()).lister.answers
+  assert.equal(await page(), null)
+  await owner.api('PATCH', `/leads/${third.id}`, { status: 'contacted' })
+  assert.equal(await page(), 'within a few hours')
+})
