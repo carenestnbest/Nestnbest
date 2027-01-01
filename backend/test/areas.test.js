@@ -251,3 +251,52 @@ test('the search report: searches are counted, with the path to a visit and the 
   assert.deepEqual(report.words, [{ words: 'pent house', searches: 3, avgResults: 0 }])
   assert.equal((await buyerApi('GET', '/admin/reports/search?days=500')).body.days, 30)
 })
+
+test('locality reviews: one per person, shown with a rating, and the team can hide one', async () => {
+  await pool.query('TRUNCATE area_reviews')
+  const person = async (firstName, role = 'buyer') => {
+    counter += 1
+    const api = client()
+    const res = await api('POST', '/auth/register', { firstName, lastName: 'Rao', email: `area${counter}@example.com`, countryCode: '+91', phone: `91${String(10000000 + counter)}`, password: 'correct-horse-9', role })
+    return { api, email: res.body.user.email }
+  }
+  const [meena, ravi] = [await person('Meena'), await person('Ravi', 'owner')]
+  const visitor = client()
+  const path = '/areas/noida/sector-62/reviews'
+
+  // A visitor reads; writing needs an account, stars, how you know the place and a few words
+  assert.equal((await visitor('GET', path)).body.canWrite, 'sign_in')
+  assert.equal((await visitor('POST', path, { rating: 5, connection: 'live', good: 'Lovely parks and a metro nearby.' })).status, 401)
+  assert.equal((await meena.api('POST', path, { rating: 5, connection: 'live', good: 'Nice' })).status, 400)
+  assert.equal((await meena.api('POST', path, { rating: 0, connection: 'live', good: 'Lovely parks and a metro nearby.' })).status, 400)
+  assert.equal((await meena.api('POST', '/areas/noida/no-such-place/reviews', { rating: 5, connection: 'live', good: 'Lovely parks and a metro nearby.' })).status, 404)
+
+  assert.equal((await meena.api('POST', path, { rating: 5, connection: 'live', good: 'Lovely parks and a metro nearby.', bad: 'Traffic at office hours.' })).status, 201)
+  assert.equal((await ravi.api('POST', path, { rating: 2, connection: 'work', bad: 'Water logging in the rains every year.' })).status, 201)
+  // Writing again replaces the first one
+  const again = await meena.api('POST', path, { rating: 4, connection: 'lived', good: 'Lovely parks and a metro nearby.' })
+  assert.equal(again.status, 200)
+  assert.deepEqual(again.body.rating, { count: 2, average: 3 })
+
+  const list = (await visitor('GET', path)).body
+  assert.deepEqual(list.reviews.map((r) => [r.author, r.rating, r.connection]), [['Ravi R.', 2, 'work'], ['Meena R.', 4, 'lived']])
+  assert.equal(JSON.stringify(list).includes('@example.com'), false)
+  assert.equal((await meena.api('GET', path)).body.mine.rating, 4)
+  // The locality page carries the rating; the city page has none; other localities are untouched
+  assert.deepEqual((await visitor('GET', '/areas/noida/sector-62')).body.area.rating, { count: 2, average: 3 })
+  assert.equal((await visitor('GET', '/areas/noida')).body.area.rating, null)
+  assert.equal((await visitor('GET', '/areas/noida/sector-6/reviews')).body.rating.count, 0)
+
+  // The team hides one: it leaves the page and the average, and its writer cannot replace it
+  await pool.query(`UPDATE users SET role = 'moderator' WHERE email = $1`, [ravi.email])
+  assert.equal((await ravi.api('POST', path, { rating: 5, connection: 'live', good: 'Staff should not be able to write this.' })).status, 403)
+  const queue = (await ravi.api('GET', '/admin/area-reviews')).body.reviews
+  assert.equal(queue.length, 2)
+  const bad = queue.find((r) => r.author.name === 'Meena Rao')
+  assert.deepEqual([bad.area.name, bad.area.path], ['Sector 62, Noida', '/property-in/noida/sector-62'])
+  assert.equal((await ravi.api('POST', `/admin/area-reviews/${bad.id}/status`, { status: 'hidden' })).status, 200)
+  assert.deepEqual((await visitor('GET', path)).body.rating, { count: 1, average: 2 })
+  assert.equal((await meena.api('GET', path)).body.canWrite, 'hidden')
+  assert.equal((await meena.api('POST', path, { rating: 5, connection: 'live', good: 'Lovely parks and a metro nearby.' })).status, 403)
+  assert.equal((await ravi.api('GET', '/admin/area-reviews?status=hidden')).body.reviews.length, 1)
+})

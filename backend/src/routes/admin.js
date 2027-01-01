@@ -16,6 +16,7 @@ import { similarListings } from '../services/duplicates.js'
 import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { documentsOf, loadImages, toPublicProperty } from './properties.js'
+import { areaPath } from './areas.js'
 import { EMAIL_TEMPLATES, findTemplate, wordsIn } from '../services/emailWording.js'
 import { SETTINGS, applySettings, currentSettings, settingDefaults } from '../services/settings.js'
 
@@ -607,6 +608,40 @@ router.post('/reviews/:id/status', async (req, res) => {
   const { rows } = await query('UPDATE lister_reviews SET status = $1 WHERE id = $2 RETURNING id, lister_id, comment', [status, req.params.id])
   if (!rows[0]) throw new ApiError(404, 'Review not found.', 'not_found')
   await logAction({ query }, { adminId: req.user.id, action: status === 'hidden' ? 'review.hide' : 'review.show', targetType: 'user', targetId: rows[0].lister_id, note: rows[0].comment.slice(0, 120) })
+  res.json({ ok: true })
+})
+
+// GET /api/admin/area-reviews?status=published|hidden&page=1 — what people wrote about localities, newest first
+router.get('/area-reviews', async (req, res) => {
+  const { status, page } = z.object({ status: z.enum(['published', 'hidden']).default('published'), page: pageSchema }).parse(req.query)
+  const total = await query('SELECT count(*)::int AS count FROM area_reviews WHERE status = $1', [status])
+  const { rows } = await query(
+    `SELECT r.id, r.city, r.locality, r.rating, r.connection, r.good, r.bad, r.status, r.created_at,
+            a.first_name, a.last_name, a.email
+     FROM area_reviews r JOIN users a ON a.id = r.author_id
+     WHERE r.status = $1 ORDER BY r.created_at DESC, r.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+    [status],
+  )
+  res.json({
+    reviews: rows.map((r) => ({
+      id: r.id, rating: r.rating, connection: r.connection, good: r.good || '', bad: r.bad || '', status: r.status, at: r.created_at,
+      area: { name: `${r.locality}, ${r.city}`, path: areaPath(r.city, r.locality) },
+      author: { name: `${r.first_name} ${r.last_name}`, email: r.email },
+    })),
+    page, pageSize: PAGE_SIZE, total: total.rows[0].count,
+  })
+})
+
+// POST /api/admin/area-reviews/:id/status  { status: 'hidden' | 'published' }
+router.post('/area-reviews/:id/status', async (req, res) => {
+  const { status } = z.object({ status: z.enum(['hidden', 'published']) }).parse(req.body)
+  if (!uuid.safeParse(req.params.id).success) throw new ApiError(404, 'Review not found.', 'not_found')
+  const { rows } = await query('UPDATE area_reviews SET status = $1 WHERE id = $2 RETURNING id, author_id, city, locality, good, bad', [status, req.params.id])
+  if (!rows[0]) throw new ApiError(404, 'Review not found.', 'not_found')
+  await logAction({ query }, {
+    adminId: req.user.id, action: status === 'hidden' ? 'review.hide' : 'review.show', targetType: 'user', targetId: rows[0].author_id,
+    note: `${rows[0].locality}, ${rows[0].city}: ${rows[0].good || rows[0].bad || ''}`.slice(0, 120),
+  })
   res.json({ ok: true })
 })
 
