@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { HelpCircle, X, Send } from 'lucide-react'
 import { findHelp, STARTERS } from '../lib/helpSearch'
+import { fillHelp, useHelpLimits } from '../lib/helpText'
 import { OPEN_FEEDBACK } from './FeedbackButton'
 
 const NAVY = '#193C06'
@@ -15,6 +16,7 @@ const HelpAssistant = () => {
   const [text, setText] = useState('')
   const list = useRef(null)
   const box = useRef(null)
+  const limits = useHelpLimits()
 
   useEffect(() => {
     if (!open) return undefined
@@ -73,7 +75,7 @@ const HelpAssistant = () => {
                     {turn.answer ? (
                       <>
                         {turn.answer.q !== turn.asked && <p className="font-semibold mb-1">{turn.answer.q}</p>}
-                        <p className="leading-relaxed">{turn.answer.a}</p>
+                        <p className="leading-relaxed">{fillHelp(turn.answer.a, limits)}</p>
                       </>
                     ) : (
                       <>

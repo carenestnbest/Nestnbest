@@ -27,6 +27,12 @@ router.get('/locations', async (req, res) => {
   })
 })
 
+// GET /api/meta/limits — the numbers the Help page quotes, as set in Admin → Settings
+router.get('/limits', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=60')
+  res.json({ days: config.listingDays, photos: config.maxImagesPerProperty })
+})
+
 // GET /api/meta/announcement — the message shown at the top of every page, or null when there is none
 router.get('/announcement', async (req, res) => {
   const { rows } = await query(

@@ -105,8 +105,7 @@ router.post('/:leadId', limiter, async (req, res) => {
     sendEmail({
       to: toLister ? lead.owner_email : lead.buyer_email,
       notify: { kind: 'messages', link, title: `New message about "${lead.title}"`, body: `${from}: ${body}` },
-      subject: `New message about "${lead.title}"`,
-      text: `Hi ${toLister ? lead.owner_first : lead.buyer_first},\n\n${from} wrote to you about "${lead.title}":\n\n${body}\n\nRead and answer here: ${config.appUrl}${link}`,
+      wording: ['message.new', { name: toLister ? lead.owner_first : lead.buyer_first, from, title: lead.title, message: body, link: `${config.appUrl}${link}` }],
     }).catch((err) => console.error('Could not send the message email:', err.message))
   }
   res.status(201).json({ messages: await messagesOf(lead.id, req.user.id) })

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, ChevronDown, MessageSquare } from 'lucide-react'
 import TOPICS from '../data/helpTopics.json'
+import { fillHelp, useHelpLimits } from '../lib/helpText'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -9,13 +10,13 @@ const BLUE = '#1E88E5'
 // Questions and answers live in src/data/helpTopics.json. Keep each answer true to what the website
 // really does. The same file is given to search engines when the site is built (vite.config.js).
 
-const Question = ({ item, open, onToggle }) => (
+const Question = ({ item, open, onToggle, limits }) => (
   <div className="border-b border-slate-100 last:border-b-0">
     <button type="button" onClick={onToggle} aria-expanded={open} className="w-full flex items-start justify-between gap-4 py-4 text-left">
       <span className="font-semibold text-slate-800">{item.q}</span>
       <ChevronDown size={20} className={`flex-shrink-0 mt-0.5 text-slate-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
     </button>
-    {open && <p className="pb-5 pr-8 text-slate-600 leading-relaxed">{item.a}</p>}
+    {open && <p className="pb-5 pr-8 text-slate-600 leading-relaxed">{fillHelp(item.a, limits)}</p>}
   </div>
 )
 
@@ -23,6 +24,7 @@ const Help = () => {
   const [topic, setTopic] = useState('all')
   const [query, setQuery] = useState('')
   const [openKey, setOpenKey] = useState(null)
+  const limits = useHelpLimits()
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = useMemo(
@@ -31,12 +33,12 @@ const Help = () => {
         .map((t) => ({
           ...t,
           items: t.items.filter((item) => {
-            const text = `${item.q} ${item.a}`.toLowerCase()
+            const text = `${item.q} ${fillHelp(item.a, limits)}`.toLowerCase()
             return words.every((w) => text.includes(w))
           }),
         }))
         .filter((t) => t.items.length > 0),
-    [topic, query], // eslint-disable-line react-hooks/exhaustive-deps
+    [topic, query, limits], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   return (
@@ -86,7 +88,7 @@ const Help = () => {
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm px-5">
                 {t.items.map((item) => {
                   const key = `${t.id}:${item.q}`
-                  return <Question key={key} item={item} open={openKey === key} onToggle={() => setOpenKey(openKey === key ? null : key)} />
+                  return <Question limits={limits} key={key} item={item} open={openKey === key} onToggle={() => setOpenKey(openKey === key ? null : key)} />
                 })}
               </div>
             </section>
