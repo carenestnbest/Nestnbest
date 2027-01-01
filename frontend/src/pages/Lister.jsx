@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Building2, MapPin, Calendar, BadgeCheck, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Building2, MapPin, Calendar, BadgeCheck, ChevronLeft, ChevronRight, Timer } from 'lucide-react'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
 import PropertyCard from '../components/PropertyCard'
@@ -83,6 +83,7 @@ const Lister = () => {
             <div className="flex flex-wrap gap-x-6 gap-y-2 mt-4 text-sm text-slate-600">
               <span className="flex items-center gap-2"><Building2 size={16} className="text-slate-400" />{total} live {total === 1 ? 'property' : 'properties'}</span>
               {lister.cities.length > 0 && <span className="flex items-center gap-2"><MapPin size={16} className="text-slate-400" />{lister.cities.join(', ')}</span>}
+              {lister.answers && <span className="flex items-center gap-2"><Timer size={16} className="text-slate-400" />Usually answers {lister.answers}</span>}
               <span className="flex items-center gap-2"><Calendar size={16} className="text-slate-400" />Member since {new Date(lister.memberSince).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</span>
             </div>
             {lister.categories.length > 0 && (

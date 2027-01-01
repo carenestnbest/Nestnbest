@@ -1,5 +1,6 @@
 // The lister's leads inbox — SRS F7.7 and F7.8.
 // A lead is one buyer on one listing; the owner sets a status and keeps private notes.
+import { responseOf } from '../services/responseTime.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { query } from '../db/pool.js'
@@ -64,7 +65,7 @@ router.get('/', async (req, res) => {
      ORDER BY l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )
-  res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE })
+  res.json({ leads: rows.map(toLead), counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id) })
 })
 
 const STATUS_LABELS = { new: 'New', contacted: 'Contacted', visit_planned: 'Visit planned', closed: 'Deal closed', lost: 'Not interested' }
@@ -106,7 +107,10 @@ router.patch('/:id', async (req, res) => {
 
   // updated_at is left alone: it orders the inbox by what the buyer did last, not by the owner's own notes
   const updated = await query(
-    `UPDATE leads SET status = coalesce($1, status), notes = coalesce($2, notes)
+    `UPDATE leads SET
+       -- The first time a lead leaves "New" is when the lister answered it
+       first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' AND $1::text IS NOT NULL AND $1::text <> 'new' THEN now() ELSE first_response_at END,
+       status = coalesce($1::text, status), notes = coalesce($2, notes)
      WHERE id = $3 AND owner_id = $4 RETURNING id`,
     [data.status ?? null, data.notes ?? null, req.params.id, req.user.id],
   )

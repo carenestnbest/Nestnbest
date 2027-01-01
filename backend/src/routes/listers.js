@@ -1,5 +1,6 @@
 // Public profile pages of builders and consultants: /api/listers/:id
 // Private owners have no profile page (their listings show a first name only).
+import { PUBLIC_MIN, responseOf } from '../services/responseTime.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { query } from '../db/pool.js'
@@ -38,6 +39,7 @@ router.get('/:id', async (req, res) => {
   ])
   const images = await loadImages(found.rows.map((r) => r.id))
 
+  const reply = await responseOf(lister.id)
   res.set('Cache-Control', 'public, max-age=60')
   res.json({
     lister: {
@@ -47,6 +49,8 @@ router.get('/:id', async (req, res) => {
       memberSince: lister.created_at,
       // What the lister wrote about their business; none of it is checked by Nestnbest
       rating: await ratingOf(lister.id),
+      // "within a day": how fast this lister usually deals with a new enquiry; null until there is enough to go by
+      answers: reply.answered >= PUBLIC_MIN ? reply.words : null,
       companyName: lister.company_name, about: lister.about, reraNumber: lister.rera_number, logo: lister.logo_url,
       // The person confirmed an email address or a phone number with a one-time code
       verified: lister.email_verified || lister.phone_verified,

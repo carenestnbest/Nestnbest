@@ -3,6 +3,7 @@
 import config from '../config.js'
 import { query } from '../db/pool.js'
 import { sendEmail } from './notifier.js'
+import { responseOf } from './responseTime.js'
 
 const IST = 5.5 * 3_600_000
 const SEND_UNTIL_DAY = 7
@@ -53,12 +54,14 @@ export const sendMonthlyReports = async ({ now = new Date(), force = false } = {
     if (rows.length === 0) continue
     const total = rows.reduce((sum, r) => ({ views: sum.views + r.views, leads: sum.leads + r.leads, visits: sum.visits + r.visits }), { views: 0, leads: 0, visits: 0 })
     const waiting = (await query(`SELECT count(*)::int AS count FROM leads WHERE owner_id = $1 AND status = 'new'`, [lister.id])).rows[0].count
+    const reply = await responseOf(lister.id)
     const shown = rows.slice(0, MAX_LINES)
     const parts = [
       `Hi ${lister.first_name},`,
       `Here is how your ${rows.length === 1 ? 'listing' : 'listings'} did on Nestnbest in ${month.name}.`,
       ...(rows.length > 1 ? [`All ${rows.length} listings together: ${line(total)}.`] : []),
       shown.map((r, i) => `${i + 1}. "${r.title}": ${line(r)}`).join('\n') + (rows.length > shown.length ? `\n...and ${rows.length - shown.length} more in your dashboard.` : ''),
+      ...(reply.words ? [`You usually answer a new lead ${reply.words}.`] : []),
       ...(waiting > 0 ? [`${plural(waiting, 'lead is', 'leads are')} still marked New. Buyers usually choose the lister who answers first: ${config.appUrl}/dashboard?tab=leads`] : []),
       ...(total.views === 0 ? ['No views this month. Clear photos, the right price and a full description bring more buyers to a listing.'] : []),
       `Your dashboard: ${config.appUrl}/dashboard`,
