@@ -94,6 +94,10 @@
         "a": "In your dashboard, click View on a listing to see its views and enquiries for the last 30 days."
       },
       {
+        "q": "Can I choose the days and hours when buyers may visit?",
+        "a": "Yes. On your dashboard, click \"Visiting hours\" on the listing, choose the days and the hours, and save. Buyers can then ask for a visit only inside them. You can still suggest any other time yourself. Changing visiting hours does not send the listing for review."
+      },
+      {
         "q": "Can I be reminded to call a buyer later?",
         "a": "Yes. In Dashboard → Leads, choose a day in the \"Remind me on\" box of that lead. On the morning of that day you get one email with all the leads to follow up, and the lead is marked \"Follow up today\". The \"Follow-up due\" button shows only those leads."
       },

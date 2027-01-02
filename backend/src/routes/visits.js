@@ -33,6 +33,24 @@ const toVisitTime = ({ date, time }) => {
   if (at.getTime() > Date.now() + DAYS_AHEAD * 86_400_000) throw new ApiError(400, `Please choose a date within the next ${DAYS_AHEAD} days.`, 'too_far')
   return at
 }
+// The lister's visiting days and hours for this listing (F8.2); null = any day, 8 am to 8 pm
+const DAY_NAMES = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
+const clock = (time) => {
+  const [hour, minute] = time.split(':').map(Number)
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`
+}
+const checkVisitHours = (hours, { date, time }) => {
+  if (!hours?.days?.length) return
+  // Noon UTC of that calendar day gives the right weekday wherever the server runs
+  const day = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${date}T12:00:00Z`).getUTCDay()]
+  if (!hours.days.includes(day)) {
+    throw new ApiError(400, `This property cannot be visited on a ${DAY_NAMES[day]}. Visiting days: ${hours.days.map((d) => DAY_NAMES[d]).join(', ')}.`, 'outside_visit_hours', { date: 'Please choose one of the visiting days.' })
+  }
+  if (time < hours.from || time > hours.to) {
+    throw new ApiError(400, `Visits to this property are between ${clock(hours.from)} and ${clock(hours.to)}.`, 'outside_visit_hours', { time: 'Please choose a time inside the visiting hours.' })
+  }
+}
+
 export const formatVisitTime = (at) =>
   new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -95,6 +113,7 @@ router.post('/properties/:id/visits', requireAuth, requireVerified, async (req, 
   const data = z.object({ ...whenSchema, note: noteSchema }).parse(req.body)
   const visitAt = toVisitTime(data)
   const { property, owner } = await findContactable(req)
+  checkVisitHours(property.visit_hours, data)
   await checkDailyLimit(req.user, await findLead(property.id, req.user.id))
 
   const visit = await withTransaction(async (client) => {

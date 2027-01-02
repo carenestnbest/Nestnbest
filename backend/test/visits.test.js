@@ -216,3 +216,49 @@ test('after the visit the buyer says whether the property matched its listing, a
   shown = (await client()('GET', `/properties/${id}`)).body.property.visitFeedback
   assert.deepEqual(shown, { count: 1, yes: 1, partly: 0, no: 0 })
 })
+
+test('the lister sets visiting days and hours, and a visit can be asked for only inside them', async () => {
+  const owner = await signUp('owner')
+  const id = await post(owner)
+  const buyer = await signUp('buyer')
+  const stranger = await signUp('owner')
+  const open = async () => (await buyer.api('GET', `/properties/${id}`)).body.property.visitHours
+  assert.equal(await open(), null)
+
+  // Only the owner, and only sensible values
+  const hours = { days: ['sat', 'mon', 'sun'], from: '10:00', to: '17:30' }
+  assert.equal((await stranger.api('PUT', `/properties/${id}/visit-hours`, hours)).status, 404)
+  assert.equal((await buyer.api('PUT', `/properties/${id}/visit-hours`, hours)).status, 404)
+  for (const bad of [{ ...hours, days: [] }, { ...hours, days: ['funday'] }, { ...hours, from: '07:00' }, { ...hours, to: '20:30' }, { ...hours, from: '18:00', to: '10:00' }, { ...hours, from: '10:15' }, {}]) {
+    assert.equal((await owner.api('PUT', `/properties/${id}/visit-hours`, bad)).status, 400, JSON.stringify(bad))
+  }
+  const saved = await owner.api('PUT', `/properties/${id}/visit-hours`, hours)
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.body.visitHours, { days: ['mon', 'sat', 'sun'], from: '10:00', to: '17:30' }) // days in week order
+  assert.deepEqual(await open(), saved.body.visitHours)
+  // Setting hours is not an edit: the listing stays live
+  assert.equal((await pool.query('SELECT status FROM properties WHERE id = $1', [id])).rows[0].status, 'live')
+
+  // The next Saturday and the next Tuesday that are at least two days away
+  const next = (weekday) => { for (let i = 2; i < 10; i += 1) if (new Date(`${day(i)}T12:00:00Z`).getUTCDay() === weekday) return day(i); return null }
+  let res = await buyer.api('POST', `/properties/${id}/visits`, { date: next(2), time: '11:00' })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.error.code, 'outside_visit_hours')
+  assert.match(res.body.error.message, /cannot be visited on a Tuesday\. Visiting days: Monday, Saturday, Sunday\./)
+  res = await buyer.api('POST', `/properties/${id}/visits`, { date: next(6), time: '09:00' })
+  assert.equal(res.status, 400)
+  assert.match(res.body.error.message, /between 10:00 am and 5:30 pm/)
+  assert.equal((await buyer.api('POST', `/properties/${id}/visits`, { date: next(6), time: '18:00' })).status, 400)
+  res = await buyer.api('POST', `/properties/${id}/visits`, { date: next(6), time: '17:30' })
+  assert.equal(res.status, 201, JSON.stringify(res.body))
+
+  // The lister may still suggest any time, for example a weekday evening they can manage
+  const visitId = res.body.visit.id
+  assert.equal((await owner.api('PATCH', `/visits/${visitId}`, { action: 'propose', date: next(2), time: '19:00' })).status, 200)
+
+  // Back to "any day": every day for the whole day, or { any: true }
+  assert.equal((await owner.api('PUT', `/properties/${id}/visit-hours`, { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], from: '08:00', to: '20:00' })).body.visitHours, null)
+  await owner.api('PUT', `/properties/${id}/visit-hours`, hours)
+  assert.equal((await owner.api('PUT', `/properties/${id}/visit-hours`, { any: true })).body.visitHours, null)
+  assert.equal(await open(), null)
+})

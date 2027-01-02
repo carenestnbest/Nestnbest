@@ -4,7 +4,7 @@ import { CalendarDays, Clock, CheckCircle2, AlertCircle, Phone } from 'lucide-re
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { AppContext } from '../context/AppContext'
-import { TIME_SLOTS, VISIT_STATUS, formatVisit, indiaDate } from '../lib/visits'
+import { VISIT_STATUS, formatVisit, indiaDate, describeVisitHours, slotsFor, firstVisitDay, weekdayOf } from '../lib/visits'
 
 const NAVY = '#193C06'
 const BLUE = '#1E88E5'
@@ -16,8 +16,12 @@ const VisitPanel = ({ property }) => {
   const { openSignup } = useContext(AppContext)
   const [visit, setVisit] = useState(null)
   const [loaded, setLoaded] = useState(false)
-  const [date, setDate] = useState(indiaDate(1))
-  const [time, setTime] = useState('11:00')
+  // The lister's visiting days and hours, if they set any
+  const hours = property.visitHours?.days?.length ? property.visitHours : null
+  const slots = slotsFor(hours)
+  const [date, setDate] = useState(() => firstVisitDay(hours))
+  const [time, setTime] = useState(() => (slots.some(([v]) => v === '11:00') ? '11:00' : slots[0][0]))
+  const wrongDay = Boolean(hours && date && !hours.days.includes(weekdayOf(date)))
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -43,6 +47,7 @@ const VisitPanel = ({ property }) => {
   const request = async () => {
     setError('')
     if (!date) return setError('Please choose a date.')
+    if (wrongDay) return setError('Please choose one of the visiting days.')
     if (!user) {
       setPending(true)
       openSignup('login')
@@ -129,6 +134,12 @@ const VisitPanel = ({ property }) => {
       ) : (
         <form className="space-y-3 mt-1" onSubmit={(e) => { e.preventDefault(); request() }}>
           <p className="text-slate-500 text-sm">Pick a day and time to see this property. The lister confirms or suggests another time.</p>
+          {hours && (
+            <p data-visit-hours className="flex items-start gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-100 text-sm text-slate-700">
+              <Clock size={15} className="flex-shrink-0 mt-0.5 text-slate-400" />
+              <span><span className="font-semibold">Visiting hours:</span> {describeVisitHours(hours)}</span>
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="visit-date" className="block text-xs font-semibold text-slate-500 mb-1">Date</label>
@@ -137,10 +148,11 @@ const VisitPanel = ({ property }) => {
             <div>
               <label htmlFor="visit-time" className="block text-xs font-semibold text-slate-500 mb-1">Time</label>
               <select id="visit-time" value={time} onChange={(e) => setTime(e.target.value)} className={FIELD}>
-                {TIME_SLOTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {slots.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>
           </div>
+          {wrongDay && <p className="text-xs font-medium text-amber-700">This day is not a visiting day. Please choose another date.</p>}
           <input
             type="text"
             value={note}

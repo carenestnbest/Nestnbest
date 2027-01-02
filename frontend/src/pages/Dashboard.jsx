@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext'
 import api, { fileUrl } from '../lib/api'
 import { propertyLink } from '../lib/search'
 import ListingDetails from '../components/ListingDetails'
+import VisitHours from '../components/VisitHours'
 import ListingStats from '../components/ListingStats'
 import ListingPapers from '../components/ListingPapers'
 import LeadsInbox from '../components/LeadsInbox'
@@ -586,6 +587,7 @@ const Dashboard = () => {
                         {property.listingFor === 'rent' ? 'Mark as rented' : 'Mark as sold'}
                       </button>
                     )}
+                    {!['sold', 'rented'].includes(property.apiStatus) && <VisitHours property={property.full} />}
                     {property.apiStatus === 'live' && (
                       <button
                         data-pause

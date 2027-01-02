@@ -195,6 +195,8 @@ export const toPublicProperty = (row, images = []) => ({
   featured: row.status === 'live' && Boolean(row.featured_until) && new Date(row.featured_until) > new Date(),
   // The team has checked this listing's ownership papers
   verified: Boolean(row.verified_at),
+  // When the place can be visited: null = any day, 8 am to 8 pm (F8.2)
+  visitHours: row.visit_hours || null,
   featuredUntil: row.featured_until || null,
   priceDisplay: formatPrice(row),
   // { wasDisplay, percent, at } for 30 days after the price came down; otherwise null
@@ -277,6 +279,33 @@ const findOwnProperty = async (req) => {
   }
   return property
 }
+
+/* ---------- Visiting hours (F8.2) ---------- */
+
+export const VISIT_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+const halfHour = z.string().regex(/^(0[89]|1[0-9]|20):(00|30)$/, 'Please choose a time between 8:00 am and 8:00 pm')
+const visitHoursSchema = z
+  .object({
+    days: z.array(z.enum(VISIT_DAYS)).min(1, 'Please choose at least one day').max(7),
+    from: halfHour,
+    to: halfHour,
+  })
+  .refine((h) => h.to <= '20:00' && h.from < h.to, { message: 'The closing time must be after the opening time', path: ['to'] })
+
+// PUT /api/properties/:id/visit-hours  { days, from, to } or { any: true }
+// The lister's own arrangement, not part of what a moderator approves: the listing stays as it is.
+router.put('/:id/visit-hours', requireAuth, async (req, res) => {
+  const property = await findOwnProperty(req)
+  let hours = null
+  if (!req.body?.any) {
+    const data = visitHoursSchema.parse(req.body)
+    const days = VISIT_DAYS.filter((d) => data.days.includes(d))
+    // Every day for the whole day is the same as no limit
+    hours = days.length === 7 && data.from === '08:00' && data.to === '20:00' ? null : { days, from: data.from, to: data.to }
+  }
+  await query('UPDATE properties SET visit_hours = $1 WHERE id = $2', [hours ? JSON.stringify(hours) : null, property.id])
+  res.json({ visitHours: hours })
+})
 
 /* ---------- Ownership papers (F12.3, F12.4) ---------- */
 
