@@ -128,8 +128,7 @@ router.put('/:reviewId/reply', requireAuth, async (req, res) => {
       sendEmail({
         to: to.email,
         notify: { kind: 'reviews', link: `/lister/${lister.id}`, title: `${who} replied to your review`, body: data.reply },
-        subject: `${who} replied to your review on Nestnbest`,
-        text: `Hi ${to.first_name},\n\n${who} has replied to the review you wrote on Nestnbest:\n\n"${data.reply}"\n\nSee it here: ${config.appUrl.replace(/\/$/, '')}/lister/${lister.id}\n\nNestnbest`,
+        wording: ['review.reply', { name: to.first_name, lister: who, reply: data.reply, link: `${config.appUrl.replace(/\/$/, '')}/lister/${lister.id}` }],
       }).catch((err) => console.error('Could not tell the reviewer about a reply:', err.message))
     }
   }

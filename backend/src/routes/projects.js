@@ -313,8 +313,7 @@ router.get('/:id/brochure', requireAuth, requireVerified, async (req, res) => {
       sendEmail({
         to: owner.email,
         notify: { kind: 'leads', link: '/dashboard?tab=leads', title: `${who} downloaded your brochure`, body: project.name },
-        subject: `${who} downloaded the brochure of ${project.name}`,
-        text: `Hi ${owner.first_name},\n\n${who} downloaded the brochure of "${project.name}" on Nestnbest.\n\nPhone: ${buyerPhone(req.user) || 'not given'}\nEmail: ${req.user.email}\n\nThey are now in your Leads. A quick call while they are reading often helps.`,
+        wording: ['brochure.downloaded', { name: owner.first_name, buyer: who, project: project.name, phone: buyerPhone(req.user) || 'not given', email: req.user.email }],
       }).catch((err) => console.error('Could not tell the builder about a brochure download:', err.message))
     }
   }

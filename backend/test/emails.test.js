@@ -72,7 +72,8 @@ test('an admin changes the wording of an email, and can go back to the original'
   testOutbox.length = 0
 
   const list = (await admin.api('GET', '/admin/email-templates')).body.templates
-  assert.equal(list.length, 12)
+  assert.equal(list.length, 25)
+  assert.deepEqual([...new Set(list.map((t) => t.group))], ['Listings', 'Leads and messages', 'Account', 'Alerts and requests', 'Reviews', 'Visits'])
   const approved = list.find((t) => t.key === 'listing.approved')
   assert.equal(approved.changed, false)
   assert.deepEqual(approved.fields.map((f) => f.word), ['name', 'title', 'dashboard'])
@@ -110,6 +111,13 @@ test('an admin changes the wording of an email, and can go back to the original'
   testOutbox.length = 0
   await sendPasswordReset({ to: 'someone@example.com', name: 'Ravi', link: 'https://example.com/reset?token=abc' })
   assert.equal(testOutbox[0].text, 'Hello Ravi,\n\nOpen this within 30 minutes:\n\nhttps://example.com/reset?token=abc')
+
+  // A word that is empty this time leaves no hole of empty lines
+  const { emailWording } = await import('../src/services/emailWording.js')
+  const visit = { name: 'Ravi', buyer: 'Meena', title: 'Sunny flat', when: 'Sunday, 11 am', phone: '98', link: 'L' }
+  assert.equal((await emailWording('visit.request', { ...visit, note: '' })).text, 'Hi Ravi,\n\nMeena would like to visit your property "Sunny flat" on Sunday, 11 am.\n\nPhone: 98\n\nConfirm, decline or suggest another time from your dashboard: L')
+  assert.match((await emailWording('visit.request', { ...visit, note: 'Their note: with my parents' })).text, /11 am\.\n\nTheir note: with my parents\n\nPhone: 98/)
+  assert.match((await emailWording('request.answer', { name: 'M', lister: 'R', requirement: 'Noida', message: 'Hi', phone: '98', property: '', link: 'L' })).text, /Phone: 98\n\nSee all answers: L$/)
 
   // Back to the original
   const reset = await admin.api('DELETE', '/admin/email-templates/listing.approved')
