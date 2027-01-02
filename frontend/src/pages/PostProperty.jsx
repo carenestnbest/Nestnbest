@@ -109,6 +109,10 @@ const BHK_OPTIONS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '10+']
 const FURNISHING_OPTIONS = ['Unfurnished', 'Semi-Furnished', 'Fully Furnished']
 const SEMI_FURNISHED_SUBOPTIONS = ['Basic Furnishing', 'Modular Kitchen', 'AC', 'Wardrobes', 'Lights & Fans', 'Curtains', 'Other']
 const FACING_OPTIONS = ['North', 'South', 'East', 'West', 'North-East', 'North-West', 'South-East', 'South-West']
+// Rent listings: who may rent, and the shortest stay (in months)
+const TENANT_OPTIONS = ['Family', 'Bachelors', 'Company']
+const MINIMUM_LEASE_OPTIONS = ['3', '6', '11', '12', '24', '36']
+const leaseLabel = (months) => (Number(months) % 12 === 0 ? `${Number(months) / 12} ${Number(months) === 12 ? 'year' : 'years'}` : `${months} months`)
 const OWNERSHIP_OPTIONS = ['Freehold', 'Leasehold', 'Co-operative Society', 'Power of Attorney']
 const CONTACT_TIME_OPTIONS = ['Anytime', 'Morning (9am–12pm)', 'Afternoon (12pm–4pm)', 'Evening (4pm–8pm)']
 const WAREHOUSE_SUBTYPES = ['Warehouse', 'Industrial Shed']
@@ -454,6 +458,9 @@ const PostPropertyForm = ({ editId }) => {
     
     // Rent-specific
     securityDeposit: '',
+    availableFrom: '',
+    preferredTenants: [],
+    minimumLease: '',
     
     // Posted by
     postedBy: user?.role === 'consultant' ? 'Agent' : user?.role === 'builder' ? 'Builder' : 'Owner',
@@ -1680,6 +1687,50 @@ const PostPropertyForm = ({ editId }) => {
           />
         )}
 
+        {isRent && (
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-5">
+            <p className="text-sm text-slate-500">Tenants can filter by these three. Fill them so the right people find your listing.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <TextField
+                label="Available from"
+                type="date"
+                name="availableFrom"
+                value={formData.availableFrom || ''}
+                onChange={handleChange}
+                min={new Date().toISOString().slice(0, 10)}
+              />
+              <SelectField
+                label="Shortest stay you accept"
+                name="minimumLease"
+                value={formData.minimumLease || ''}
+                onChange={handleChange}
+                options={MINIMUM_LEASE_OPTIONS}
+                getOptionLabel={leaseLabel}
+                placeholder="No minimum"
+              />
+            </div>
+            <div>
+              <Label>Preferred tenants</Label>
+              <div className="flex flex-wrap gap-2">
+                {TENANT_OPTIONS.map((tenant) => {
+                  const chosen = (formData.preferredTenants || []).includes(tenant)
+                  return (
+                    <button key={tenant} type="button" aria-pressed={chosen}
+                      onClick={() => setFormData((prev) => {
+                        const now = prev.preferredTenants || []
+                        return { ...prev, preferredTenants: now.includes(tenant) ? now.filter((t) => t !== tenant) : [...now, tenant] }
+                      })}
+                      className={`px-4 py-2 rounded-xl border text-sm font-medium transition-colors duration-150 ${chosen ? 'border-[#1E88E5] bg-blue-50 text-[#1E88E5]' : 'border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                      {tenant}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-slate-500 mt-2">Leave all unselected if anyone may rent it.</p>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
           <TextField
@@ -2083,6 +2134,9 @@ const PostPropertyForm = ({ editId }) => {
           <SummaryRow label="Built Up Area" value={formData.builtUpArea} />
           <SummaryRow label={isRent ? 'Monthly Rent' : 'Total Price'} value={formData.price && `₹${formData.price}${formData.priceNegotiable ? ' (Negotiable)' : ''}`} />
           {isRent && <SummaryRow label="Security Deposit" value={formData.securityDeposit && `₹${formData.securityDeposit}`} />}
+          {isRent && <SummaryRow label="Available from" value={formData.availableFrom} />}
+          {isRent && <SummaryRow label="Preferred tenants" value={(formData.preferredTenants || []).join(', ')} />}
+          {isRent && <SummaryRow label="Shortest stay" value={formData.minimumLease && leaseLabel(formData.minimumLease)} />}
           <SummaryRow label="Price per Sq. Ft." value={formData.pricePerUnit} />
           <SummaryRow label="Maintenance per Sq. Ft." value={formData.maintenancePerSqFt} />
           <SummaryRow label="Power Connection" value={formData.powerConnection} />

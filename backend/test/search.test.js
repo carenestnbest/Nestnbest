@@ -305,3 +305,44 @@ test('owner-direct zone: only listings from private owners\' accounts, whatever 
   assert.deepEqual(await titles({ direct: '1' }), ['from the owner'])
   assert.deepEqual(await titles({ direct: '1', facing: 'East' }), [])
 })
+
+test('rent filters: tenant, available from, deposit and shortest stay', async () => {
+  const day = (plus) => new Date(Date.now() + 5.5 * 3600_000 + plus * 86_400_000).toISOString().slice(0, 10)
+  const rent = { listingFor: 'rent', price: 20, priceUnit: 'Thousand' }
+  await post({ ...rent, title: 'family now', securityDeposit: '40000', details: { preferredTenants: ['Family'], availableFrom: day(-3), minimumLease: '11' } })
+  await post({ ...rent, title: 'bachelors later', securityDeposit: '1,50,000', details: { preferredTenants: ['Bachelors', 'Company'], availableFrom: day(40), minimumLease: '24' } })
+  await post({ ...rent, title: 'says nothing' })
+  await post({ ...rent, title: 'deposit in words', securityDeposit: '2 months', details: { preferredTenants: [] } })
+  await goLive()
+  const all = ['bachelors later', 'deposit in words', 'family now', 'says nothing']
+  const open = ['deposit in words', 'says nothing']
+  assert.deepEqual(await titles({ type: 'rent' }), all)
+  // A listing that does not say stays in; only a stated mismatch is hidden
+  assert.deepEqual(await titles({ type: 'rent', tenant: 'Family' }), ['deposit in words', 'family now', 'says nothing'])
+  assert.deepEqual(await titles({ type: 'rent', tenant: 'Company' }), ['bachelors later', ...open])
+  assert.deepEqual(await titles({ type: 'rent', tenant: 'Family,Bachelors' }), all)
+  assert.deepEqual(await titles({ type: 'rent', tenant: 'Anyone' }), all)
+  assert.deepEqual(await titles({ type: 'rent', availableBy: '0' }), ['deposit in words', 'family now', 'says nothing'])
+  assert.deepEqual(await titles({ type: 'rent', availableBy: '30' }), ['deposit in words', 'family now', 'says nothing'])
+  assert.deepEqual(await titles({ type: 'rent', availableBy: '60' }), all)
+  assert.deepEqual(await titles({ type: 'rent', lease: '11' }), ['deposit in words', 'family now', 'says nothing'])
+  assert.deepEqual(await titles({ type: 'rent', lease: '6' }), open)
+  assert.deepEqual(await titles({ type: 'rent', lease: '24' }), all)
+  // The deposit must be a known amount
+  assert.deepEqual(await titles({ type: 'rent', deposit: '50000' }), ['family now'])
+  assert.deepEqual(await titles({ type: 'rent', deposit: '200000' }), ['bachelors later', 'family now'])
+  assert.deepEqual(await titles({ type: 'rent', deposit: '25000' }), [])
+  // Broken values are ignored, never an error
+  assert.deepEqual(await titles({ type: 'rent', deposit: 'abc', lease: 'x', availableBy: '2027-01-01' }), all)
+  assert.deepEqual(await titles({ type: 'rent', tenant: 'Family', availableBy: '0', lease: '12', deposit: '100000' }), ['family now'])
+})
+
+test('rent filters do not break on odd values typed into a listing', async () => {
+  const rent = { listingFor: 'rent', price: 20, priceUnit: 'Thousand' }
+  await post({ ...rent, title: 'odd', securityDeposit: '99999999999999999999', details: { availableFrom: '2027-13-45', minimumLease: 'long', preferredTenants: 'Family' } })
+  await goLive()
+  for (const params of [{ availableBy: '30' }, { lease: '6' }, { tenant: 'Company' }, { deposit: '50000' }]) {
+    const res = await fetch(`${base}/properties?${new URLSearchParams({ type: 'rent', ...params })}`)
+    assert.equal(res.status, 200, JSON.stringify(params))
+  }
+})

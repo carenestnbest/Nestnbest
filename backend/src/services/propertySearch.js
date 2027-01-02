@@ -118,6 +118,29 @@ export const buildSearch = (input) => {
   range('price', 'p.price_amount')
   range('area', 'p.area_sqft')
 
+  /* Rent filters (F2.4). The lister gives these on the post form; they are kept in "details".
+     A listing that does not say (most older ones) is not hidden: only a stated mismatch is. */
+  // Who the home is offered to: Family, Bachelors, Company
+  const tenants = listOf(input.tenant).filter((t) => ['Family', 'Bachelors', 'Company'].includes(t))
+  if (tenants.length) {
+    where.push(`(jsonb_typeof(p.details->'preferredTenants') IS DISTINCT FROM 'array' OR jsonb_array_length(p.details->'preferredTenants') = 0 OR p.details->'preferredTenants' ?| ${add(tenants)}::text[])`)
+  }
+  // Free to move in within so many days from today (0 = now)
+  if (/^\d{1,3}$/.test(input.availableBy || '')) {
+    // Dates are kept as YYYY-MM-DD, so comparing them as text is safe even if one is not a real date
+    where.push(`(coalesce(p.details->>'availableFrom', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR p.details->>'availableFrom' <= to_char((now() AT TIME ZONE 'Asia/Kolkata')::date + ${add(Number(input.availableBy))}::int, 'YYYY-MM-DD'))`)
+  }
+  // The shortest stay the lister accepts is no longer than so many months
+  if (/^\d{1,3}$/.test(input.lease || '')) {
+    where.push(`(CASE WHEN coalesce(p.details->>'minimumLease', '') ~ '^[0-9]{1,3}$' THEN (p.details->>'minimumLease')::int ELSE 0 END) <= ${add(Number(input.lease))}`)
+  }
+  // Security deposit up to an amount. Here the amount must be known: a deposit written as
+  // "2 months" or left empty is not counted as small.
+  if (/^\d{4,9}$/.test(input.deposit || '')) {
+    const rupees = `nullif(left(regexp_replace(coalesce(p.security_deposit, ''), '[^0-9]', '', 'g'), 9), '')::bigint`
+    where.push(`(${rupees} >= 1000 AND ${rupees} <= ${add(Number(input.deposit))})`)
+  }
+
   // Every chosen amenity must be there
   listOf(input.amenities).forEach((a) => where.push(`p.amenities && ${add(AMENITY_NAMES[a] || [a])}::text[]`))
   const parkingTypes = listOf(input.parkingType)
