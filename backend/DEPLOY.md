@@ -136,13 +136,33 @@ crontab -e
 Copy the `backend/backups` folder, the uploads folder and the `private` folder to another place regularly (another
 server, or cloud storage). A backup that sits only on the same disk is lost together with it.
 
-To bring a backup back into an empty database:
+### Bringing a backup back
+
+First, a test that changes nothing. It loads the newest backup into a separate test database and prints how many
+accounts, listings, photos and leads arrived, beside what the website has now:
 
 ```bash
-gunzip -c backups/nestnbest-2027-01-05-02-00-00.sql.gz | psql "$DATABASE_URL"
+npm run restore
 ```
 
-Try this once on a spare database before launch, so you know it works.
+Do this once before launch, and again every few weeks: a backup that was never restored is only a hope.
+
+To go back to a backup for real (after data was lost or damaged):
+
+```bash
+npm run restore -- backups/nestnbest-2027-01-05-02-00-00.sql.gz --into nestnbest_restored
+```
+
+This makes a new database called `nestnbest_restored` and fills it. It never writes into the database the website is
+using. When the printed numbers look right, change `DATABASE_URL` in `.env` so it ends with `/nestnbest_restored`, and
+restart the website. Put the copy of the uploads folder and the `private` folder back too: photos are files.
+
+The command needs PostgreSQL's `psql` program and a database login that may create a database. On hosting where the
+database login cannot do that, make an empty database in the hosting panel and load the backup by hand:
+
+```bash
+gunzip -c backups/nestnbest-2027-01-05-02-00-00.sql.gz | psql "postgres://user:password@host:5432/the_empty_database"
+```
 
 ## 6. Installing a new version later
 
