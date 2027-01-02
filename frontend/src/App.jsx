@@ -60,6 +60,9 @@ const App = () => {
   const noFooterRoutes = ['/auth', '/reset-password', '/dashboard', '/post-property', '/admin', '/insight']
   const shouldShowNavFooter = !noNavFooterRoutes.includes(location.pathname)
   const shouldShowFooter = !noFooterRoutes.includes(location.pathname)
+  // The Feedback tab and the Help button are for every public page. The calculators page has no
+  // footer (its side menu fills the height), but it is public, so it gets them too.
+  const showHelpers = shouldShowFooter || location.pathname === '/insight'
 
   useEffect(() => {
     if (!isHomePage || !shouldShowNavFooter) {
@@ -139,8 +142,8 @@ const App = () => {
           </main>
           {shouldShowFooter && <Footer />}
           {shouldShowFooter && <Signup />}
-          {shouldShowFooter && <FeedbackButton />}
-          {shouldShowFooter && <HelpAssistant />}
+          {showHelpers && <FeedbackButton />}
+          {showHelpers && <HelpAssistant />}
         </div>
         </ShortlistProvider>
       </AppContextProvider>
