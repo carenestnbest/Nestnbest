@@ -164,6 +164,18 @@ export const deleteDocument = async (propertyId, name) => {
   if (file) await fs.rm(file, { force: true })
 }
 
+/* Photos sent in a conversation: private, redrawn like every photo (no camera data), never watermarked */
+export const saveChatPhoto = async (leadId, buffer) => {
+  const processed = await processImage(buffer)
+  if (!processed) return null
+  const dir = path.join(PRIVATE_ROOT, 'chats', leadId)
+  await fs.mkdir(dir, { recursive: true })
+  const name = `${crypto.randomBytes(16).toString('hex')}.jpg`
+  await fs.writeFile(path.join(dir, name), processed.large)
+  return name
+}
+export const chatPhotoPath = (leadId, name) => (/^[0-9a-f]{32}\.jpg$/.test(name || '') ? path.join(PRIVATE_ROOT, 'chats', leadId, name) : null)
+
 export const deletePropertyFolder = async (propertyId) => {
   await fs.rm(path.join(UPLOAD_ROOT, 'properties', propertyId), { recursive: true, force: true })
   await fs.rm(path.join(PRIVATE_ROOT, 'documents', propertyId), { recursive: true, force: true })

@@ -18,16 +18,21 @@ let counter = 0
 
 const client = () => {
   let cookie = ''
-  return async (method, path, body) => {
+  const api = async (method, path, body) => {
+    // A form (with a file) is sent as it is; anything else as JSON
+    const form = body instanceof FormData
     const res = await fetch(base + path, {
       method,
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { ...(body && !form ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      body: form ? body : body ? JSON.stringify(body) : undefined,
     })
     const setCookie = res.headers.get('set-cookie')
     if (setCookie) cookie = setCookie.split(';')[0]
     return { status: res.status, body: await res.json() }
   }
+  // For answers that are not JSON (a photo)
+  api.raw = (path) => fetch(base + path, { headers: cookie ? { Cookie: cookie } : {} })
+  return api
 }
 const signUp = async (role, firstName = 'Test') => {
   counter += 1
@@ -474,4 +479,59 @@ test('team: a consultant adds people and gives leads to them', async () => {
   assert.deepEqual((await boss.api('DELETE', `/team/${kiran.id}`)).body.members, [])
   assert.equal((await boss.api('GET', '/leads')).body.leads.every((l) => l.assignedTo === null), true)
   assert.equal((await boss.api('GET', '/leads')).body.leads.length, 3)
+})
+
+test('messages: a photo is private to the two people, and a buyer can block a lister', async () => {
+  const { default: sharp } = await import('sharp')
+  const picture = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#7a8' } }).jpeg().toBuffer()
+  const photoForm = (bytes, words) => {
+    const form = new FormData()
+    if (words) form.append('body', words)
+    form.append('photo', new Blob([bytes]), 'room.jpg')
+    return form
+  }
+  const owner = await signUp('owner', 'Ravi')
+  const id = await post(owner)
+  const buyer = await signUp('buyer', 'Meena')
+  const stranger = await signUp('buyer', 'Other')
+  await buyer.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  const lead = (await owner.api('GET', '/leads')).body.leads[0]
+  const chat = `/chats/${lead.id}`
+  testOutbox.length = 0
+
+  // A photo with words, a photo alone, and a file that is not a photo
+  const sent = await owner.api('POST', chat, photoForm(picture, 'The living room'))
+  assert.equal(sent.status, 201)
+  const first = sent.body.messages[0]
+  assert.equal(first.body, 'The living room')
+  assert.match(first.photo, new RegExp(`^/chats/${lead.id}/photos/[0-9a-f]{32}\\.jpg$`))
+  const alone = await owner.api('POST', chat, photoForm(picture))
+  assert.deepEqual([alone.body.messages[1].body, Boolean(alone.body.messages[1].photo)], ['', true])
+  assert.equal((await owner.api('POST', chat, photoForm(Buffer.from('not a picture at all')))).status, 400)
+  assert.equal((await owner.api('POST', chat, {})).status, 400)
+  // The email says a photo was sent, and carries no picture
+  assert.match(testOutbox[0].text, /The living room/)
+
+  // Both people can open the photo; nobody else can, signed in or not; a made-up name finds nothing
+  const forBuyer = await buyer.api.raw(first.photo)
+  assert.equal(forBuyer.status, 200)
+  assert.equal(forBuyer.headers.get('content-type'), 'image/jpeg')
+  assert.equal((await forBuyer.arrayBuffer()).byteLength > 500, true)
+  assert.equal((await owner.api.raw(first.photo)).status, 200)
+  assert.equal((await stranger.api.raw(first.photo)).status, 404)
+  assert.equal((await fetch(base + first.photo)).status, 401)
+  assert.equal((await buyer.api.raw(`${chat}/photos/${'a'.repeat(32)}.jpg`)).status, 404)
+  assert.equal((await buyer.api.raw(`${chat}/photos/..%2F..%2Fsecret.jpg`)).status, 404)
+
+  // The buyer blocks the lister: the lister can read but not write; the buyer can undo it
+  assert.deepEqual([(await buyer.api('GET', chat)).body.canBlock, (await owner.api('GET', chat)).body.canBlock], [true, false])
+  assert.equal((await owner.api('POST', `${chat}/block`)).status, 400)
+  assert.equal((await buyer.api('POST', `${chat}/block`)).body.iBlocked, true)
+  const refused = await owner.api('POST', chat, { body: 'Are you still interested?' })
+  assert.equal(refused.status, 403)
+  assert.match(refused.body.error.message, /not taking messages/)
+  assert.match((await buyer.api('GET', chat)).body.closed, /You have blocked this lister/)
+  assert.equal((await owner.api('GET', chat)).body.messages.length, 2)
+  assert.equal((await buyer.api('DELETE', `${chat}/block`)).body.iBlocked, false)
+  assert.equal((await owner.api('POST', chat, { body: 'Are you still interested?' })).status, 201)
 })
