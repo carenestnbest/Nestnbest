@@ -34,7 +34,9 @@ import {
   Flame,
   EyeOff,
   TrendingDown,
+  Check,
 } from 'lucide-react'
+import { highlightsOf } from '../lib/highlights'
 import api, { fileUrl } from '../lib/api'
 import { setSeo } from '../lib/seo'
 import { FloorPlans, VideoTour, VirtualTour } from '../components/ListingMedia'
@@ -230,6 +232,7 @@ const PropertyPage = () => {
   const type = typeOf(p)
   const area = p.builtUpArea || p.superArea
   const facts = headline(p)
+  const highlights = highlightsOf(p)
   const mapQuery = [p.locality, p.city, p.state, p.pincode].filter(Boolean).join(', ')
   const listedBy = { owner: 'Owner', builder: 'Builder', consultant: 'Consultant' }[p.lister.role] || 'Nestnbest'
 
@@ -333,9 +336,19 @@ const PropertyPage = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6 min-w-0">
-            {p.description && (
+            {(p.description || highlights.length > 0) && (
               <SectionCard eyebrow="Overview" title="About this property">
-                <p className="text-slate-600 leading-relaxed whitespace-pre-line break-words">{p.description}</p>
+                {highlights.length > 0 && (
+                  <ul data-highlights aria-label="Highlights" className={`flex flex-wrap gap-2 ${p.description ? 'mb-5' : ''}`}>
+                    {highlights.map((label) => (
+                      <li key={label} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-100 text-sm font-medium text-emerald-800">
+                        <Check size={14} className="flex-shrink-0" />
+                        {label}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {p.description && <p className="text-slate-600 leading-relaxed whitespace-pre-line break-words">{p.description}</p>}
               </SectionCard>
             )}
 
