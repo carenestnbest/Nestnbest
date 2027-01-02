@@ -94,6 +94,10 @@
         "a": "In your dashboard, click View on a listing to see its views and enquiries for the last 30 days."
       },
       {
+        "q": "Can I be reminded to call a buyer later?",
+        "a": "Yes. In Dashboard → Leads, choose a day in the \"Remind me on\" box of that lead. On the morning of that day you get one email with all the leads to follow up, and the lead is marked \"Follow up today\". The \"Follow-up due\" button shows only those leads."
+      },
+      {
         "q": "My property is sold or rented. What now?",
         "a": "Click \"Mark as sold\" or \"Mark as rented\" on the listing in your dashboard. Buyers will no longer see it, and you can put it back on the market later."
       },

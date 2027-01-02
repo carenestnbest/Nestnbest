@@ -63,11 +63,40 @@ export const sendVisitReminders = async () => {
   return rows.length
 }
 
+// The leads a lister chose to follow up today (F7.8): one email per lister, sent once per chosen day.
+// A day that was missed (server off) is still reminded about, at the next check.
+export const sendFollowUpReminders = async () => {
+  const { rows } = await query(
+    `UPDATE leads l SET follow_up_reminded_for = l.follow_up_on
+     FROM users o
+     WHERE o.id = l.owner_id AND o.status = 'active'
+       AND l.follow_up_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date
+       AND l.follow_up_reminded_for IS DISTINCT FROM l.follow_up_on
+       AND l.status NOT IN ('closed', 'lost')
+     RETURNING l.owner_id, l.buyer_name, l.buyer_phone, l.property_title, l.follow_up_on, o.email, o.first_name`,
+  )
+  const byOwner = new Map()
+  for (const row of rows) byOwner.set(row.owner_id, [...(byOwner.get(row.owner_id) || []), row])
+  for (const leads of byOwner.values()) {
+    const shown = leads.slice(0, 15).map((l) => `- ${l.buyer_name}${l.buyer_phone ? `, ${l.buyer_phone}` : ''}, about "${l.property_title}"`)
+    if (leads.length > shown.length) shown.push(`...and ${leads.length - shown.length} more`)
+    const count = `${leads.length} ${leads.length === 1 ? 'lead' : 'leads'}`
+    await send({
+      to: leads[0].email,
+      notify: { kind: 'leads', link: '/dashboard?tab=leads&due=1', title: `Follow up today: ${count}`, body: leads.slice(0, 3).map((l) => l.buyer_name).join(', ') + (leads.length > 3 ? ` and ${leads.length - 3} more` : '') },
+      wording: ['enquiry.followUp', { name: leads[0].first_name, count, leads: shown.join('\n'), link: `${config.appUrl}/dashboard?tab=leads&due=1` }],
+    })
+  }
+  return rows.length
+}
+
 // Checks once at start-up and then every hour
 export const startReminderTimer = () => {
   const run = async () => {
     try {
       const [listings, visits] = [await sendExpiryReminders(), await sendVisitReminders()]
+      const followUps = await sendFollowUpReminders()
+      if (followUps) console.log(`Follow-up reminders sent for ${followUps} lead(s).`)
       if (listings || visits) console.log(`Reminders sent: ${listings} listing(s) expiring soon, ${visits} visit(s) coming up.`)
       // In the first week of a month: last month's report to each lister, once
       const reports = await sendMonthlyReports()

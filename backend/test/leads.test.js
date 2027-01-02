@@ -604,3 +604,61 @@ test('a buyer asks for a call back, and the lister marks it as called', async ()
   const same = (await owner.api('PATCH', `/leads/${plain.id}`, { callbackDone: true })).body.lead
   assert.deepEqual([same.status, same.callback], ['new', null])
 })
+
+test('a lister sets a follow-up day on a lead and is reminded once, that day', async () => {
+  const { sendFollowUpReminders } = await import('../src/services/reminders.js')
+  const day = (plus) => new Date(Date.now() + 5.5 * 3600_000 + plus * 86_400_000).toISOString().slice(0, 10)
+  const owner = await signUp('owner', 'Ravi')
+  const id = await post(owner)
+  const second = await post(owner, { title: 'Second home' })
+  const meena = await signUp('buyer', 'Meena')
+  const arun = await signUp('buyer', 'Arun')
+  await meena.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  await arun.api('POST', `/properties/${second}/enquiries`, { message: 'Can I visit on Sunday?' })
+  let list = (await owner.api('GET', '/leads')).body
+  const [a, m] = [list.leads.find((l) => l.buyer.name === 'Arun Kumar'), list.leads.find((l) => l.buyer.name === 'Meena Kumar')]
+  assert.deepEqual([m.followUpOn, m.followUpDue, list.dueCount], [null, false, 0])
+
+  // Only a real day, from today up to a year ahead, and only on my own leads
+  for (const bad of [day(-1), day(400), '2027-02-31', 'tomorrow', '']) {
+    assert.equal((await owner.api('PATCH', `/leads/${m.id}`, { followUpOn: bad })).status, 400, bad)
+  }
+  assert.equal((await meena.api('PATCH', `/leads/${m.id}`, { followUpOn: day(1) })).status, 404)
+
+  let lead = (await owner.api('PATCH', `/leads/${m.id}`, { followUpOn: day(2) })).body.lead
+  assert.deepEqual([lead.followUpOn, lead.followUpDue], [day(2), false])
+  lead = (await owner.api('PATCH', `/leads/${a.id}`, { followUpOn: day(0) })).body.lead
+  assert.deepEqual([lead.followUpOn, lead.followUpDue], [day(0), true])
+
+  list = (await owner.api('GET', '/leads?due=1')).body
+  assert.deepEqual([list.dueCount, list.total, list.leads.map((l) => l.buyer.name)], [1, 1, ['Arun Kumar']])
+  assert.equal((await owner.api('GET', '/leads')).body.total, 2)
+
+  // The reminder: one email for today's lead, and never a second one for the same day
+  testOutbox.length = 0
+  assert.equal(await sendFollowUpReminders(), 1)
+  assert.equal(testOutbox.length, 1)
+  assert.equal(testOutbox[0].to, owner.user.email)
+  assert.equal(testOutbox[0].subject, 'Follow up today: 1 lead')
+  assert.match(testOutbox[0].text, /- Arun Kumar, \+91 96\d+, about "Second home"/)
+  assert.doesNotMatch(testOutbox[0].text, /Meena/)
+  assert.equal(await sendFollowUpReminders(), 0)
+  assert.equal(testOutbox.length, 1)
+
+  // When Meena's day comes (and Arun's is moved to the same day) both are in one email
+  await owner.api('PATCH', `/leads/${a.id}`, { followUpOn: day(2) })
+  await pool.query(`UPDATE leads SET follow_up_on = follow_up_on - 2 WHERE follow_up_on IS NOT NULL`)
+  assert.equal(await sendFollowUpReminders(), 2)
+  assert.equal(testOutbox.length, 2)
+  assert.equal(testOutbox[1].subject, 'Follow up today: 2 leads')
+  assert.match(testOutbox[1].text, /Arun Kumar[\s\S]*Meena Kumar|Meena Kumar[\s\S]*Arun Kumar/)
+
+  // A lead that was closed is not reminded about and is not "due"; clearing the day removes it
+  await owner.api('PATCH', `/leads/${a.id}`, { status: 'lost' })
+  await pool.query(`UPDATE leads SET follow_up_reminded_for = NULL`)
+  assert.equal(await sendFollowUpReminders(), 1)
+  assert.equal((await owner.api('GET', '/leads?due=1')).body.dueCount, 1)
+  lead = (await owner.api('PATCH', `/leads/${m.id}`, { followUpOn: null })).body.lead
+  assert.deepEqual([lead.followUpOn, lead.followUpDue], [null, false])
+  assert.equal((await owner.api('GET', '/leads?due=1')).body.total, 0)
+})

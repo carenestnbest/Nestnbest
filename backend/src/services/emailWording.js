@@ -66,6 +66,14 @@ export const EMAIL_TEMPLATES = [
     sample: { name: 'Ravi', title: '3 BHK flat in Sector 62', buyer: 'Meena Kumar', phone: '+91 98XXXXXX10', time: 'Evening (4 pm to 8 pm)' },
   },
   {
+    key: 'enquiry.followUp', name: 'Follow-up reminder', when: 'To the lister, on the morning of the day they chose to follow a lead up.',
+    subject: 'Follow up today: {count}',
+    body: 'Hi {name},\n\nYou asked to be reminded about {count} today:\n\n{leads}\n\nOpen your leads to call them, write a note or choose a new day: {link}',
+    fields: { name: 'First name of the lister', count: 'How many leads, in words ("1 lead", "3 leads")', leads: 'The list of leads: name, phone and listing, one per line', link: 'Address of the leads that are due' },
+    required: ['leads'],
+    sample: { name: 'Ravi', count: '2 leads', leads: '- Meena Kumar, +91 98XXXXXX10, about "3 BHK flat in Sector 62"\n- Arun Singh, +91 97XXXXXX22, about "Shop in Sector 18"', link: 'https://nestnbest.com/dashboard?tab=leads' },
+  },
+  {
     key: 'password.reset', name: 'Password reset', when: 'To anyone who asks for a new password.',
     subject: 'Reset your Nestnbest password',
     body: 'Hi {name},\n\nUse this link to set a new password. It is valid for {minutes} minutes.\n\n{link}\n\nIf you did not ask for this, you can ignore this email.',

@@ -72,7 +72,7 @@ test('an admin changes the wording of an email, and can go back to the original'
   testOutbox.length = 0
 
   const list = (await admin.api('GET', '/admin/email-templates')).body.templates
-  assert.equal(list.length, 26)
+  assert.equal(list.length, 27)
   assert.deepEqual([...new Set(list.map((t) => t.group))], ['Listings', 'Leads and messages', 'Account', 'Alerts and requests', 'Reviews', 'Visits'])
   const approved = list.find((t) => t.key === 'listing.approved')
   assert.equal(approved.changed, false)

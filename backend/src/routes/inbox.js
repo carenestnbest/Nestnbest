@@ -17,7 +17,7 @@ const PAGE_SIZE = 20
 export const LEAD_STATUSES = ['new', 'contacted', 'visit_planned', 'closed', 'lost']
 
 const SELECT = `
-  SELECT l.*, b.email AS buyer_email,
+  SELECT l.*, b.email AS buyer_email, (l.follow_up_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date AND l.status NOT IN ('closed', 'lost')) AS follow_up_due,
          EXISTS (SELECT 1 FROM user_blocks ub WHERE ub.blocker_id = l.owner_id AND ub.blocked_id = l.buyer_id) AS buyer_blocked,
          p.category, p.listing_for, p.status AS property_status, p.title AS current_title,
          pr.name AS project_name, pr.status AS project_status,
@@ -27,6 +27,12 @@ const SELECT = `
   JOIN users b ON b.id = l.buyer_id
   LEFT JOIN properties p ON p.id = l.property_id
   LEFT JOIN projects pr ON pr.id = l.project_id`
+
+// Today's date in India, where the listers are
+const TODAY = `(now() AT TIME ZONE 'Asia/Kolkata')::date`
+// A follow-up is due when its day has come and the lead is still open
+const DUE = `l.follow_up_on <= ${TODAY} AND l.status NOT IN ('closed', 'lost')`
+const dayOf = (date) => (date instanceof Date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : date || null)
 
 const toLead = (row) => ({
   id: row.id,
@@ -44,6 +50,9 @@ const toLead = (row) => ({
   brochureAt: row.brochure_at,
   // The buyer asked to be called back (F7.5); doneAt is set once the lister marks the call as made
   callback: toCallback(row),
+  // The day the lister chose to follow this lead up (YYYY-MM-DD), and whether that day has come
+  followUpOn: dayOf(row.follow_up_on),
+  followUpDue: Boolean(row.follow_up_due),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   // null when the listing was deleted; the title is kept either way
@@ -55,13 +64,15 @@ const toLead = (row) => ({
   propertyTitle: row.current_title || row.project_name || row.property_title,
 })
 
-// GET /api/leads?status=all&page=1 — my leads, the most recently active first
+// GET /api/leads?status=all&page=1 — my leads, the most recently active first.
+// due=1 keeps only the leads whose follow-up day has come, the longest overdue first.
 router.get('/', async (req, res) => {
-  const { status, page, member } = z
+  const { status, page, member, due } = z
     .object({
       status: z.enum([...LEAD_STATUSES, 'all']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1),
       // One person of the team, or 'none' for the leads given to nobody
       member: z.uuid().or(z.literal('none')).optional(),
+      due: z.enum(['1']).optional(),
     })
     .parse(req.query)
   const mine = member === 'none' ? 'AND assigned_to IS NULL' : member ? 'AND assigned_to = $2' : ''
@@ -70,21 +81,24 @@ router.get('/', async (req, res) => {
   const counts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]))
   byStatus.rows.forEach((r) => { counts[r.status] = r.count })
   counts.all = Object.values(counts).reduce((a, b) => a + b, 0)
+  const dueCount = (await query(`SELECT count(*)::int AS count FROM leads l WHERE l.owner_id = $1 ${mine.replace(/assigned_to/g, 'l.assigned_to')} AND ${DUE}`, member && member !== 'none' ? [req.user.id, member] : [req.user.id])).rows[0].count
 
   const params = [req.user.id]
   const where = ['l.owner_id = $1']
   if (status !== 'all') { params.push(status); where.push(`l.status = $${params.length}`) }
   if (member === 'none') where.push('l.assigned_to IS NULL')
   else if (member) { params.push(member); where.push(`l.assigned_to = $${params.length}`) }
+  if (due) where.push(DUE)
+  const total = due ? (await query(`SELECT count(*)::int AS count FROM leads l WHERE ${where.join(' AND ')}`, params)).rows[0].count : counts[status]
   const { rows } = await query(
     `${SELECT} WHERE ${where.join(' AND ')}
-     ORDER BY l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+     ORDER BY ${due ? 'l.follow_up_on, ' : ''}l.updated_at DESC, l.id LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
     params,
   )
   const unread = await unreadByLead(req.user.id, rows.map((r) => r.id))
   res.json({
     leads: rows.map((r) => ({ ...toLead(r), unreadMessages: unread.get(r.id) || 0 })),
-    counts, total: counts[status], page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id),
+    counts, dueCount, total, page, pageSize: PAGE_SIZE, response: await responseOf(req.user.id),
   })
 })
 
@@ -98,6 +112,7 @@ const LEAD_COLUMNS = [
   { title: 'Message', value: (r) => r.message },
   { title: 'Your notes', value: (r) => r.notes },
   { title: 'Given to', value: (r) => r.member_name },
+  { title: 'Follow up on', value: (r) => dayOf(r.follow_up_on) },
   { title: 'First contact', value: (r) => r.created_at },
   { title: 'Sent enquiry', value: (r) => r.enquired_at },
   { title: 'Saw phone number', value: (r) => r.phone_viewed_at },
@@ -118,7 +133,7 @@ router.get('/export.csv', async (req, res) => {
   sendCsv(res, 'leads', LEAD_COLUMNS, rows)
 })
 
-// PATCH /api/leads/:id  { status?, notes?, assignedTo?, callbackDone? }
+// PATCH /api/leads/:id  { status?, notes?, assignedTo?, callbackDone?, followUpOn? }
 router.patch('/:id', async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Lead not found.', 'not_found')
   const data = z
@@ -128,12 +143,20 @@ router.patch('/:id', async (req, res) => {
       assignedTo: z.uuid().nullable().optional(),
       // true: I made the call the buyer asked for; false: not yet after all
       callbackDone: z.boolean().optional(),
+      // The day to be reminded about this lead (YYYY-MM-DD, today up to a year ahead), or null for no reminder
+      followUpOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose a date').refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d, 'Please choose a date').nullable().optional(),
     })
-    .refine((d) => d.status !== undefined || d.notes !== undefined || d.assignedTo !== undefined || d.callbackDone !== undefined, 'Nothing to change')
+    .refine((d) => d.status !== undefined || d.notes !== undefined || d.assignedTo !== undefined || d.callbackDone !== undefined || d.followUpOn !== undefined, 'Nothing to change')
     .parse(req.body)
   if (data.assignedTo) {
     const member = await query('SELECT 1 FROM team_members WHERE id = $1 AND owner_id = $2', [data.assignedTo, req.user.id])
     if (!member.rows[0]) throw new ApiError(400, 'This person is not in your team.', 'not_in_team')
+  }
+
+  if (data.followUpOn) {
+    const range = (await query(`SELECT $1::date >= ${TODAY} AS not_past, $1::date <= ${TODAY} + 366 AS soon_enough`, [data.followUpOn])).rows[0]
+    if (!range.not_past) throw new ApiError(400, 'Please choose today or a later day.', 'validation_error', { followUpOn: 'Please choose today or a later day.' })
+    if (!range.soon_enough) throw new ApiError(400, 'Please choose a day within one year.', 'validation_error', { followUpOn: 'Please choose a day within one year.' })
   }
 
   // updated_at is left alone: it orders the inbox by what the buyer did last, not by the owner's own notes
@@ -144,10 +167,13 @@ router.patch('/:id', async (req, res) => {
        first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' AND (($1::text IS NOT NULL AND $1::text <> 'new') OR ($7::boolean IS TRUE AND callback_at IS NOT NULL)) THEN now() ELSE first_response_at END,
        status = CASE WHEN $1::text IS NOT NULL THEN $1::text WHEN $7::boolean IS TRUE AND callback_at IS NOT NULL AND status = 'new' THEN 'contacted' ELSE status END,
        callback_done_at = CASE WHEN callback_at IS NULL OR $7::boolean IS NULL THEN callback_done_at WHEN $7::boolean THEN coalesce(callback_done_at, now()) ELSE NULL END,
+       follow_up_on = CASE WHEN $8::boolean THEN $9::date ELSE follow_up_on END,
+       -- A changed day is reminded about afresh
+       follow_up_reminded_for = CASE WHEN $8::boolean AND $9::date IS DISTINCT FROM follow_up_on THEN NULL ELSE follow_up_reminded_for END,
        notes = coalesce($2, notes),
        assigned_to = CASE WHEN $5::boolean THEN $6::uuid ELSE assigned_to END
      WHERE id = $3 AND owner_id = $4 RETURNING id`,
-    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id, data.assignedTo !== undefined, data.assignedTo ?? null, data.callbackDone ?? null],
+    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id, data.assignedTo !== undefined, data.assignedTo ?? null, data.callbackDone ?? null, data.followUpOn !== undefined, data.followUpOn ?? null],
   )
   if (!updated.rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
   const { rows } = await query(`${SELECT} WHERE l.id = $1`, [req.params.id])

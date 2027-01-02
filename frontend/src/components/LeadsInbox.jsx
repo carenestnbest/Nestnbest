@@ -4,7 +4,7 @@ import TeamPanel from './TeamPanel'
 import { useAuth } from '../context/AuthContext'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
-import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer, PhoneIncoming } from 'lucide-react'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer, PhoneIncoming, BellRing } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
 
@@ -26,6 +26,9 @@ const when = (date) => {
     ? `Today, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
     : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
+// Today's date in India as YYYY-MM-DD, or so many days later
+const todayIn = (days = 0) => new Date(Date.now() + 5.5 * 3600_000 + days * 86_400_000).toISOString().slice(0, 10)
 
 // A 10-digit number is taken as Indian for the WhatsApp link
 const whatsappNumber = (phone) => {
@@ -52,7 +55,7 @@ const Lead = ({ lead, onChange, team }) => {
     setError('')
     try {
       const { lead: updated } = await api.patch(`/leads/${lead.id}`, change)
-      onChange(updated, what === 'status' || what === 'team' || what === 'callback')
+      onChange(updated, what === 'status' || what === 'team' || what === 'callback' || what === 'follow')
       if (what === 'notes') {
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
@@ -203,6 +206,25 @@ const Lead = ({ lead, onChange, team }) => {
         </p>
       )}
 
+      {/* Follow-up reminder */}
+      <div data-follow-up className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+        <label htmlFor={`follow-${lead.id}`} className="inline-flex items-center gap-1.5 font-semibold text-slate-600">
+          <BellRing size={14} className={lead.followUpDue ? 'text-amber-600' : 'text-slate-400'} />
+          Remind me on
+        </label>
+        <input id={`follow-${lead.id}`} type="date" value={lead.followUpOn || ''} min={todayIn()} max={todayIn(366)} disabled={saving === 'follow'}
+          onChange={(e) => { if (e.target.value !== (lead.followUpOn || '')) save({ followUpOn: e.target.value || null }, 'follow') }}
+          className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 focus:outline-none focus:border-[#1E88E5]" />
+        {lead.followUpOn && (
+          <button type="button" onClick={() => save({ followUpOn: null }, 'follow')} disabled={saving === 'follow'} className="text-xs font-semibold text-slate-500 hover:text-red-600 disabled:opacity-50">Remove</button>
+        )}
+        {lead.followUpDue ? (
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">{lead.followUpOn === todayIn() ? 'FOLLOW UP TODAY' : 'FOLLOW-UP OVERDUE'}</span>
+        ) : lead.followUpOn ? (
+          <span className="text-xs text-slate-500">You will get an email that morning.</span>
+        ) : null}
+      </div>
+
       <div className="mt-4 pt-4 border-t border-slate-100">
         <label className="block text-xs font-semibold text-slate-500 mb-1.5" htmlFor={`notes-${lead.id}`}>Your notes (only you can see these)</label>
         <div className="flex flex-col sm:flex-row gap-2">
@@ -249,6 +271,8 @@ const LeadsInbox = () => {
   const [team, setTeam] = useState(null)
   // '' = everyone, 'none' = given to nobody, or the id of one person
   const [member, setMember] = useState('')
+  // Only the leads whose follow-up day has come (the reminder email links here with ?due=1)
+  const [due, setDue] = useState(() => new URLSearchParams(window.location.search).get('due') === '1')
   useEffect(() => {
     if (hasTeam) api.get('/team').then(setTeam).catch(() => {})
   }, [hasTeam])
@@ -261,11 +285,11 @@ const LeadsInbox = () => {
   useEffect(() => {
     let cancelled = false
     api
-      .get(`/leads?status=${status}&page=${page}${member ? `&member=${member}` : ''}`)
+      .get(`/leads?status=${status}&page=${page}${member ? `&member=${member}` : ''}${due ? '&due=1' : ''}`)
       .then((res) => { if (!cancelled) { setData(res); setError('') } })
       .catch((err) => { if (!cancelled) setError(err.message) })
     return () => { cancelled = true }
-  }, [status, page, reload, member])
+  }, [status, page, reload, member, due])
 
   const onChange = (updated, statusChanged) => {
     setData((current) => ({ ...current, leads: current.leads.map((l) => (l.id === updated.id ? updated : l)) }))
@@ -326,6 +350,13 @@ const LeadsInbox = () => {
             {f.label}{data ? ` (${data.counts[f.id]})` : ''}
           </button>
         ))}
+        {(due || data?.dueCount > 0) && (
+          <button type="button" data-due onClick={() => { setDue(!due); setPage(1) }} aria-pressed={due}
+            className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold border transition-all duration-200 ${due ? 'bg-amber-500 border-amber-500 text-white' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+            <BellRing size={14} />
+            Follow-up due{data ? ` (${data.dueCount})` : ''}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -344,7 +375,13 @@ const LeadsInbox = () => {
       {data && data.leads.length === 0 && (
         <div className="text-center py-16">
           <Users size={64} className="mx-auto text-slate-300 mb-4" />
-          {member && member !== 'none' ? (
+          {due ? (
+            <>
+              <h3 className="text-xl font-semibold text-slate-600 mb-2">No follow-up is due</h3>
+              <p className="text-slate-400 max-w-md mx-auto">To be reminded about a lead, choose a day in its "Remind me on" box.</p>
+              <button type="button" onClick={() => { setDue(false); setPage(1) }} className="mt-5 px-5 py-2.5 rounded-xl text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>Show all leads</button>
+            </>
+          ) : member && member !== 'none' ? (
             <>
               {/* Looking at one person's leads, and they have none (with this status) */}
               <h3 className="text-xl font-semibold text-slate-600 mb-2">No leads given to {team?.members.find((m) => m.id === member)?.name || 'this person'}{status === 'all' ? ' yet' : ' with this status'}</h3>
