@@ -19,6 +19,7 @@
     "monthly-report": "node src/scripts/monthly-report.js",
     "check-live": "node src/scripts/check-live.js",
     "backup": "node src/scripts/backup.js",
+    "restore": "node src/scripts/restore.js",
     "test": "node --test --test-concurrency=1 \"test/*.test.js\""
   },
   "dependencies": {

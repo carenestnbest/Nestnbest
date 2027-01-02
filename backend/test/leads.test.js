@@ -534,4 +534,14 @@ test('messages: a photo is private to the two people, and a buyer can block a li
   assert.equal((await owner.api('GET', chat)).body.messages.length, 2)
   assert.equal((await buyer.api('DELETE', `${chat}/block`)).body.iBlocked, false)
   assert.equal((await owner.api('POST', chat, { body: 'Are you still interested?' })).status, 201)
+
+  // When one of the two deletes their account, the photo files of the conversation go with it
+  const { chatPhotoPath } = await import('../src/services/storage.js')
+  const { existsSync } = await import('node:fs')
+  const onDisk = chatPhotoPath(lead.id, first.photo.split('/').pop())
+  assert.equal(existsSync(onDisk), true)
+  assert.equal((await buyer.api('POST', '/me/delete', { password: 'correct-horse-9' })).status, 200)
+  assert.equal(existsSync(onDisk), false)
+  assert.equal((await owner.api.raw(first.photo)).status, 404)
+  assert.equal((await owner.api('GET', '/leads')).body.leads.length, 0)
 })

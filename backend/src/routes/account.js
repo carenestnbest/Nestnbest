@@ -12,13 +12,13 @@ import multer from 'multer'
 import { saveUserLogo, deleteUserLogo } from '../services/storage.js'
 import { NOTIFICATION_KINDS } from '../services/notifier.js'
 import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
-import { deletePropertyFolder } from '../services/storage.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { deviceName, isPhone } from '../services/sessions.js'
 import { loadImages, toCard } from './properties.js'
 import { cleanQuery, countNew } from '../services/savedSearches.js'
 import { createOtp, verifyOtp } from '../services/otp.js'
 import { unreadByLead } from './chats.js'
+import { filesOfAccount, removeAccountFiles } from '../services/accountFiles.js'
 
 const router = Router()
 router.use(requireAuth)
@@ -538,9 +538,10 @@ router.post('/delete', passwordLimiter, async (req, res) => {
     throw new ApiError(403, 'Team accounts cannot be deleted here. Please ask an admin.', 'forbidden')
   }
   await checkPassword(req.user.id, data.password)
-  const listings = await query('SELECT id FROM properties WHERE owner_id = $1', [req.user.id])
+  // Noted first: once the account is gone, nothing says which files were theirs
+  const files = await filesOfAccount(req.user.id)
   await query('DELETE FROM users WHERE id = $1', [req.user.id])
-  await Promise.all(listings.rows.map((r) => deletePropertyFolder(r.id).catch(() => {})))
+  await removeAccountFiles(files)
   clearSessionCookie(res)
   res.json({ message: 'Your account has been deleted.' })
 })
