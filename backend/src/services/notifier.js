@@ -211,6 +211,14 @@ export const sendListingExpired = async ({ to, name, title }) => {
   })
 }
 
+export const sendCallbackRequest = async ({ to, ownerName, title, buyerName, buyerPhone, time }) => {
+  await sendEmail({
+    to,
+    notify: { kind: 'leads', link: '/dashboard?tab=leads', body: `${buyerName} asked for a call back (${time}): ${buyerPhone}` },
+    wording: ['enquiry.callback', { name: ownerName, title, buyer: buyerName, phone: buyerPhone, time, dashboard: `${config.appUrl}/dashboard?tab=leads` }],
+  })
+}
+
 export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPhone, buyerEmail, message }) => {
   await sendEmail({
     to,

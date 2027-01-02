@@ -58,6 +58,14 @@ export const EMAIL_TEMPLATES = [
     sample: { name: 'Ravi', title: '3 BHK flat in Sector 62', buyer: 'Meena Kumar', message: 'Is it still available? Can I visit on Sunday?', phone: '+91 98XXXXXX10', email: 'meena@example.com' },
   },
   {
+    key: 'enquiry.callback', name: 'Call back request', when: 'To the lister, when a buyer asks to be called back about a listing.',
+    subject: 'Please call {buyer} back about "{title}"',
+    body: 'Hi {name},\n\n{buyer} asked you to call back about your listing "{title}".\n\nPhone: {phone}\nBest time to call: {time}\n\nCall soon: buyers usually choose the owner who answers first. After the call, press "Mark as called" on the lead.\n\nYour leads: {dashboard}',
+    fields: { name: 'First name of the lister', title: 'Title of the listing', buyer: 'Name of the buyer', phone: 'Phone of the buyer', time: 'When the buyer wants the call', dashboard: DASHBOARD },
+    required: ['buyer', 'phone', 'time'],
+    sample: { name: 'Ravi', title: '3 BHK flat in Sector 62', buyer: 'Meena Kumar', phone: '+91 98XXXXXX10', time: 'Evening (4 pm to 8 pm)' },
+  },
+  {
     key: 'password.reset', name: 'Password reset', when: 'To anyone who asks for a new password.',
     subject: 'Reset your Nestnbest password',
     body: 'Hi {name},\n\nUse this link to set a new password. It is valid for {minutes} minutes.\n\n{link}\n\nIf you did not ask for this, you can ignore this email.',

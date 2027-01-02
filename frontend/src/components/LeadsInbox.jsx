@@ -4,7 +4,7 @@ import TeamPanel from './TeamPanel'
 import { useAuth } from '../context/AuthContext'
 import { Link } from 'react-router-dom'
 import DownloadButton from './DownloadButton'
-import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer } from 'lucide-react'
+import { Phone, Mail, MessageCircle, Send, Eye, Users, AlertCircle, ChevronLeft, ChevronRight, Check, Ban, FileDown, Timer, PhoneIncoming } from 'lucide-react'
 import api from '../lib/api'
 import { projectLink, propertyLink } from '../lib/search'
 
@@ -52,7 +52,7 @@ const Lead = ({ lead, onChange, team }) => {
     setError('')
     try {
       const { lead: updated } = await api.patch(`/leads/${lead.id}`, change)
-      onChange(updated, what === 'status' || what === 'team')
+      onChange(updated, what === 'status' || what === 'team' || what === 'callback')
       if (what === 'notes') {
         setSaved(true)
         setTimeout(() => setSaved(false), 2000)
@@ -86,6 +86,7 @@ const Lead = ({ lead, onChange, team }) => {
     lead.phoneViewedAt && [Eye, 'Viewed your number'],
     lead.whatsappAt && [MessageCircle, 'Opened WhatsApp'],
     lead.brochureAt && [FileDown, 'Downloaded the brochure'],
+    lead.callback && [PhoneIncoming, 'Asked for a call back'],
   ].filter(Boolean)
   const action = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors'
 
@@ -130,6 +131,24 @@ const Lead = ({ lead, onChange, team }) => {
           </span>
         ))}
       </div>
+
+      {lead.callback && (
+        <div data-callback className={`mt-4 px-4 py-3 rounded-xl border flex flex-wrap items-center gap-x-4 gap-y-2 ${lead.callback.doneAt ? 'bg-slate-50 border-slate-100' : 'bg-amber-50 border-amber-200'}`}>
+          <p className={`flex-1 min-w-[12rem] text-sm ${lead.callback.doneAt ? 'text-slate-600' : 'text-amber-900'}`}>
+            <PhoneIncoming size={14} className="inline mr-1.5 -mt-0.5" />
+            {lead.callback.doneAt ? (
+              <>Called back on {new Date(lead.callback.doneAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.</>
+            ) : (
+              <><span className="font-semibold">Wants a call back.</span> Best time: {lead.callback.timeLabel}. Asked {when(lead.callback.requestedAt).replace(/^Today/, 'today')}.</>
+            )}
+          </p>
+          <button type="button" onClick={() => save({ callbackDone: !lead.callback.doneAt }, 'callback')} disabled={saving === 'callback'}
+            className={`px-3 py-2 rounded-lg text-sm font-semibold disabled:opacity-50 ${lead.callback.doneAt ? 'border border-slate-200 text-slate-600 hover:bg-white' : 'text-white'}`}
+            style={lead.callback.doneAt ? undefined : { backgroundColor: NAVY }}>
+            {saving === 'callback' ? 'Please wait...' : lead.callback.doneAt ? 'Not called yet' : 'Mark as called'}
+          </button>
+        </div>
+      )}
 
       {lead.message && (
         <p className="mt-4 px-4 py-3 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-700 whitespace-pre-line break-words">“{lead.message}”</p>

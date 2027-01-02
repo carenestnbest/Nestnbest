@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { Phone, Send, MessageCircle, Flag, CheckCircle2, AlertCircle, User, ClipboardCheck } from 'lucide-react'
+import { Phone, Send, MessageCircle, Flag, CheckCircle2, AlertCircle, User, ClipboardCheck, PhoneIncoming } from 'lucide-react'
 import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import { AppContext } from '../context/AppContext'
@@ -9,6 +9,8 @@ const NAVY = '#193C06'
 const BLUE = '#1E88E5'
 
 const QUICK_MESSAGES = ['Is it still available?', 'Is the price negotiable?', 'I would like to visit']
+// When a call back suits the buyer: [value sent to the server, label]
+const CALL_TIMES = [['anytime', 'Any time'], ['morning', 'Morning (9 am to 12 noon)'], ['afternoon', 'Afternoon (12 noon to 4 pm)'], ['evening', 'Evening (4 pm to 8 pm)']]
 const REPORT_REASONS = [
   ['sold_or_rented', 'Already sold or rented'],
   ['wrong_info', 'Wrong price or details'],
@@ -42,6 +44,9 @@ const ContactPanel = ({ property, listedBy }) => {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(null) // the action waiting for sign-in
+  const [asking, setAsking] = useState(false) // the "call me back" box is open
+  const [callTime, setCallTime] = useState('anytime')
+  const [callError, setCallError] = useState('')
 
   const [reporting, setReporting] = useState(false)
   const [reason, setReason] = useState('')
@@ -116,6 +121,22 @@ const ContactPanel = ({ property, listedBy }) => {
     return undefined
   }
 
+  const askCallback = async () => {
+    setCallError('')
+    if (!user) return signInFirst('callback')
+    if (phone.replace(/\D/g, '').length < 6) return setCallError('Please enter the phone number to call.')
+    setBusy('callback')
+    try {
+      setState(await api.post(`${path}/callback`, { time: callTime, phone: phone.trim() }))
+      setAsking(false)
+    } catch (err) {
+      setCallError(err.message)
+    } finally {
+      setBusy('')
+    }
+    return undefined
+  }
+
   const sendReport = async () => {
     setReportError('')
     if (!reason) return setReportError('Please choose a reason.')
@@ -141,6 +162,8 @@ const ContactPanel = ({ property, listedBy }) => {
     if (state.own) return
     if (action === 'enquiry') sendEnquiry()
     else if (action === 'report') sendReport()
+    // The phone number was not known before sign-in: the box stays open so it can be checked first
+    else if (action === 'callback') setAsking(true)
     else showContact('phone')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, pending, state])
@@ -263,6 +286,50 @@ const ContactPanel = ({ property, listedBy }) => {
           )}
         </div>
         {contact && <p className="text-xs text-slate-500 mt-2.5">Ask for {contact.name}, and say you found the property on Nestnbest.</p>}
+
+        {/* Call me back */}
+        <div className="mt-3" data-callback>
+          {state?.callback && !asking ? (
+            <div className={`px-4 py-3 rounded-xl border ${state.callback.doneAt ? 'border-slate-200 bg-slate-50' : 'border-emerald-200 bg-emerald-50'}`}>
+              <p className={`flex items-start gap-2 text-sm font-semibold ${state.callback.doneAt ? 'text-slate-700' : 'text-emerald-800'}`}>
+                <CheckCircle2 size={16} className="flex-shrink-0 mt-0.5" />
+                {state.callback.doneAt ? 'The lister marked your call back as done.' : `Call back requested: ${state.callback.timeLabel}`}
+              </p>
+              {!state.callback.doneAt && <p className="text-xs text-emerald-900/80 mt-1 ml-6">The lister has your number and has been told by email.</p>}
+              <button type="button" onClick={() => { setCallTime(state.callback.time || 'anytime'); setAsking(true) }} className="mt-1.5 ml-6 text-xs font-semibold hover:underline" style={{ color: BLUE }}>
+                {state.callback.doneAt ? 'Ask for another call' : 'Change the time or number'}
+              </button>
+            </div>
+          ) : !asking ? (
+            <button type="button" onClick={() => (user ? setAsking(true) : signInFirst('callback'))} className="w-full flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold hover:bg-slate-50 transition-colors duration-200" style={{ color: NAVY }}>
+              <PhoneIncoming size={14} />
+              Request a call back
+            </button>
+          ) : (
+            <form className="p-4 rounded-xl border border-slate-200 space-y-3" onSubmit={(e) => { e.preventDefault(); askCallback() }}>
+              <p className="text-sm font-semibold" style={{ color: NAVY }}>When should they call you?</p>
+              <div className="flex flex-wrap gap-2">
+                {CALL_TIMES.map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={callTime === value} onClick={() => setCallTime(value)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors duration-200 ${callTime === value ? 'border-[#1E88E5] bg-blue-50 text-[#1E88E5]' : 'border-slate-200 text-slate-600 hover:border-[#1E88E5]'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className={FIELD}>
+                <Phone size={15} className="text-slate-400 flex-shrink-0" />
+                <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Phone number to call" placeholder="Phone number to call" autoComplete="tel" className={INPUT} />
+              </div>
+              {callError && <Problem>{callError}</Problem>}
+              <div className="flex gap-2">
+                <button type="submit" disabled={busy === 'callback'} className="flex-1 px-4 py-2.5 rounded-lg text-white text-sm font-semibold disabled:opacity-60" style={{ backgroundColor: NAVY }}>
+                  {busy === 'callback' ? 'Sending...' : 'Ask for a call'}
+                </button>
+                <button type="button" onClick={() => { setAsking(false); setCallError('') }} className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+              </div>
+            </form>
+          )}
+        </div>
 
         {/* Report */}
         <div className="mt-5 pt-4 border-t border-slate-100">

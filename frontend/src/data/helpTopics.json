@@ -16,6 +16,10 @@
         "a": "Open the property page and use the contact box: send an enquiry, see the phone number, or open WhatsApp. You need to be logged in, so the owner knows who is asking."
       },
       {
+        "q": "Can I ask the owner to call me instead?",
+        "a": "Yes. On the property page, click \"Request a call back\" in the contact box, choose the time that suits you and check your phone number. The owner is told by email and sees your request in their leads. You need to be logged in."
+      },
+      {
         "q": "How do I book a visit?",
         "a": "On the property page, choose a date and time in the visit box and click \"Request a visit\". The owner can confirm it, suggest another time or decline. You will see every update under Account → Visits and in the bell at the top of the page."
       },

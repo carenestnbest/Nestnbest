@@ -6,7 +6,7 @@ import config from '../config.js'
 import { query } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireVerified } from '../middleware/auth.js'
-import { sendNewEnquiry } from '../services/notifier.js'
+import { sendNewEnquiry, sendCallbackRequest } from '../services/notifier.js'
 import { findProperty } from './properties.js'
 
 const router = Router()
@@ -62,11 +62,25 @@ export const checkDailyLimit = async (user, existingLead) => {
   }
 }
 
+// When a call suits the buyer (F7.5)
+export const CALLBACK_TIMES = {
+  anytime: 'Any time',
+  morning: 'Morning (9 am to 12 noon)',
+  afternoon: 'Afternoon (12 noon to 4 pm)',
+  evening: 'Evening (4 pm to 8 pm)',
+}
+export const toCallback = (lead) =>
+  lead?.callback_at
+    ? { requestedAt: lead.callback_at, time: lead.callback_time, timeLabel: CALLBACK_TIMES[lead.callback_time] || CALLBACK_TIMES.anytime, doneAt: lead.callback_done_at || null }
+    : null
+
 const toState = (lead, property, owner) => ({
   enquiredAt: lead?.enquired_at || null,
   message: lead?.message || null,
   // The number is sent only after this user has asked for it
   contact: lead?.phone_viewed_at || lead?.whatsapp_at ? contactOf(property, owner) : null,
+  // The call back this user asked for, if any
+  callback: toCallback(lead),
 })
 
 // GET /api/properties/:id/contact — what this user has already done on this listing
@@ -138,6 +152,40 @@ router.post('/:id/enquiries', requireAuth, requireVerified, async (req, res) => 
   }
 
   res.status(before?.enquired_at ? 200 : 201).json(toState(rows[0], property, owner))
+})
+
+// POST /api/properties/:id/callback  { time, phone? } — "please call me back".
+// Asking again replaces the earlier request; the lister hears about it again only if something changed.
+router.post('/:id/callback', requireAuth, requireVerified, async (req, res) => {
+  const data = z
+    .object({
+      time: z.enum(Object.keys(CALLBACK_TIMES), { message: 'Please choose when to call' }).default('anytime'),
+      phone: enquirySchema.shape.phone,
+    })
+    .parse(req.body || {})
+  const { property, owner } = await findContactable(req)
+  const before = await findLead(property.id, req.user.id)
+  await checkDailyLimit(req.user, before)
+  const phone = data.phone || buyerPhone(req.user)
+  if (!phone) throw new ApiError(400, 'Please enter the phone number to call.', 'validation_error', { phone: 'Please enter the phone number to call.' })
+
+  const { rows } = await query(
+    `INSERT INTO leads (property_id, property_title, owner_id, buyer_id, buyer_name, buyer_phone, callback_at, callback_time)
+     VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
+     ON CONFLICT (property_id, buyer_id)
+     DO UPDATE SET buyer_phone = EXCLUDED.buyer_phone, callback_at = now(), callback_time = EXCLUDED.callback_time,
+                   callback_done_at = NULL, updated_at = now()
+     RETURNING *`,
+    [property.id, property.title, owner.id, req.user.id, buyerName(req.user), phone, data.time],
+  )
+  const repeated = before?.callback_at && !before.callback_done_at && before.callback_time === data.time && before.buyer_phone === phone
+  if (!repeated) {
+    sendCallbackRequest({
+      to: owner.email, ownerName: owner.first_name, title: property.title,
+      buyerName: rows[0].buyer_name, buyerPhone: phone, time: CALLBACK_TIMES[data.time],
+    }).catch((err) => console.error('Could not send the call back email:', err.message))
+  }
+  res.status(before?.callback_at ? 200 : 201).json(toState(rows[0], property, owner))
 })
 
 const reportSchema = z.object({

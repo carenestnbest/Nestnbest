@@ -545,3 +545,62 @@ test('messages: a photo is private to the two people, and a buyer can block a li
   assert.equal((await owner.api.raw(first.photo)).status, 404)
   assert.equal((await owner.api('GET', '/leads')).body.leads.length, 0)
 })
+
+test('a buyer asks for a call back, and the lister marks it as called', async () => {
+  const owner = await signUp('owner', 'Ravi')
+  const id = await post(owner)
+  const buyer = await signUp('buyer', 'Meena')
+  const visitor = client()
+
+  assert.equal((await visitor('POST', `/properties/${id}/callback`, { time: 'evening' })).status, 401)
+  assert.equal((await owner.api('POST', `/properties/${id}/callback`, { time: 'evening' })).status, 400) // own listing
+  assert.equal((await buyer.api('POST', `/properties/${id}/callback`, { time: 'midnight' })).status, 400)
+  assert.equal((await buyer.api('POST', `/properties/${id}/callback`, { time: 'evening', phone: 'abc' })).status, 400)
+  assert.equal((await leads()).length, 0)
+
+  // The account's own phone is used when none is typed
+  const first = await buyer.api('POST', `/properties/${id}/callback`, { time: 'evening' })
+  assert.equal(first.status, 201, JSON.stringify(first.body))
+  assert.deepEqual([first.body.callback.time, first.body.callback.timeLabel, first.body.callback.doneAt], ['evening', 'Evening (4 pm to 8 pm)', null])
+  assert.equal(first.body.contact, null) // asking for a call does not reveal the lister's number
+  let rows = await leads()
+  assert.equal(rows.length, 1)
+  assert.match(rows[0].buyer_phone, /^\+91 96/)
+  assert.equal(testOutbox.length, 1)
+  assert.equal(testOutbox[0].to, owner.user.email)
+  assert.match(testOutbox[0].subject, /Please call Meena Kumar back/)
+  assert.match(testOutbox[0].text, /Phone: \+91 96[\s\S]*Best time to call: Evening \(4 pm to 8 pm\)/)
+
+  // The same request again (double click) sends nothing; a changed one does
+  assert.equal((await buyer.api('POST', `/properties/${id}/callback`, { time: 'evening' })).status, 200)
+  assert.equal(testOutbox.length, 1)
+  await buyer.api('POST', `/properties/${id}/callback`, { time: 'morning', phone: '98765 43210' })
+  assert.equal(testOutbox.length, 2)
+  rows = await leads()
+  assert.deepEqual([rows.length, rows[0].buyer_phone, rows[0].callback_time], [1, '98765 43210', 'morning'])
+  assert.equal((await buyer.api('GET', `/properties/${id}/contact`)).body.callback.time, 'morning')
+
+  // The lister sees it on the lead, and marking it as called moves a new lead to "Contacted"
+  let lead = (await owner.api('GET', '/leads')).body.leads[0]
+  assert.deepEqual([lead.status, lead.callback.time, lead.callback.doneAt], ['new', 'morning', null])
+  assert.equal((await buyer.api('PATCH', `/leads/${lead.id}`, { callbackDone: true })).status, 404) // not the buyer's to change
+  lead = (await owner.api('PATCH', `/leads/${lead.id}`, { callbackDone: true })).body.lead
+  assert.equal(lead.status, 'contacted')
+  assert.ok(lead.callback.doneAt)
+  assert.ok((await leads())[0].first_response_at)
+  lead = (await owner.api('PATCH', `/leads/${lead.id}`, { callbackDone: false })).body.lead
+  assert.deepEqual([lead.status, lead.callback.doneAt], ['contacted', null])
+  await owner.api('PATCH', `/leads/${lead.id}`, { callbackDone: true })
+
+  // Asking again later opens a new request and tells the lister
+  const again = await buyer.api('POST', `/properties/${id}/callback`, { time: 'morning', phone: '98765 43210' })
+  assert.equal(again.body.callback.doneAt, null)
+  assert.equal(testOutbox.length, 3)
+
+  // A lead without a call back request is not changed by "called"
+  const other = await signUp('buyer', 'Arun')
+  await other.api('POST', `/properties/${id}/enquiries`, { message: 'Is it still available?' })
+  const plain = (await owner.api('GET', '/leads')).body.leads.find((l) => l.buyer.name === 'Arun Kumar')
+  const same = (await owner.api('PATCH', `/leads/${plain.id}`, { callbackDone: true })).body.lead
+  assert.deepEqual([same.status, same.callback], ['new', null])
+})

@@ -2,6 +2,7 @@
 // A lead is one buyer on one listing; the owner sets a status and keeps private notes.
 import { responseOf } from '../services/responseTime.js'
 import { unreadByLead } from './chats.js'
+import { toCallback } from './leads.js'
 import { Router } from 'express'
 import { z } from 'zod'
 import { query } from '../db/pool.js'
@@ -41,6 +42,8 @@ const toLead = (row) => ({
   phoneViewedAt: row.phone_viewed_at,
   whatsappAt: row.whatsapp_at,
   brochureAt: row.brochure_at,
+  // The buyer asked to be called back (F7.5); doneAt is set once the lister marks the call as made
+  callback: toCallback(row),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   // null when the listing was deleted; the title is kept either way
@@ -115,7 +118,7 @@ router.get('/export.csv', async (req, res) => {
   sendCsv(res, 'leads', LEAD_COLUMNS, rows)
 })
 
-// PATCH /api/leads/:id  { status?, notes?, assignedTo? }
+// PATCH /api/leads/:id  { status?, notes?, assignedTo?, callbackDone? }
 router.patch('/:id', async (req, res) => {
   if (!z.uuid().safeParse(req.params.id).success) throw new ApiError(404, 'Lead not found.', 'not_found')
   const data = z
@@ -123,8 +126,10 @@ router.patch('/:id', async (req, res) => {
       status: z.enum(LEAD_STATUSES).optional(), notes: z.string().trim().max(2000, 'Please keep notes under 2000 characters').optional(),
       // A person of my team, or null to take the lead back
       assignedTo: z.uuid().nullable().optional(),
+      // true: I made the call the buyer asked for; false: not yet after all
+      callbackDone: z.boolean().optional(),
     })
-    .refine((d) => d.status !== undefined || d.notes !== undefined || d.assignedTo !== undefined, 'Nothing to change')
+    .refine((d) => d.status !== undefined || d.notes !== undefined || d.assignedTo !== undefined || d.callbackDone !== undefined, 'Nothing to change')
     .parse(req.body)
   if (data.assignedTo) {
     const member = await query('SELECT 1 FROM team_members WHERE id = $1 AND owner_id = $2', [data.assignedTo, req.user.id])
@@ -135,11 +140,14 @@ router.patch('/:id', async (req, res) => {
   const updated = await query(
     `UPDATE leads SET
        -- The first time a lead leaves "New" is when the lister answered it
-       first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' AND $1::text IS NOT NULL AND $1::text <> 'new' THEN now() ELSE first_response_at END,
-       status = coalesce($1::text, status), notes = coalesce($2, notes),
+       -- ...and so is calling back a lead that is still "New", which also moves it to "Contacted"
+       first_response_at = CASE WHEN first_response_at IS NULL AND status = 'new' AND (($1::text IS NOT NULL AND $1::text <> 'new') OR ($7::boolean IS TRUE AND callback_at IS NOT NULL)) THEN now() ELSE first_response_at END,
+       status = CASE WHEN $1::text IS NOT NULL THEN $1::text WHEN $7::boolean IS TRUE AND callback_at IS NOT NULL AND status = 'new' THEN 'contacted' ELSE status END,
+       callback_done_at = CASE WHEN callback_at IS NULL OR $7::boolean IS NULL THEN callback_done_at WHEN $7::boolean THEN coalesce(callback_done_at, now()) ELSE NULL END,
+       notes = coalesce($2, notes),
        assigned_to = CASE WHEN $5::boolean THEN $6::uuid ELSE assigned_to END
      WHERE id = $3 AND owner_id = $4 RETURNING id`,
-    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id, data.assignedTo !== undefined, data.assignedTo ?? null],
+    [data.status ?? null, data.notes ?? null, req.params.id, req.user.id, data.assignedTo !== undefined, data.assignedTo ?? null, data.callbackDone ?? null],
   )
   if (!updated.rows[0]) throw new ApiError(404, 'Lead not found.', 'not_found')
   const { rows } = await query(`${SELECT} WHERE l.id = $1`, [req.params.id])
