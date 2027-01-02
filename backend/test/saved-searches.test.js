@@ -143,3 +143,43 @@ test('new matches are emailed once a day, only for searches with alerts on', asy
   await pool.query(`UPDATE properties SET published_at = now() - interval '3 days'`)
   assert.equal(await sendSearchAlerts(), 0)
 })
+
+test('a saved search emails as new matches come, once a day or once a week, as its owner chose', async () => {
+  const owner = await signUp('owner')
+  const buyer = await signUp('buyer', 'Meena')
+  const make = async (name, frequency) => {
+    const made = await buyer.api('POST', '/me/searches', { name, query: `type=buy&city=Noida&bedrooms=${name.length % 5 + 1}` })
+    assert.equal(made.body.search.frequency, 'daily') // the usual choice
+    if (frequency !== 'daily') assert.equal((await buyer.api('PATCH', `/me/searches/${made.body.search.id}`, { frequency })).body.search.frequency, frequency)
+    return made.body.search.id
+  }
+  const instant = await make('Soon', 'instant')
+  const daily = await make('Daily ones', 'daily')
+  const weekly = await make('Weekly list', 'weekly')
+  assert.equal((await buyer.api('PATCH', `/me/searches/${daily}`, { frequency: 'monthly' })).status, 400)
+  // Every search gets its own matching listing, published "now" whenever asked
+  const ids = []
+  for (const bedrooms of ['Soon', 'Daily ones', 'Weekly list'].map((n) => String(n.length % 5 + 1))) ids.push(await post(owner, { title: `Home ${bedrooms}`, bedrooms }))
+  const publish = () => pool.query(`UPDATE properties SET published_at = now() WHERE id = ANY($1)`, [ids])
+  const age = (interval) => pool.query(`UPDATE saved_searches SET last_alert_at = now() - interval '${interval}'`)
+  const sentFor = () => testOutbox.map((m) => /search "([^"]+)"/.exec(m.subject)[1]).sort()
+
+  await publish(); testOutbox.length = 0
+  await age('10 minutes')
+  assert.equal(await sendSearchAlerts(), 0)
+  await publish(); await age('1 hour')
+  assert.equal(await sendSearchAlerts(), 1)
+  assert.deepEqual(sentFor(), ['Soon'])
+
+  await publish(); testOutbox.length = 0; await age('25 hours')
+  assert.equal(await sendSearchAlerts(), 2)
+  assert.deepEqual(sentFor(), ['Daily ones', 'Soon'])
+
+  await publish(); testOutbox.length = 0; await age('8 days')
+  assert.equal(await sendSearchAlerts(), 3)
+  assert.deepEqual(sentFor(), ['Daily ones', 'Soon', 'Weekly list'])
+  assert.deepEqual([instant, weekly].length, 2)
+  // The buyer's own data file says how often
+  const mine = (await buyer.api('GET', '/me/searches')).body.searches
+  assert.deepEqual(mine.map((s) => s.frequency).sort(), ['daily', 'instant', 'weekly'])
+})

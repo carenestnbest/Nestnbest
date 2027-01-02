@@ -29,13 +29,17 @@ export const countNew = async (savedQuery, since) => {
 
 const formatPrice = (row) => `₹${Number(row.price_value)} ${row.price_unit}`
 
-// Once a day per saved search: email the owner of the search the listings added since the last email.
+// How long a saved search waits between two emails (F9.6). "instant" means the next hourly check.
+export const ALERT_FREQUENCIES = ['instant', 'daily', 'weekly']
+
+// For each saved search whose wait is over: email its owner the listings added since the last email.
 // Returns how many emails were sent.
 export const sendSearchAlerts = async () => {
   const due = await query(
     `SELECT s.id, s.name, s.query, s.last_alert_at, u.email, u.first_name
      FROM saved_searches s JOIN users u ON u.id = s.user_id
-     WHERE s.alerts AND u.status = 'active' AND s.last_alert_at < now() - interval '24 hours'
+     WHERE s.alerts AND u.status = 'active'
+       AND s.last_alert_at < now() - CASE s.frequency WHEN 'instant' THEN interval '50 minutes' WHEN 'weekly' THEN interval '7 days' ELSE interval '24 hours' END
      ORDER BY s.last_alert_at LIMIT 500`,
   )
   let sent = 0
@@ -46,7 +50,7 @@ export const sendSearchAlerts = async () => {
        ${from} ORDER BY coalesce(p.published_at, p.created_at) DESC LIMIT 5`,
       params,
     )
-    // The clock moves on either way, so a quiet search is looked at again tomorrow, not every hour
+    // The clock moves on either way, so a quiet search is looked at again after its usual wait
     await query('UPDATE saved_searches SET last_alert_at = now() WHERE id = $1', [search.id])
     if (found.rows.length === 0) continue
     const total = found.rows[0].total

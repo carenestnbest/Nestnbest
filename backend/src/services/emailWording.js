@@ -92,7 +92,7 @@ export const EMAIL_TEMPLATES = [
   {
     key: 'search.alert', name: 'Saved search alert', when: 'To a buyer, when new properties match a search they saved.',
     subject: '{count} for your search "{search}"',
-    body: 'Hi {name},\n\nNew on Nestnbest for your saved search "{search}":\n\n{list}\n\nSee them all: {link}\n\nTo stop these emails, switch off alerts for this search: {settings}',
+    body: 'Hi {name},\n\nNew on Nestnbest for your saved search "{search}":\n\n{list}\n\nSee them all: {link}\n\nTo get these emails less often, or to stop them, open your saved searches: {settings}',
     fields: { name: 'First name of the buyer', search: 'Name of the saved search', count: '"3 new properties"', list: 'The new properties, one on each line', link: 'Address of the search', settings: 'Address of the saved searches' },
     required: ['list', 'link'],
     sample: { name: 'Meena', search: '2 BHK in Sector 62', count: '2 new properties', list: '- 2 BHK flat, Sector 62, Noida (₹85 Lakh)\n- 2 BHK builder floor, Sector 62, Noida (₹72 Lakh)', link: 'https://nestnbest.com/filter?type=buy&city=Noida', settings: 'https://nestnbest.com/account?tab=searches' },

@@ -15,7 +15,7 @@ import { requireAuth, toPublicUser, USER_COLUMNS } from '../middleware/auth.js'
 import { clearSessionCookie, setSessionCookie } from '../services/tokens.js'
 import { deviceName, isPhone } from '../services/sessions.js'
 import { loadImages, toCard } from './properties.js'
-import { cleanQuery, countNew } from '../services/savedSearches.js'
+import { cleanQuery, countNew, ALERT_FREQUENCIES } from '../services/savedSearches.js'
 import { createOtp, verifyOtp } from '../services/otp.js'
 import { unreadByLead } from './chats.js'
 import { filesOfAccount, removeAccountFiles } from '../services/accountFiles.js'
@@ -239,7 +239,7 @@ router.post('/notifications/read', async (req, res) => {
 
 const SEARCH_LIMIT = 20
 const toSearch = (row, newCount = 0) => ({
-  id: row.id, name: row.name, query: row.query, alerts: row.alerts, newCount, createdAt: row.created_at,
+  id: row.id, name: row.name, query: row.query, alerts: row.alerts, frequency: row.frequency, newCount, createdAt: row.created_at,
 })
 const findSearch = async (req) => {
   const id = z.uuid().safeParse(req.params.id)
@@ -273,15 +273,15 @@ router.post('/searches', async (req, res) => {
   res.status(rows[0].created ? 201 : 200).json({ search: toSearch(rows[0]) })
 })
 
-// PATCH /api/me/searches/:id  { name?, alerts? }
+// PATCH /api/me/searches/:id  { name?, alerts?, frequency? }
 router.patch('/searches/:id', async (req, res) => {
   const before = await findSearch(req)
-  const data = z.object({ name: z.string().trim().min(1).max(120), alerts: z.boolean() }).partial().parse(req.body)
+  const data = z.object({ name: z.string().trim().min(1).max(120), alerts: z.boolean(), frequency: z.enum(ALERT_FREQUENCIES) }).partial().parse(req.body)
   const { rows } = await query(
     // Switching alerts on starts from now, so old listings are not emailed
-    `UPDATE saved_searches SET name = $1, alerts = $2, last_alert_at = CASE WHEN $2 AND NOT alerts THEN now() ELSE last_alert_at END
+    `UPDATE saved_searches SET name = $1, alerts = $2, frequency = $4, last_alert_at = CASE WHEN $2 AND NOT alerts THEN now() ELSE last_alert_at END
      WHERE id = $3 RETURNING *`,
-    [data.name ?? before.name, data.alerts ?? before.alerts, before.id],
+    [data.name ?? before.name, data.alerts ?? before.alerts, before.id, data.frequency ?? before.frequency],
   )
   res.json({ search: toSearch(rows[0], await countNew(rows[0].query, rows[0].last_seen_at)) })
 })
@@ -518,7 +518,7 @@ router.get('/export', exportLimiter, async (req, res) => {
     rowsOf(`SELECT p.title, s.note, s.created_at AS saved_at FROM shortlists s JOIN properties p ON p.id = s.property_id WHERE s.user_id = $1 ORDER BY s.created_at`),
     rowsOf(`SELECT property_title, message, enquired_at, phone_viewed_at, whatsapp_at, created_at FROM leads WHERE buyer_id = $1 ORDER BY created_at`),
     rowsOf('SELECT property_title, visit_at, note, status, created_at FROM visits WHERE buyer_id = $1 ORDER BY created_at'),
-    rowsOf('SELECT name, query, alerts, created_at FROM saved_searches WHERE user_id = $1 ORDER BY created_at'),
+    rowsOf('SELECT name, query, alerts, frequency, created_at FROM saved_searches WHERE user_id = $1 ORDER BY created_at'),
     rowsOf('SELECT listing_for, category, city, locality, bedrooms, budget_max, note, status, created_at FROM requirements WHERE user_id = $1 ORDER BY created_at'),
     rowsOf(`SELECT trim(u.first_name || ' ' || u.last_name) AS about, r.rating, r.comment, r.status, r.created_at
             FROM lister_reviews r JOIN users u ON u.id = r.lister_id WHERE r.author_id = $1 ORDER BY r.created_at`),

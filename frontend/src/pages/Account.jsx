@@ -246,6 +246,15 @@ const SearchesTab = () => {
     navigate(`/filter?${search.query}`)
   })
   // The tick changes at once and goes back if the server refuses
+  const setFrequency = (search, frequency) => {
+    const before = search.frequency || 'daily'
+    const show = (value) => setSearches((current) => current.map((s) => (s.id === search.id ? { ...s, frequency: value } : s)))
+    show(frequency)
+    api.patch(`/me/searches/${search.id}`, { frequency }).catch((err) => {
+      show(before)
+      setError(err.message)
+    })
+  }
   const setAlerts = (search, alerts) => {
     const show = (value) => setSearches((current) => current.map((s) => (s.id === search.id ? { ...s, alerts: value } : s)))
     show(alerts)
@@ -289,8 +298,19 @@ const SearchesTab = () => {
             <p className="text-sm text-slate-400 mt-0.5">Saved on {day(search.createdAt)}</p>
             <label className="inline-flex items-center gap-2 mt-3 text-sm text-slate-600 cursor-pointer">
               <input type="checkbox" checked={search.alerts} onChange={(e) => setAlerts(search, e.target.checked)} className="w-4 h-4 accent-[#193C06]" />
-              Email me when new properties match (at most once a day)
+              Email me when new properties match
             </label>
+            {search.alerts && (
+              <label className="flex flex-wrap items-center gap-2 mt-2 text-sm text-slate-600">
+                How often:
+                <select data-frequency value={search.frequency || 'daily'} onChange={(e) => setFrequency(search, e.target.value)} aria-label={`How often to email about ${search.name}`}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 focus:outline-none focus:border-[#1E88E5]">
+                  <option value="instant">As they come (within an hour)</option>
+                  <option value="daily">Once a day</option>
+                  <option value="weekly">Once a week</option>
+                </select>
+              </label>
+            )}
           </div>
           <div className="flex gap-2 flex-shrink-0">
             <button onClick={() => open(search)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-semibold" style={{ backgroundColor: NAVY }}>
