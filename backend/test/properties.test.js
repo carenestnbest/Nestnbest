@@ -421,3 +421,51 @@ test('a 360° tour link: only from Kuula or Matterport, saved in its clean form'
   const cleared = await owner.api('PUT', `/api/properties/${made.body.property.id}`, { ...listing, tourUrl: '' })
   assert.equal(cleared.body.property.tourUrl, null)
 })
+
+test('the owner can pause a live listing and resume it without a new review', async () => {
+  const { api } = await signUp('owner')
+  const stranger = (await signUp('buyer')).api
+  const id = (await api('POST', '/api/properties', { ...listing, title: 'Pause me' })).body.property.id
+  const act = (action, who = api) => who('POST', `/api/properties/${id}/status`, { action })
+  const inSearch = async () => (await stranger('GET', '/api/properties?q=Pause')).body.total
+
+  // Only a live listing can be paused
+  assert.equal((await act('pause')).status, 409)
+  await pool.query(`UPDATE properties SET status = 'live', published_at = now() - interval '5 days', views = 7 WHERE id = $1`, [id])
+  assert.equal(await inSearch(), 1)
+  assert.equal((await act('pause', stranger)).status, 404)
+  assert.equal((await act('resume')).status, 409)
+
+  let res = await act('pause')
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.property.status, 'paused')
+  // Hidden from everyone but the owner, and nothing is lost
+  assert.equal(await inSearch(), 0)
+  assert.equal((await stranger('GET', `/api/properties/${id}`)).status, 404)
+  assert.equal((await api('GET', `/api/properties/${id}`)).body.property.status, 'paused')
+  const mine = (await api('GET', '/api/properties/mine')).body
+  assert.equal(mine.stats.paused, 1)
+  assert.equal(mine.properties.find((p) => p.id === id).views, 7)
+  assert.equal((await act('mark_sold')).status, 409)
+
+  // Back at once, with the same start date
+  const before = (await pool.query('SELECT published_at FROM properties WHERE id = $1', [id])).rows[0].published_at
+  res = await act('resume')
+  assert.equal(res.body.property.status, 'live')
+  assert.equal(await inSearch(), 1)
+  assert.equal(String((await pool.query('SELECT published_at FROM properties WHERE id = $1', [id])).rows[0].published_at), String(before))
+
+  // Its days ran out while paused: resuming starts a fresh period instead of expiring at once
+  await act('pause')
+  await pool.query(`UPDATE properties SET published_at = now() - interval '400 days' WHERE id = $1`, [id])
+  const { expireListings } = await import('../src/services/expiry.js')
+  await expireListings()
+  assert.equal((await api('GET', `/api/properties/${id}`)).body.property.status, 'paused') // a paused listing does not expire
+  await act('resume')
+  const row = (await pool.query(`SELECT status, published_at > now() - interval '1 minute' AS fresh FROM properties WHERE id = $1`, [id])).rows[0]
+  assert.deepEqual(row, { status: 'live', fresh: true })
+
+  // Editing a paused listing sends it to review, like any other edit
+  await act('pause')
+  assert.equal((await api('PUT', `/api/properties/${id}`, { ...listing, title: 'Pause me, edited' })).body.property.status, 'in_review')
+})

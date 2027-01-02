@@ -22,6 +22,7 @@ import { useRouteSeo } from './lib/seo'
 const Account = lazy(() => import('./pages/Account'))
 const Compare = lazy(() => import('./pages/Compare'))
 const SharedShortlist = lazy(() => import('./pages/SharedShortlist'))
+const GuestShortlist = lazy(() => import('./pages/GuestShortlist'))
 const Projects = lazy(() => import('./pages/Projects'))
 const ProjectPage = lazy(() => import('./pages/ProjectPage'))
 const About = lazy(() => import('./pages/About'))
@@ -129,6 +130,7 @@ const App = () => {
               <Route path="/project/:id" element={<ProjectPage />} />
               <Route path="/compare" element={<Compare />} />
               <Route path="/shortlist/:token" element={<SharedShortlist />} />
+              <Route path="/saved" element={<GuestShortlist />} />
               <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
               <Route path="/admin" element={<ProtectedRoute roles={STAFF_ROLES}><Admin /></ProtectedRoute>} />
               <Route path="/privacy" element={<Legal type="privacy" />} />

@@ -88,6 +88,32 @@ router.delete('/shortlist/share', async (req, res) => {
   res.json({ link: null })
 })
 
+// POST /api/me/shortlist/merge { ids } — right after signing in: the listings the person saved
+// as a visitor join the account's shortlist. Ones already saved, no longer live, or over the
+// limit are skipped without an error. Answers with the full list of saved ids.
+router.post('/shortlist/merge', async (req, res) => {
+  const data = z.object({ ids: z.array(z.string().uuid()).max(30) }).parse(req.body)
+  const ids = [...new Set(data.ids)]
+  let added = 0
+  if (ids.length > 0) {
+    // Oldest first, so the newest save ends up on top of the list
+    const result = await query(
+      `INSERT INTO shortlists (user_id, property_id, created_at)
+       SELECT $1, p.id, now() + (t.position * interval '1 millisecond')
+       FROM unnest($2::uuid[]) WITH ORDINALITY AS t(id, position)
+            JOIN properties p ON p.id = t.id JOIN users u ON u.id = p.owner_id
+       WHERE ${AVAILABLE}
+       ORDER BY t.position
+       LIMIT greatest(0, $3 - (SELECT count(*)::int FROM shortlists WHERE user_id = $1))
+       ON CONFLICT DO NOTHING`,
+      [req.user.id, ids, SHORTLIST_LIMIT],
+    )
+    added = result.rowCount
+  }
+  const { rows } = await query('SELECT property_id FROM shortlists WHERE user_id = $1', [req.user.id])
+  res.json({ added, ids: rows.map((r) => r.property_id) })
+})
+
 // PUT /api/me/shortlist/:propertyId — save a live listing
 router.put('/shortlist/:propertyId', async (req, res) => {
   const propertyId = uuid(req.params.propertyId)

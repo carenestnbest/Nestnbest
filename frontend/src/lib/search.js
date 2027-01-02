@@ -82,6 +82,11 @@ export const FILTERS = [
   },
   { name: 'bedrooms', title: 'Bedrooms', types: HOMES, open: true, label: (v) => `${v} BHK`, options: ['1', '2', '3', '4', '5+'].map((v) => option(v, `${v} BHK`)) },
   { name: 'area', title: 'Area', types: ['buy', 'rent', 'commercial', 'industrial', 'land', ''], label: formatAreaRange, options: AREAS.map((v) => option(v, formatAreaRange(v))) },
+  // Rent only (F2.4): what the lister said on the post form
+  { name: 'tenant', title: 'Preferred Tenant', types: ['rent'], options: options('Family', 'Bachelors', 'Company') },
+  { name: 'availableBy', title: 'Available From', types: ['rent'], single: true, label: (v) => (v === '0' ? 'Available now' : `Available within ${v} days`), options: [option('0', 'Now'), option('15', 'Within 15 days'), option('30', 'Within 30 days'), option('60', 'Within 60 days')] },
+  { name: 'deposit', title: 'Security Deposit', types: ['rent'], single: true, label: (v) => `Deposit up to ₹${Number(v).toLocaleString('en-IN')}`, options: ['25000', '50000', '100000', '200000', '500000'].map((v) => option(v, `Up to ₹${Number(v).toLocaleString('en-IN')}`)) },
+  { name: 'lease', title: 'Minimum Stay', types: ['rent'], single: true, label: (v) => `Stay of ${v} months or less accepted`, options: [option('6', '6 months or less'), option('11', '11 months or less'), option('12', '12 months or less'), option('24', '24 months or less')] },
   { name: 'furnishing', title: 'Furnishing', types: ['buy', 'rent', 'pg', 'commercial', ''], options: options('Fully Furnished', 'Semi-Furnished', 'Unfurnished') },
   {
     name: 'status', title: 'Construction Status', types: ['buy', 'commercial', 'industrial', ''],
