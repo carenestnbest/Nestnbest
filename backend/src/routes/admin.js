@@ -17,6 +17,7 @@ import { NATURAL_ORDER } from './meta.js'
 import { findProject, loadProjectImages, toProject } from './projects.js'
 import { documentsOf, loadImages, toPublicProperty } from './properties.js'
 import { areaPath } from './areas.js'
+import { filesOfAccount, removeAccountFiles } from '../services/accountFiles.js'
 import { EMAIL_TEMPLATES, findTemplate, wordsIn } from '../services/emailWording.js'
 import { SETTINGS, applySettings, currentSettings, settingDefaults } from '../services/settings.js'
 
@@ -1087,12 +1088,12 @@ router.post('/users/:id/role', requireRole('admin'), async (req, res) => {
 router.post('/users/:id/delete', requireRole('admin'), async (req, res) => {
   const { reason } = z.object({ reason: reasonSchema }).parse(req.body)
   const before = await findChangeableUser(req)
-  const folders = await query('SELECT id FROM properties WHERE owner_id = $1 UNION SELECT id FROM projects WHERE owner_id = $1', [before.id])
+  const files = await filesOfAccount(before.id)
   await withTransaction(async (client) => {
     await client.query('DELETE FROM users WHERE id = $1', [before.id])
     await logAction(client, { adminId: req.user.id, action: 'user.delete', targetType: 'user', targetId: before.id, note: `${before.email}: ${reason}` })
   })
-  await Promise.all(folders.rows.map((r) => deletePropertyFolder(r.id).catch(() => {})))
+  await removeAccountFiles(files)
   res.json({ message: 'User deleted.' })
 })
 
