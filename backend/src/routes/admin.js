@@ -25,7 +25,7 @@ const router = Router()
 router.use(requireAuth, requireRole('admin', 'moderator'))
 
 const PAGE_SIZE = 20
-const PROPERTY_STATUSES = ['draft', 'in_review', 'live', 'rejected', 'sold', 'rented', 'expired']
+const PROPERTY_STATUSES = ['draft', 'in_review', 'live', 'rejected', 'sold', 'rented', 'expired', 'paused']
 const USER_ROLES = ['buyer', 'owner', 'builder', 'consultant', 'moderator', 'support', 'admin']
 
 const uuid = z.uuid()

@@ -68,6 +68,7 @@ const STATUS_VIEW = {
   sold: { label: 'Sold', className: 'bg-slate-100 text-slate-700' },
   rented: { label: 'Rented', className: 'bg-slate-100 text-slate-700' },
   expired: { label: 'Expired', className: 'bg-slate-100 text-slate-700' },
+  paused: { label: 'Paused by owner', className: 'bg-slate-100 text-slate-700' },
 }
 
 const LISTING_FILTERS = [
@@ -75,6 +76,7 @@ const LISTING_FILTERS = [
   { id: 'live', label: 'Live' },
   { id: 'rejected', label: 'Rejected' },
   { id: 'expired', label: 'Expired' },
+  { id: 'paused', label: 'Paused' },
   { id: 'all', label: 'All' },
 ]
 

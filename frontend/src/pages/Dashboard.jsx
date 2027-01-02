@@ -40,6 +40,8 @@ import {
   Factory,
   CalendarDays,
   FileSpreadsheet,
+  PauseCircle,
+  PlayCircle,
 } from 'lucide-react'
 
 const NAVY = '#193C06'
@@ -67,6 +69,7 @@ const STATUS_VIEW = {
   draft: { status: 'pending', label: 'Draft' },
   rejected: { status: 'inactive', label: 'Rejected' },
   expired: { status: 'inactive', label: 'Expired' },
+  paused: { status: 'pending', label: 'Paused' },
   sold: { status: 'sold', label: 'Sold' },
   rented: { status: 'sold', label: 'Rented' },
 }
@@ -582,6 +585,32 @@ const Dashboard = () => {
                       >
                         {property.listingFor === 'rent' ? 'Mark as rented' : 'Mark as sold'}
                       </button>
+                    )}
+                    {property.apiStatus === 'live' && (
+                      <button
+                        data-pause
+                        onClick={() => changeStatus(property, 'pause', 'Pause this listing? Buyers will not see it until you resume it. Your photos, leads and views are kept.')}
+                        className="w-full px-4 py-2.5 mb-2 rounded-lg border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors inline-flex items-center justify-center gap-2"
+                      >
+                        <PauseCircle size={16} />
+                        Pause listing
+                      </button>
+                    )}
+                    {property.apiStatus === 'paused' && (
+                      <>
+                        <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                          Paused: buyers cannot see this listing. Resume it when the property is available again. No new review is needed unless you edit it.
+                        </p>
+                        <button
+                          data-resume
+                          onClick={() => changeStatus(property, 'resume', 'Show this listing to buyers again?')}
+                          className="w-full px-4 py-2.5 mb-2 rounded-lg text-white text-sm font-semibold transition-all duration-200 hover:shadow-lg inline-flex items-center justify-center gap-2"
+                          style={{ backgroundColor: NAVY }}
+                        >
+                          <PlayCircle size={16} />
+                          Resume listing
+                        </button>
+                      </>
                     )}
                     {property.apiStatus === 'live' && daysLeft(property.expiresAt) !== null && daysLeft(property.expiresAt) <= 10 && (
                       <p className="mb-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">

@@ -94,6 +94,10 @@
         "a": "Click \"Mark as sold\" or \"Mark as rented\" on the listing in your dashboard. Buyers will no longer see it, and you can put it back on the market later."
       },
       {
+        "q": "Can I hide my listing for some time without deleting it?",
+        "a": "Yes. On your dashboard, click \"Pause listing\" on a live listing. Buyers stop seeing it, and your photos, leads and views are kept. Click \"Resume listing\" when the property is available again; it goes live at once, without a new review, unless you edited it while it was paused."
+      },
+      {
         "q": "I am a builder. Can I show my whole project?",
         "a": "Yes. In Dashboard → Projects, add the project with its photos and details, then link your listings to it. Projects are also reviewed before they go live."
       }

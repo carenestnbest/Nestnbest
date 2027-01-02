@@ -459,6 +459,7 @@ router.get('/mine', requireAuth, async (req, res) => {
       draft: count('draft'),
       rejected: count('rejected'),
       closed: count('sold', 'rented'),
+      paused: count('paused'),
       views: rows.reduce((sum, r) => sum + r.views, 0),
       enquiries: leads.rows.reduce((sum, r) => sum + r.count, 0),
     },
@@ -756,9 +757,12 @@ router.put('/:id', requireAuth, async (req, res) => {
 //   submit: draft -> in_review      mark_sold / mark_rented: live -> sold / rented
 //   relist: sold / rented -> in_review
 //   renew: expired -> live for another LISTING_DAYS days, without a new review
+//   pause: live -> paused (hidden from buyers; leads, photos and views are kept)
+//   resume: paused -> live, without a new review. The listing's days kept counting while it was
+//           paused; if they ran out meanwhile, resuming starts a fresh period, like a renewal.
 router.post('/:id/status', requireAuth, async (req, res) => {
   const property = await findOwnProperty(req)
-  const { action } = z.object({ action: z.enum(['submit', 'mark_sold', 'mark_rented', 'relist', 'renew']) }).parse(req.body)
+  const { action } = z.object({ action: z.enum(['submit', 'mark_sold', 'mark_rented', 'relist', 'renew', 'pause', 'resume']) }).parse(req.body)
 
   const allowed = {
     submit: { from: ['draft'], to: 'in_review' },
@@ -766,6 +770,8 @@ router.post('/:id/status', requireAuth, async (req, res) => {
     mark_rented: { from: ['live'], to: 'rented' },
     relist: { from: ['sold', 'rented', 'expired'], to: 'in_review' },
     renew: { from: ['expired'], to: 'live' },
+    pause: { from: ['live'], to: 'paused' },
+    resume: { from: ['paused'], to: 'live' },
   }[action]
   if (!allowed.from.includes(property.status)) {
     throw new ApiError(409, `This listing is "${property.status.replace('_', ' ')}", so that change is not possible.`, 'invalid_status_change')
@@ -773,9 +779,9 @@ router.post('/:id/status', requireAuth, async (req, res) => {
 
   const { rows } = await query(
     `UPDATE properties SET status = $1, updated_at = now(),
-            published_at = CASE WHEN $3 THEN now() ELSE published_at END
+            published_at = CASE WHEN $3::boolean OR ($4::boolean AND published_at < now() - make_interval(days => $5::int)) THEN now() ELSE published_at END
      WHERE id = $2 RETURNING *`,
-    [allowed.to, property.id, action === 'renew'],
+    [allowed.to, property.id, action === 'renew', action === 'resume', config.listingDays],
   )
   const images = await loadImages([property.id])
   res.json({ property: toPublicProperty(rows[0], images.get(property.id)) })
