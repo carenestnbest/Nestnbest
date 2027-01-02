@@ -99,12 +99,12 @@ const HelpAssistant = () => {
                   </div>
                 </div>
               ))}
-              {thread.length > 0 && (
-                <p className="text-xs text-slate-400">
-                  Not what you needed? <Link to="/contact" onClick={() => setOpen(false)} className="font-semibold text-slate-600 hover:underline">Write to the team</Link> or{' '}
-                  <button type="button" onClick={() => { setOpen(false); window.dispatchEvent(new Event(OPEN_FEEDBACK)) }} className="font-semibold text-slate-600 hover:underline">report a problem</button>.
-                </p>
-              )}
+              {/* Always there, so feedback can be given from a phone on a page that has no footer */}
+              <p className="text-xs text-slate-400">
+                {thread.length > 0 ? 'Not what you needed? ' : 'Or: '}
+                <Link to="/contact" onClick={() => setOpen(false)} className="font-semibold text-slate-600 hover:underline">{thread.length > 0 ? 'Write to the team' : 'write to the team'}</Link> or{' '}
+                <button type="button" onClick={() => { setOpen(false); window.dispatchEvent(new Event(OPEN_FEEDBACK)) }} className="font-semibold text-slate-600 hover:underline">give feedback</button>.
+              </p>
             </div>
 
             <form onSubmit={(e) => { e.preventDefault(); ask(text) }} className="flex items-center gap-2 p-3 border-t border-slate-200">

@@ -102,7 +102,11 @@ const Dashboard = () => {
   // The open screen lives in the address (/dashboard?tab=leads) so a refresh or the back button keeps it
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const selectedTab = ['leads', 'visits', 'projects', 'requests', 'bulk'].includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
+  // Projects and bulk upload are for builders and consultants: anyone else who types that address
+  // gets their normal list of listings, not a screen the server would refuse to serve
+  const isBusiness = ['builder', 'consultant', 'admin'].includes(user?.role)
+  const allowedTabs = ['leads', 'visits', 'requests', ...(isBusiness ? ['projects', 'bulk'] : [])]
+  const selectedTab = allowedTabs.includes(tabParam) || PROPERTY_TYPES.some((t) => t.id === tabParam) ? tabParam : 'all'
   const [searchQuery, setSearchQuery] = useState('')
   const [properties, setProperties] = useState([])
 
