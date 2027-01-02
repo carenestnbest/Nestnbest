@@ -52,8 +52,10 @@ const alertListers = async (requirement) => {
       sendEmail({
         to: u.email,
         notify: { kind: 'requests', link: '/dashboard?tab=requests', title: 'A buyer is looking for a property like yours', body: `${inWords(requirement)}, up to ${budget}.` },
-        subject: 'A buyer is looking for a property like yours',
-        text: `Hi ${u.first_name},\n\nA buyer on Nestnbest is looking for a ${inWords(requirement)}, with a budget up to ${budget}.\n\nYou have ${u.listings} live ${u.listings === 1 ? 'listing' : 'listings'} that may fit. Answer the request and your name and phone number are sent to the buyer.\n\nSee the request: ${config.appUrl.replace(/\/$/, '')}/dashboard?tab=requests`,
+        wording: ['request.match', {
+          name: u.first_name, wanted: inWords(requirement), budget, listings: `${u.listings} live ${u.listings === 1 ? 'listing' : 'listings'}`,
+          link: `${config.appUrl.replace(/\/$/, '')}/dashboard?tab=requests`,
+        }],
       }).catch((err) => console.error('Could not tell a lister about a request:', err.message)),
     ),
   )
@@ -242,8 +244,10 @@ router.post('/:id/respond', requireRole(...LISTERS), requireVerified, async (req
   sendEmail({
     to: requirement.email,
     notify: { kind: 'requirements', link: '/account?tab=requirements', title: `${name} answered your requirement`, body: data.message },
-    subject: `${name} has a property for your requirement`,
-    text: `Hi ${requirement.first_name},\n\n${name} answered the requirement you posted on Nestnbest (${requirement.city}, up to ${rupeesText(requirement.budget_max)}).\n\nMessage: ${data.message}\n\nPhone: ${me.country_code} ${me.phone}${link ? `\nProperty: ${link}` : ''}\n\nSee all answers: ${config.appUrl.replace(/\/$/, '')}/account?tab=requirements`,
+    wording: ['request.answer', {
+      name: requirement.first_name, lister: name, requirement: `${requirement.city}, up to ${rupeesText(requirement.budget_max)}`, message: data.message,
+      phone: `${me.country_code} ${me.phone}`, property: link ? `Property: ${link}` : '', link: `${config.appUrl.replace(/\/$/, '')}/account?tab=requirements`,
+    }],
   }).catch((err) => console.error('Could not tell the buyer about an answer:', err.message))
 
   res.status(201).json({ answeredAt: saved.rows[0].created_at })

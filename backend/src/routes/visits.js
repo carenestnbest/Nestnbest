@@ -7,7 +7,7 @@ import config from '../config.js'
 import { query, withTransaction } from '../db/pool.js'
 import { ApiError } from '../middleware/errors.js'
 import { requireAuth, requireVerified } from '../middleware/auth.js'
-import { sendVisitUpdate } from '../services/notifier.js'
+import { sendEmail } from '../services/notifier.js'
 import { buyerName, buyerPhone, checkDailyLimit, contactOf, findContactable, findLead } from './leads.js'
 
 const router = Router()
@@ -85,7 +85,8 @@ const findVisit = async (id) => {
   return rows[0]
 }
 
-const email = (message) => sendVisitUpdate(message).catch((err) => console.error('Could not send the visit email:', err.message))
+// One email for every step of a visit; the wording of each can be changed in Admin → Emails
+const email = ({ to, link, wording }) => sendEmail({ to, wording, notify: { kind: 'visits', link } }).catch((err) => console.error('Could not send the visit email:', err.message))
 
 /* ---------- Buyer ---------- */
 
@@ -116,13 +117,11 @@ router.post('/properties/:id/visits', requireAuth, requireVerified, async (req, 
   })
 
   email({
-    to: owner.email, name: owner.first_name, subject: `Visit request for "${property.title}"`, link: '/dashboard?tab=visits',
-    lines: [
-      `${buyerName(req.user)} would like to visit your property "${property.title}" on ${formatVisitTime(visitAt)}.`,
-      ...(data.note ? [`Their note: ${data.note}`] : []),
-      `Phone: ${buyerPhone(req.user) || 'not given'}`,
-      `Confirm, decline or suggest another time from your dashboard: ${config.appUrl}/dashboard?tab=visits`,
-    ],
+    to: owner.email, link: '/dashboard?tab=visits',
+    wording: ['visit.request', {
+      name: owner.first_name, buyer: buyerName(req.user), title: property.title, when: formatVisitTime(visitAt),
+      note: data.note ? `Their note: ${data.note}` : '', phone: buyerPhone(req.user) || 'not given', link: `${config.appUrl}/dashboard?tab=visits`,
+    }],
   })
   res.status(201).json({ visit: toVisit(await findVisit(visit.id), req.user.id) })
 })
@@ -229,14 +228,20 @@ router.patch('/visits/:id', requireAuth, async (req, res) => {
 
   const title = before.property_title
   const when = formatVisitTime(visitAt)
-  const note = data.note ? [`Note: ${data.note}`] : []
-  const toBuyer = (subject, lines) => email({ to: before.buyer_email, name: before.buyer_first_name, subject, link: '/account?tab=visits', lines: [...lines, `Your visits: ${config.appUrl}/account?tab=visits`] })
-  const toLister = (subject, lines) => email({ to: before.owner_email, name: before.owner_first_name, subject, link: '/dashboard?tab=visits', lines: [...lines, `Your visits: ${config.appUrl}/dashboard?tab=visits`] })
-  if (data.action === 'confirm') toBuyer(`Visit confirmed: "${title}"`, [`Your visit to "${title}" is confirmed for ${when}.`, ...note, 'The lister\'s phone number is now shown with the visit.'])
-  if (data.action === 'propose') toBuyer(`New time suggested for your visit to "${title}"`, [`The lister suggests ${when} for your visit to "${title}".`, ...note, 'Please accept the new time or cancel the visit.'])
-  if (data.action === 'decline') toBuyer(`Visit not possible: "${title}"`, [`The lister cannot host your visit to "${title}".`, ...note])
-  if (data.action === 'accept') toLister(`Visit confirmed: "${title}"`, [`${before.buyer_name} accepted the new time. The visit to "${title}" is confirmed for ${when}.`])
-  if (data.action === 'cancel') toLister(`Visit cancelled: "${title}"`, [`${before.buyer_name} cancelled the visit to "${title}" planned for ${when}.`])
+  const note = data.note ? `Note: ${data.note}` : ''
+  const toBuyer = (key) => email({
+    to: before.buyer_email, link: '/account?tab=visits',
+    wording: [key, { name: before.buyer_first_name, title, when, note, link: `${config.appUrl}/account?tab=visits` }],
+  })
+  const toLister = (key) => email({
+    to: before.owner_email, link: '/dashboard?tab=visits',
+    wording: [key, { name: before.owner_first_name, buyer: before.buyer_name, title, when, link: `${config.appUrl}/dashboard?tab=visits` }],
+  })
+  if (data.action === 'confirm') toBuyer('visit.confirmed')
+  if (data.action === 'propose') toBuyer('visit.proposed')
+  if (data.action === 'decline') toBuyer('visit.declined')
+  if (data.action === 'accept') toLister('visit.accepted')
+  if (data.action === 'cancel') toLister('visit.cancelled')
 
   res.json({ visit: toVisit(await findVisit(before.id), req.user.id) })
 })

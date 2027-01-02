@@ -1885,7 +1885,8 @@ const Header = () => {
             <div className="h-px bg-slate-100" />
 
             {/* Selector(s) + search input + action icons */}
-            <div className="flex flex-col sm:flex-row items-stretch gap-3 sm:gap-0 px-4 sm:px-6 py-4">
+            {/* On a tablet the row is too long for one line, so it wraps onto a second line (lg: one line again) */}
+            <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap items-stretch gap-3 sm:gap-x-0 sm:gap-y-2 px-4 sm:px-6 py-4">
               {tabConfig.dualSelector ? (
                 <div className="flex items-center flex-shrink-0 sm:pr-5 sm:border-r border-slate-200">
                   <button type="button" className="flex items-center gap-1.5 pr-3 py-3 text-sm font-semibold hover:text-[#1E88E5] transition-colors duration-150" style={{ color: NAVY }}>
@@ -2255,7 +2256,8 @@ const Header = () => {
                   )}
               </div>
 
-              <div className="flex items-center gap-3 flex-1 lex-1 px-4 sm:px-5">
+              {/* Wide enough to read "Enter locality": on a tablet the boxes after it move to the next line */}
+              <div className="flex items-center gap-3 flex-1 sm:min-w-[12rem] px-4 sm:px-5">
                 <Search size={18} className="text-slate-400 flex-shrink-0" />
                 <input
                   type="text"

@@ -211,11 +211,6 @@ export const sendListingExpired = async ({ to, name, title }) => {
   })
 }
 
-// One email for every step of a visit: asked, confirmed, new time suggested, declined, cancelled
-export const sendVisitUpdate = async ({ to, name, subject, lines, link }) => {
-  await sendEmail({ to, subject, text: `Hi ${name},\n\n${lines.join('\n\n')}`, notify: { kind: 'visits', link } })
-}
-
 export const sendNewEnquiry = async ({ to, ownerName, title, buyerName, buyerPhone, buyerEmail, message }) => {
   await sendEmail({
     to,

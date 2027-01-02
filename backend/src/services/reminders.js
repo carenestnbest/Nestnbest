@@ -52,14 +52,12 @@ export const sendVisitReminders = async () => {
     await send({
       to: v.buyer_email,
       notify: { kind: 'visits', link: '/account?tab=visits', body: `On ${when(v.visit_at)}.` },
-      subject: `Reminder: your visit to "${v.property_title}"`,
-      text: `Hi ${v.buyer_first_name},\n\nThis is a reminder of your visit to "${v.property_title}" on ${when(v.visit_at)}.\n\nThe lister's phone number is with the visit in your account. If you cannot make it, please cancel there so they are not kept waiting.\n\nYour visits: ${config.appUrl}/account?tab=visits`,
+      wording: ['visit.reminderBuyer', { name: v.buyer_first_name, title: v.property_title, when: when(v.visit_at), link: `${config.appUrl}/account?tab=visits` }],
     })
     await send({
       to: v.owner_email,
       notify: { kind: 'visits', link: '/dashboard?tab=visits', body: `${v.buyer_name} is coming on ${when(v.visit_at)}.` },
-      subject: `Reminder: visit to "${v.property_title}"`,
-      text: `Hi ${v.owner_first_name},\n\n${v.buyer_name} is visiting "${v.property_title}" on ${when(v.visit_at)}.\n\nTheir phone: ${v.buyer_phone || 'not given'}\n\nYour visits: ${config.appUrl}/dashboard?tab=visits`,
+      wording: ['visit.reminderLister', { name: v.owner_first_name, buyer: v.buyer_name, title: v.property_title, when: when(v.visit_at), phone: v.buyer_phone || 'not given', link: `${config.appUrl}/dashboard?tab=visits` }],
     })
   }
   return rows.length

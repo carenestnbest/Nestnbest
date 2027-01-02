@@ -459,8 +459,7 @@ router.post('/properties/:id/verify', async (req, res) => {
     sendEmail({
       to: before.owner_email,
       notify: { kind: 'listings', link: '/dashboard', title: `"${before.title}" is now Verified`, body: 'Our team checked your ownership papers. Buyers now see a Verified badge on it.' },
-      subject: 'Your Nestnbest listing is now Verified',
-      text: `Hi ${before.owner_first_name},\n\nOur team has checked the ownership papers you uploaded for "${before.title}". The listing now carries a Verified badge, which buyers can also filter by.\n\nNestnbest`,
+      wording: ['listing.verified', { name: before.owner_first_name, title: before.title }],
     }).catch((err) => console.error('Could not tell the lister about the verification:', err.message))
   }
   const row = await findPropertyWithOwner(before.id)
@@ -810,8 +809,12 @@ router.put('/settings', requireRole('admin'), async (req, res) => {
 
 /* ---------- Wording of the emails (admins only) ---------- */
 
+// The heading an email is listed under in Admin → Emails, from the first part of its key
+const EMAIL_GROUPS = { listing: 'Listings', enquiry: 'Leads and messages', message: 'Leads and messages', brochure: 'Leads and messages', visit: 'Visits', price: 'Alerts and requests', search: 'Alerts and requests', request: 'Alerts and requests', review: 'Reviews', password: 'Account' }
+
 const templateView = (template, saved) => ({
   key: template.key,
+  group: EMAIL_GROUPS[template.key.split('.')[0]] || 'Other',
   name: template.name,
   when: template.when,
   subject: saved?.subject ?? template.subject,

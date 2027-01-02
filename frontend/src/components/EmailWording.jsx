@@ -6,6 +6,8 @@ const NAVY = '#193C06'
 const BLUE = '#1E88E5'
 const input = 'w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#1E88E5]'
 const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+// The order of the headings in the list
+const GROUP_ORDER = ['Listings', 'Leads and messages', 'Visits', 'Alerts and requests', 'Reviews', 'Account', 'Other']
 // The wording with made-up values in place of the words in curly brackets
 const filled = (template, text) => text.replace(/\{([a-zA-Z]+)\}/g, (whole, word) => template.sample[word] ?? whole)
 
@@ -92,8 +94,12 @@ const EmailWording = () => {
       {!templates ? (
         !error && <p className="text-slate-500 text-sm">Loading…</p>
       ) : !template ? (
-        <ul className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100 max-w-3xl">
-          {templates.map((t) => (
+        <div className="max-w-3xl space-y-6">
+          {[...new Set(templates.map((t) => t.group))].sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b)).map((group) => (
+        <section key={group}>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500 mb-2">{group}</h2>
+        <ul className="bg-white rounded-2xl border border-slate-100 shadow-sm divide-y divide-slate-100">
+          {templates.filter((t) => t.group === group).map((t) => (
             <li key={t.key}>
               <button type="button" onClick={() => open(t)} className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-slate-50">
                 <span className="flex-1 min-w-0">
@@ -108,6 +114,9 @@ const EmailWording = () => {
             </li>
           ))}
         </ul>
+        </section>
+          ))}
+        </div>
       ) : (
         <div className="max-w-5xl">
           <button type="button" onClick={() => { setOpenKey(null); setNotice(''); setError('') }} className="inline-flex items-center gap-1 text-sm font-semibold mb-4 hover:underline" style={{ color: BLUE }}>
