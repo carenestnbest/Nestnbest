@@ -6,6 +6,7 @@ import { useLocations } from '../lib/locations'
 import NotificationBell from './NotificationBell'
 import { AppContext } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
+import { useShortlist } from '../context/ShortlistContext'
 import assets from '../assets/assets'
 import {
   Menu,
@@ -222,6 +223,7 @@ const Navbar = ({ showNavbar = true }) => {
   const navigate = useNavigate()
   const { openSignup } = useContext(AppContext)
   const { user, logout } = useAuth()
+  const { count: savedCount } = useShortlist()
 
   const [isLocationOpen, setIsLocationOpen] = useState(false)
   const [cityQuery, setCityQuery] = useState('')
@@ -664,6 +666,12 @@ const Navbar = ({ showNavbar = true }) => {
                         </div>
                       ) : (
                         <div className="py-2">
+                          {savedCount > 0 && (
+                            <Link to="/saved" onClick={() => setIsUserDropdownOpen(false)} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
+                              <Heart size={16} className="text-rose-500" />
+                              Saved properties ({savedCount})
+                            </Link>
+                          )}
                           <button onClick={() => { setIsUserDropdownOpen(false); openSignup() }} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors duration-200">
                             <User size={16} className="text-slate-400" />
                             Sign In as User
@@ -841,10 +849,18 @@ const Navbar = ({ showNavbar = true }) => {
                     </button>
                   </>
                 ) : (
+                  <>
+                  {savedCount > 0 && (
+                    <Link to="/saved" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
+                      <Heart size={18} className="text-rose-500" />
+                      <span>Saved properties ({savedCount})</span>
+                    </Link>
+                  )}
                   <Link to="/auth" onClick={() => setIsMenuOpen(false)} className="flex items-center space-x-2 text-gray-700 hover:text-[#193C06] font-medium py-2.5 px-2 w-full rounded-lg hover:bg-white transition-all duration-200">
                     <User size={18} />
                     <span>Sign In</span>
                   </Link>
+                  </>
                 )}
                 <Link to={user ? "/post-property" : "/auth"} onClick={() => setIsMenuOpen(false)} className="flex items-center justify-center gap-2 text-white font-medium px-6 py-2.5 rounded-lg text-center w-full transition-all duration-300 hover:shadow-md" style={{ backgroundColor: GREEN }}>
                   Post property (FREE)

@@ -219,7 +219,7 @@ export const areaMeta = async (citySlug, localitySlug, kindSlug = null) => {
 // Keep in step with the routes in frontend/src/App.jsx.
 const PAGES = new Set([
   '/', '/about', '/contact', '/career', '/blog', '/filter', '/auth', '/reset-password', '/insight', '/help', '/checklist', '/dashboard',
-  '/post-property', '/projects', '/compare', '/account', '/admin', '/privacy', '/terms', '/cookies', '/unsubscribe',
+  '/post-property', '/projects', '/compare', '/saved', '/account', '/admin', '/privacy', '/terms', '/cookies', '/unsubscribe',
 ])
 const LISTER = /^\/lister\/([0-9a-f-]{36})\/?$/i
 // A shortlist shared by a private link: the page opens, but it is never listed by search engines
@@ -284,7 +284,7 @@ export const listerMeta = async (id) => {
 
 const ARTICLE = /^\/blog\/([a-z0-9-]{1,120})\/?$/
 const PROJECT = /^\/project\/(?:.*-)?([0-9a-f-]{36})\/?$/i
-const PRIVATE = /^\/(admin|dashboard|account|post-property|auth|reset-password|unsubscribe)(\/|$)/
+const PRIVATE = /^\/(admin|dashboard|account|saved|compare|post-property|auth|reset-password|unsubscribe)(\/|$)/
 const LISTING = /^\/(property|land|commercial|industrial|pg|listing)\/(?:.*-)?([0-9a-f-]{36})\/?$/i
 
 // The website is one page that draws every screen, so these addresses all get index.html

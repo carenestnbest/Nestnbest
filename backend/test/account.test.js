@@ -363,3 +363,37 @@ test('a buyer shares the shortlist with a private link, and can stop', async () 
   // The saved properties themselves are untouched
   assert.equal((await buyer.api('GET', '/me/shortlist')).body.properties.length, 2)
 })
+
+test('a visitor\'s saved listings: shown without an account, then joined to the account', async () => {
+  const owner = await signUp('owner')
+  const a = await post(owner, { title: 'Saved A' })
+  const b = await post(owner, { title: 'Saved B' })
+  const c = await post(owner, { title: 'Saved C' })
+  const draft = await post(owner, { title: 'Not live' })
+  await pool.query(`UPDATE properties SET status = 'draft' WHERE id = $1`, [draft])
+  const visitor = client()
+  const missing = '00000000-0000-4000-8000-000000000000'
+
+  // No account needed; only live listings, in the order asked, with no private fields
+  let res = await visitor('GET', `/properties/saved?ids=${[b, draft, a, 'nonsense', missing].join(',')}`)
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body.properties.map((p) => p.title), ['Saved B', 'Saved A'])
+  assert.equal(JSON.stringify(res.body).includes('contactPhone'), false)
+  assert.deepEqual((await visitor('GET', '/properties/saved')).body.properties, [])
+
+  assert.equal((await visitor('POST', '/me/shortlist/merge', { ids: [a] })).status, 401)
+
+  const buyer = await signUp('buyer')
+  await buyer.api('PUT', `/me/shortlist/${c}`)
+  res = await buyer.api('POST', '/me/shortlist/merge', { ids: [a, b, c, draft, missing, a] })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.added, 2) // c was saved already; the draft and the unknown one are skipped
+  assert.deepEqual(res.body.ids.sort(), [a, b, c].sort())
+  const list = (await buyer.api('GET', '/me/shortlist')).body.properties
+  assert.deepEqual(list.map((p) => p.title), ['Saved B', 'Saved A', 'Saved C']) // last saved on top
+  // Doing it again adds nothing; an empty list is fine; bad input is refused
+  assert.equal((await buyer.api('POST', '/me/shortlist/merge', { ids: [a, b] })).body.added, 0)
+  assert.equal((await buyer.api('POST', '/me/shortlist/merge', { ids: [] })).body.ids.length, 3)
+  assert.equal((await buyer.api('POST', '/me/shortlist/merge', { ids: ['x'] })).status, 400)
+  assert.equal((await buyer.api('POST', '/me/shortlist/merge', { ids: Array(31).fill(a) })).status, 400)
+})

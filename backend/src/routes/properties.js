@@ -517,6 +517,20 @@ router.get('/compare', async (req, res) => {
   res.json({ properties })
 })
 
+// GET /api/properties/saved?ids=a,b,c — the listings a visitor saved on their own device
+// (before signing in), as cards in the order asked. Only live listings; at most 30.
+router.get('/saved', async (req, res) => {
+  const ids = [...new Set(String(req.query.ids || '').slice(0, 2000).split(','))].filter((id) => uuidSchema.safeParse(id).success).slice(0, 30)
+  if (ids.length === 0) return res.json({ properties: [] })
+  const { rows } = await query(
+    `SELECT p.* FROM properties p JOIN users u ON u.id = p.owner_id
+     WHERE p.id = ANY($1) AND p.status = 'live' AND u.status = 'active'`,
+    [ids],
+  )
+  const images = await loadImages(rows.map((r) => r.id))
+  res.json({ properties: ids.map((id) => rows.find((r) => r.id === id)).filter(Boolean).map((row) => toCard(row, images.get(row.id))) })
+})
+
 // GET /api/properties/cities — cities that have live listings, with how many
 router.get('/cities', async (req, res) => {
   const { rows } = await query(
